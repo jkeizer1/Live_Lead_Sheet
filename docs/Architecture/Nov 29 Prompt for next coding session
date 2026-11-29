@@ -1,0 +1,89 @@
+Here is the prompt for the new session. Type `/copy` to copy it.
+
+```
+This session builds the next software iteration of the Live Lead Sheet editor.
+The documents were brought up to date in the previous session (29 Nov 2026).
+Read these before planning:
+
+- docs/Architecture/Editor Draft.md: Revision 5, especially the conclusions
+  of Q3, Q5, Q6, Q8 and Q9 under "Open questions".
+- docs/Specifications/Experience Functional Specification.md: EFS-5.12 (the
+  section editor's staff), EFS-5.13 (zoom), EFS-1.12 (scaling in both
+  directions) and EFS-1.5 (bars widen to make room for symbols).
+- docs/Architecture/Architecture.md: A-5 (player decoupling) and the render
+  crate paragraph (a defined rendering interface).
+- docs/Architecture/Song Notation.md: section 3 "Writing a function" and
+  "Notes inside a function", and section 5 "Sample sources and uncoupled
+  lines".
+- docs/Architecture/Nov 28 Guidance.txt: the discussion behind these
+  decisions, in my own words.
+
+GOAL: full bar-by-bar editing in F3 (Section Editor), as quickly as possible.
+That is my priority. Everything else serves it.
+
+What has to change, as I understand it:
+
+1. Edits on composed elements, not whole lines. Today an edit composes the
+   whole `line "..."` entry of that track and section again from its notes,
+   so euclid(...), repeat signs |% %|, fit groups and comments are lost.
+   An edit must change in the song file only the element it touches and
+   leave its neighbours as composed (EFS-5.12). This is the foundation for
+   notes within a bar, ties across bars and repeats.
+
+2. A defined rendering interface (Editor Draft Q3, Architecture render
+   paragraph). Today crates/render reads the composer's session directly.
+   Replace that with plain data types stating what is to be rendered. The
+   composer and player produce it with no knowledge of drawing; the render
+   crate knows nothing of how they are built. This is ordinary separation
+   of concerns: clear interfaces, no calls into another part's internals.
+   The detailed crate design is your work. Bring me the design before you
+   build it.
+
+3. F3 renders what is composed (WYSIWYG, EFS-5.12):
+   - A repeated passage is rendered once, with repeat signs. While playing,
+     the playhead returns to the repeat's start and shows the pass
+     ("2 of 4"). The summary strip at the top still writes repeats out, so
+     each entry is as wide as it plays.
+   - Functions are rendered as their text on the staff, never resolved into
+     notes. The text stands on the line or space of the pitch before it
+     (C2:trp(e e e) at C2). On a space the text fits inside the space. On a
+     line, the staff line breaks and the text replaces it for the text's
+     length: "- trp(e e e) -". The bar widens to fit.
+   - A function with no pitch before it is rendered in the second space
+     from the top, with no notehead. This covers a function whose elements
+     name their own notes or intervals, e.g. fitQ(P4:e M6:e P1:e), written
+     alone with no colon and no sample line, and one that takes them from a
+     sample source, e.g. :trp(q q q).
+   - There is no separate line type for functions, and the .song file
+     format does not change.
+   - This must work on both `notes pitched` and `notes midi_note` tracks.
+     Test both: songs_canonical/function_form/function_notes.song covers
+     pitched tracks only, so add a MIDI note case.
+
+4. Zoom (EFS-5.13). Today's zoom narrows only the horizontal spacing, and
+   the notes crowd and overwrite each other. Zoom must scale noteheads,
+   symbols, text and spacing together, in both directions, and stop at the
+   smallest size that is still legible on the screen in use. A section
+   that does not fit across at that size wraps to the next line, as sheet
+   music does.
+
+5. Trivial, do it in the first iteration: remove Ctrl+Q as a quit key in
+   crates/app/src/key_map.rs, in the menu in crates/composer/src/shell.rs,
+   and in README.md. Esc does not quit. Closing the window or Song -> Quit
+   quits, asking first when there are unsaved edits.
+
+Not now: sample_source from_lead (Song Notation, built after direct
+editing), the player's view modes (Editor Draft Q7), sample source play
+modes (Q10), enriching the libraries (Q4), and MusicXML/LilyPond export.
+
+How to work: follow CLAUDE.md, especially the top-down design, small steps
+with each change announced before it is made, no new crates without asking,
+test inputs as files under songs_canonical/, and README.md kept current.
+Use "render" for what goes on screen and "compose"/"write" only for the song
+file. Start by reading the code in crates/composer, crates/render and
+crates/app. Then propose a plan for points 1 to 3 (the rendering interface,
+the element-level edit model, and how F3 renders functions and repeats),
+naming the modules and types. Wait for my yes before building.
+```
+
+The prompt names point 5 (Ctrl+Q) as first-iteration work but asks the new session to start with a plan for the larger points, so it shows you a design before writing code. The document edits from this session aren't committed yet.

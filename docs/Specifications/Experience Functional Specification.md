@@ -1,6 +1,6 @@
 # Live Lead Sheet — Experience Functional Specification
 
-Revision 21 — 27 Nov 2026
+Revision 22 — 29 Nov 2026
 
 Builds on the Concept Brief, Revision 13, Architecture D-10 and D-11, and
 Song Notation, Revision 24. Covers
@@ -52,9 +52,9 @@ in the order set in the song. Each area has, top to bottom:
   for common and cut time), showing each voicing as stacked noteheads,
   only at change points.
 
-Chord symbols and voicings have one size throughout the song, the
-smallest that stays legible; bars never widen to make room, and nothing
-shrinks to fit. Chord symbols stand on one row, each starting on its
+Chord symbols and voicings have one size throughout the scaled rendering, the
+smallest that stays legible; bars widen horizontally to make room.
+Chord symbols stand on one row, each starting on its
 note's stem. Where a bar's symbols would touch, that bar alternates them
 between a lower and an upper row, continuing into the next bar if it is
 crowded too.
@@ -124,7 +124,10 @@ references remain valid.
 Each entry is marked when it fires and leaves the list once passed.
 
 **EFS-1.12 Scaling.** Bars across and tracks down are set by screen size
-and resolution, down to a legible minimum. If the voice tracks cannot
+and resolution, down to a legible minimum. Scaling applies to both
+directions together: noteheads, symbols, text and spacing grow and shrink
+as one, and nothing is made smaller than the screen can render legibly.
+If the voice tracks cannot
 all fit at that minimum, the lead track is always shown and the screen
 says plainly which tracks are hidden — never silently.
 
@@ -434,6 +437,36 @@ and save a progression or rhythm from the song into the library.
 structure is set in the user interface, and the sections that result encode
 the order of play, so no notation for D.C., D.S., segno, Coda or endings is
 written. The strip shows bars in the order they will actually be played.
+
+**EFS-5.12 The section editor's staff.** The section editor renders a
+section's lines as they are composed in the song file, so what is seen is
+what is composed:
+
+- A repeated passage is rendered once, with its repeat signs, not written
+  out bar after bar. While playing, the playhead returns to the start of
+  the repeat, and the staff shows which pass is playing (`2 of 4`).
+- A function (`trp(...)`, `euclid(...)`, `fitQ(...)` and the others) is
+  rendered as its text on the staff, not resolved into the notes it
+  plays, which would often need awkward fractional note values. The text
+  stands on the line or space of the pitch written before it:
+  `C2:trp(e e e)` stands at C2. In a space the text fits inside the
+  space; on a line, the line breaks and the text takes its place for the
+  text's length (`- trp(e e e) -`). Bars widen to make room.
+- A function with no pitch before it, because its elements name their
+  own notes or intervals (`fitQ(P4:e M6:e P1:e)`) or because it takes
+  them from the track's sample source (`:trp(q q q)`), is rendered in the
+  second space from the top, with no notehead.
+- Both work alike on pitched tracks and MIDI note tracks. Functions have
+  no line type of their own; they are part of the composed line, not
+  library material applied to it (EFS-5.4).
+- An edit changes in the song file only the element it touches; the
+  functions, repeat signs and comments around it stay as composed.
+
+**EFS-5.13 Zoom.** The musician zooms the authoring view's staff in and
+out. Zoom scales both directions together (EFS-1.12) and stops at the
+smallest size that stays legible on the screen in use. A section whose
+bars do not fit across at that size continues on the next line below, as
+in sheet music.
 
 ## 6. Song file and library files
 

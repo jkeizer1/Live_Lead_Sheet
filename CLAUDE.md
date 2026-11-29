@@ -19,8 +19,8 @@ behaviour the documents don't state.
 
 V1 only: the leader, one native screen, Linux. Chains, other platforms,
 browser and network clients are future work — keep the code from
-blocking them (render crate takes only a surface and the stream; platform
-code only in adapters), but do not build them.
+blocking them (rendering behind a clear interface; platform code only in
+adapters), but do not build them.
 
 ## Design approach
 

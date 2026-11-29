@@ -1,5 +1,7 @@
 # Live Lead Sheet — Song Notation
 
+Revision 31 — 29 Nov 2026 (`sample_source from_lead`: a line takes the lead's sample source)
+
 Revision 30 — 27 Nov 2026 (Q35: pitched lines written as intervals from the section's key; key overrides keep the intervals; `notes pitched` and `notes midi_note` tracks. Q36: a key line overrides the entries below it; `key section`. Q37: an override's tonic is the one nearest the section's)
 
 **Status: draft for trial.** *Decided* marks what Jim has decided;
@@ -948,6 +950,19 @@ line "Keys"                 | :h :q :q | :q :q :q :q |
 - **Marked, not guessed.** A line is a source only when it says
   `sample_source`. On any other line a note or chord without a length is
   still an error, so that typing mistake is still caught.
+- **Taking the lead's source.** Every uncoupled line has its own
+  `sample_source` line. Instead of holding chords or notes, that line may
+  say `from_lead`: the whole line then takes the lead line's sample source.
+  From a chord it takes the chord's root; from an interval, that interval.
+  In a section where the lead line has no `sample_source` line, the song
+  does not load, and the message names the section and says to give the
+  line a source of its own. Not built yet.
+
+  ```
+  line "Bass"  sample_source  from_lead
+  line "Bass"                 | :q :q :h | :h. :q |
+  ```
+
 - **One play head at first.** The source and the rhythm move together,
   bar for bar, at the track's tempo, so "what the source holds at that
   moment" is the same bar and beat of the source. A source line later

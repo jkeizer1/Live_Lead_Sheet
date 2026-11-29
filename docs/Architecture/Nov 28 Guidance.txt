@@ -1,0 +1,187 @@
+Nov 28 Guidance — conflicts found in Jim's answers to the Editor Draft's open questions
+
+Written by Claude, 28 Nov 2026, after reviewing Jim's answers to Q2–Q10 in
+docs/Architecture/Editor Draft.md against Architecture.md, the Experience
+Functional Specification (EFS), Song Notation.md and the code. Nothing else has
+been edited. The answers agree with each other; six points below conflict with
+what the documents or the code say now. Each ends with a place for Jim's reply.
+
+Resolved 29 Nov 2026 (Claude, from Jim's replies below and in chat):
+- Points 1 and 2: Editor Draft Q5 and Q8 closed; EFS-5.12 (the section
+  editor's staff) and EFS-5.13 (zoom) added; EFS-1.12 scales both directions.
+- Point 3: Editor Draft Q3 closed; Architecture A-6 removed, the render
+  paragraph names a defined rendering interface; CLAUDE.md no longer states
+  the render crate's inputs.
+- Point 4: Editor Draft Q6 closed; Ctrl+Q removed in the next software step.
+- Point 5: Editor Draft Q9 closed; Song Notation gains `sample_source from_lead`.
+- Point 6: Editor Draft Q2 tag corrected.
+
+
+1. Q5: functions shown as composed (the largest conflict: code and draft)
+
+Jim wants trp(...), euclid(...), fit... and the repeat signs kept on the line
+and rendered as composed. That conflicts with three things:
+
+- What edits do today. An edit composes the whole line it touches again:
+  euclid(...) and the repeat signs |% %| come back written out as plain notes,
+  and a fit group that is not a triplet is refused. One edit erases exactly the
+  intent Jim wants kept.
+- The Editor Draft, which says the staff of F3 (Section Editor) and F5 (Track
+  Harmony) "is the play strip of EFS-1.5: bars in play order, repeats written
+  out." 
+- EFS-1.6 (the strip), which writes repeats out and does not show repeat signs.
+
+EFS-1.6 is right for the player. What Jim's answer shows is that the editor
+needs its own view: the song as composed, separate from the player's strip,
+which is the song as it plays. It also means the editor must work on the line's
+composed elements, not on the written-out notes composed back into text: an
+edit changes one element in place and leaves its neighbours (functions, repeat
+signs, comments) as composed. That is option (b) of Q5, and more, and it is the
+foundation for notes within a bar, ties across bars and repeats.
+
+A detail to settle when the view is designed: how a function looks on the
+staff. trp(q q q) has a standard form, a bracket marked "3". For euclid(3,8),
+a proposal: a bracket over the bar labelled euclid(3,8), with the hits drawn as
+the eighth notes they sound as. That fits "notes for pitch, note symbols for
+duration, the function's text alongside."
+
+Jim:
+1. EFS 1.5 says nothing about "bars in play order". However EFS-1.6 The strip. Bars run left to right in one long strip, in the order they will actually be played — repeats are written out, not shown as repeat signs. Section starts have a double barline and the section name.
+
+SO Repeats are written out is about the so-called "strip" which I interpret as the top level song summary strip showing the location in the song. THIS HOLDS and stays because it shows the relative song position by making each section relative distance correct.  The repeats issue has nothing at all to do with writing functions on the staff.
+
+The decision here is to fully support and allow a hybrid notation on the staff with NO ADDITIONAL LINE TYPE.  This is essential to how the functions work. They fall on a line or a space on the staff and THAT gives them their pitch, no matter if this is a pitched line or a midi line.  
+
+The change I suggest is that the editor (F3) should show the repeat symbols and NOT show the bars again horizontally; play back in this mode simply has the play head return to the start of the repeat section and an annotation about the instance of the reatpeat (1 of 4, 2 of 4 etc).  EFS 1.6 is not even relevant since it talks about the strip not the staffs - at a summary level only (!).
+
+HOW IT SHOULD BE WRITTEN NOW: 
+THe functions should be written on the ledger line or space. If on a space then the text fits in the space.  If on a line it is: -<space> <fn text>- so that cleff line is suspended and the text replaces it for the length of the text. The bar physical rendered space exands  horizontally to accomodate this. Zooming applies to the vertial and horizontal scales (so tiny font and larger font sizes are needed). THere is to be NO sepearate line type for the functions.  The .song file will contain the notes and the functions as they are done today; I see no change to the song file.  Rendering to XML or lilly pond is a deferred, lower priority, seconday type feature; the primary consideration here is an effective editor and player with their respective ways of rendering and editting.  
+
+Note that the song_notation clearly says the pitch preceeds the fn, C2:trp(e e e) and so this would be written as a C on the staff in the cleff where it occurs. That is how the pitch flows to the function. 
+
+If the function names its notes (either Midi notes or intervals: BOTH MUST WORK according to the track type ->> Test that) then it could be written as : without an actual note marker in the second from top space (since no note is known from the ledger line position).
+
+
+
+
+
+2. Q8: zoom and wrapping (conflicts with EFS-1.12, EFS-1.5 and EFS-1.6)
+
+- EFS-1.12 (scaling) sets the bars across from screen size and resolution, not
+  by the musician's choice.
+- EFS-1.5 says chord symbols and voicings have one size, and "nothing shrinks
+  to fit."
+- Wrapping to the next line, as sheet music does, contradicts the "one long
+  strip" of EFS-1.6.
+
+These specifications describe the player's strip. If the editor has its own
+view (point 1), then a zoom that scales everything together (noteheads,
+symbols, spacing) and lines that wrap below a minimum size belong to that
+editor view, and the player's strip stays as specified until the player view
+modes of Q7 are taken up. Recommendation: that split. To confirm: did Jim also
+mean zoom for the player?
+
+Jim:
+
+Here is the actual 1.12: "EFS-1.12 Scaling. Bars across and tracks down are set by screen size and resolution, down to a legible minimum. If the voice tracks cannot all fit at that minimum, the lead track is always shown and the screen says plainly which tracks are hidden — never silently."
+
+THIS DOES NOT SAY "not by the musicians choice" (!) anywhere.  It means that at some resolution the 
+smallest details are no longer distinguished or readable by eye.  It does NOT say only to scale horizontally which is what the software incorrectly does today.  It means that at some point small note symbols or fonts become smaller than the resolution of the screen and the software should not zoom inwards past that point.
+
+I changed EFS 1.5 "Chord symbols and voicings have one size throughout the scaled rendering, the
+smallest that stays legible; bars widen horizontally to make room.
+Chord symbols stand on one row, each starting on its
+note's stem. Where a bar's symbols would touch, that bar alternates them
+between a lower and an upper row, continuing into the next bar if it is
+crowded too.
+"
+
+
+
+3. Q3: the interface to the renderer (conflicts with Architecture A-5 and the
+   render paragraph)
+
+"Published stream" is vague, more so than it looks. A-5 (publish, then follow)
+and A-6 (two kinds of information) define it as the song plus the play events
+(started, bar, beat, cue and so on). That is enough for the player's view, but
+it holds nothing of the editor's: the selection, the mode, a library preview,
+the header. So the editor's screen had nowhere to come from but the composer's
+session, and the render crate now reads the composer's internals directly.
+That makes render depend on how the composer is built: the coupling Jim's
+answer wants to avoid.
+
+Recommendation: a defined view description, plain data types stating what is
+to be rendered (systems, bars, notes, function brackets, labels, the selection,
+the header). The composer and the player produce it with no knowledge of
+drawing; each renderer (today's GPU window, later a browser, other windows or
+panels) takes it with no knowledge of the composer. The types could live in a
+small crate of their own, with no external crates, that both sides depend on.
+Points 1 and 2 mean rebuilding the editor's view anyway, so this is the time to
+define the interface. The Architecture's render paragraph would then name both
+inputs: the published stream for playing, the view description for editing.
+
+Jim:
+I rewrote A-5.  Even the term "player's view above is vague.  We have one combined
+software with the intent that what is represented in the song and studio file carries
+the information needed to stream the midi (to play the midi).  How that it rendered
+obviously depends on the mode of the live lead sheet player software.  The "player" is
+not a strict narrow use of english such that one should be confused; we have an 
+integrated software package that plays and edits and composes and visualizes to provide
+ a rich effective Ux.   The software architecture is meant to define boundaries,
+isolate concerns and have well defined and clear interfaces for information flow, event
+generation and response and request/reply (just fn calls!).  We don't want fns calling
+each other with wild abandon all over the place. This should already be understand and
+known by general software design principles without a full specificaiton of all possible
+patterns in the architecture document.  This means that the detailed crate design, 
+which has been allocated as work to the AI, should follow these practices. 
+
+4. Q6: Esc and Ctrl+Q (conflicts with code and README only)
+
+Esc already no longer quits. Ctrl+Q is still a quit key in
+crates/app/src/key_map.rs:44, the menu shows it as Quit's shortcut in
+crates/composer/src/shell.rs:77, and README.md:126 lists it. Closing the window
+already quits and asks first when there are unsaved edits
+(crates/app/src/window_app.rs:225), and Song -> Quit exists. Removing Ctrl+Q is
+a small, clean change. Nothing in the EFS conflicts.
+
+Jim:
+
+
+5. Q9: a line taking the lead's sample source (no conflict; extends the
+   notation)
+
+Requiring each uncoupled line to have its own sample_source line is what the
+song file's reader does today. The attribute that borrows the lead's source is
+new wording for Song Notation, for example:
+
+    line "Bass"  sample_source from_lead
+
+Two things to confirm:
+- Claude reads "only in the case it has one" as: if in some section the lead's
+  line is coupled rather than a sample source, the song does not load, and the
+  message names that section and says to give the line its own source. Right?
+- A root taken from the lead's chord plays in the track's own tonic_octave.
+
+Since Jim puts the libraries and the advanced capabilities after direct
+editing: close Q9 with the notation wording, and build it later.
+
+Jim:
+- "the song does not load" - we already have a (very) basic error handling upon
+song load and so just use that; it is the same pattern, a syntax error requires fixing
+before the song is loaded.  NOTE however that this is a compromise by me; it is 
+a severe way of managing the error (with a horrible terse editor with no surrounding
+text lines) for the person to cope with.  I've left this as a point of irritation
+so that we can focus on the core functionality.  I am unclear why you had to ask as 
+this is just an instance of an error that follows an already established pattern.
+
+
+6. Q2: the tag format (format only)
+
+CLAUDE.md asks for "Q2 (CLOSED, Jim, 28 Nov 2026)" with the conclusion stated
+under it; the draft has "CLOSED_QUESTION Q2". The Linux_MD_Reader scan still
+does not list it as open, so nothing breaks. Claude can correct the tag when
+the other questions are closed.
+
+Jim:
+Fine. Please correct.
+

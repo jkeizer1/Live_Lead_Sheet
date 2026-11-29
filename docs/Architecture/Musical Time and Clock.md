@@ -701,7 +701,7 @@ is a section of the score, not a state (D-10). Each Play, play from a section, a
 The MIDI path has priority; the screen only follows (A-5).
 
 - **The player never waits for the screen.** It publishes the song
-  events (A-6: started, stopped, section, bar, beat, tempo, warnings) on
+  events (started, stopped, section, bar, beat, tempo, warnings) on
   a channel, and the screen takes all pending ones each frame. Commands
   from the screen (Play, Stop, play from, slider, loop release) travel
   the other way as typed messages on their own channel. A MIDI controller

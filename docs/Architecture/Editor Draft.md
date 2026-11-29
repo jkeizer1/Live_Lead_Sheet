@@ -1,6 +1,6 @@
 # Live Lead Sheet — Editor, first draft
 
-Revision 4 — 27 Nov 2026
+Revision 5 — 29 Nov 2026
 
 A first working editor and player screen, built as a fast sprint to be tried,
 not a specification. It is the basis for writing the authoring view's
@@ -83,8 +83,11 @@ instrument from the chords, and a voice view (the focused track in its
 composed form, the lead's chords above) for playing or recording one part,
 for example CV and MIDI to a modular synthesizer while the bass is focused.
 
-The staff of F3 and F5 is the play strip of EFS-1.5: bars in play order,
-repeats written out. The form strip across the top is always shown: every
+The staff of F3 and F5 renders the section's lines as composed (EFS-5.12):
+a repeated passage once, with its repeat signs, and each function as its
+text on the staff. The musician zooms it (EFS-5.13). The form strip across
+the top, with repeats written out so each entry is as wide as it plays, is
+always shown: every
 entry as wide as it lasts, on a lane coloured by its key, with the playhead
 (EFS-1.2).
 
@@ -199,8 +202,11 @@ the notes its section composes?
   it is open there.
 - Raised: Claude, building the editor draft, 23 Nov 2026.
 
-**OPEN_QUESTION Q2 (2026-11-23 14:00):** Should a track declare that its
+**Q2 (CLOSED, Jim, 28 Nov 2026):** Should a track declare that its
 pitch is fixed (a beat pulse), instead of the editor inferring it?
+- **Conclusion (Jim, 28 Nov 2026):** option (b), the declarative method. A
+  beat pulse is a `notes midi_note` track, which is never transposed, so
+  nothing about its pitch is inferred.
 - Context: a beat pulse's pitch picks a device's gate, so moving a section's
   key must not move it.
 - Found: the draft leaves alone any mono track that plays one and the same
@@ -213,9 +219,20 @@ pitch is fixed (a beat pulse), instead of the editor inferring it?
   pulse is a `notes midi_note` track, which is option (b). Left open for
   Jim to close.
 - Raised: Claude, building the editor draft, 23 Nov 2026.
+- - ANSWER: Nov 28:  CLOSED; accepting the declarative method.
 
-**OPEN_QUESTION Q3 (2026-11-23 14:00):** May the render crate read the
+**Q3 (CLOSED, Jim, 29 Nov 2026):** May the render crate read the
 composer's session for V1?
+- **Conclusion (Jim, 29 Nov 2026):** neither option as posed. Architecture
+  A-5 is rewritten: the one program streams to the MIDI devices and renders
+  to the screen, kept in step, and the editor uses both; A-6 is removed.
+  Every renderer takes a defined rendering interface, plain data types
+  stating what is to be rendered. The composer and the player produce it
+  with no knowledge of how it is drawn, and a renderer for another
+  environment (a browser, more windows or panels) takes the same interface.
+  The render crate's reading of the composer's session is replaced by that
+  interface. The crate design follows ordinary separation of concerns:
+  clear interfaces, no calls into another part's internals.
 - Context: the Architecture says the render crate takes a surface and the
   published stream only.
 - Found: the editor's screen is rendered from the composer's session (its
@@ -224,6 +241,26 @@ composer's session for V1?
 - Options: (a) accept it for V1; (b) define the display stream as its own
   type first. Recommendation: (a), revisited before other clients.
 - Raised: Claude, building the editor draft, 23 Nov 2026.
+- Answer Nov 28: The architecture says this "The render crate takes a drawing 
+  surface and the published stream — nothing else: no windowing, files or
+  threads inside it. That keeps layout testable without a GPU,
+  and keeps later options (a browser client, more windows) as wiring 
+  rather than rewriting."; the render crate needs to take input from
+  what what is needed by the music editor and the player; I expect that
+  this is coupled and there will be dependencies. What I expect in the software
+  is that a different rendering environment) will have a different renderer 
+  created for that environment with the same data flows into it. So the 
+  important thing is to have a clear interface to the renderer from the 
+  outset in the software; in the future it may be required to render
+  to any display technology.  So the issue is not about "dependency";
+  the design intent is to structure the software communication such that the
+  composer or player or any editor has no knowledge of the how something renders. 
+  Consider a multi monitor setup, the application layer will (could) eventually
+  need to have different window targets, or panels within windows and so on; 
+  this means that the Ux aspect of the software drives requirements into how
+  and the capabilities of the renderer. The issue I see is that "published stream only"
+  is hugely vague (!). 
+  
 
 **OPEN_QUESTION Q4 (2026-11-23 14:00):** Are the starter progressions added
 to `library/Progressions.library` correct?
@@ -235,9 +272,33 @@ to `library/Progressions.library` correct?
   and I–V–vi–IV.
 - Options: Jim checks the forms, the jazz blues especially.
 - Raised: Claude, building the editor draft, 23 Nov 2026.
+- Response Nov 28: The libraries are hugely incomplete (both of them). 
+  Consult the internet and enrich them. I have a book called "the Guitar
+  Grimoire, Progessions & Improvisation by Adam Kaqmon (I think it is "q"),
+  that provides many examples. This can be enriched over time, but to start, 
+  for the purpose of testing we should have the most common time signatures (4/4, 
+  3/4, 6/8 and say 5/4) and both major and minor modes (examples for each). 
+  It is most helfpul if the LLM can create some versus me later typing.
 
-**OPEN_QUESTION Q5 (2026-11-23 14:00):** Is it acceptable that an edit
+**Q5 (CLOSED, Jim, 29 Nov 2026):** Is it acceptable that an edit
 rewrites the whole line in the song text?
+- **Conclusion (Jim, 29 Nov 2026):** no. The editor works bar by bar on the
+  line's composed elements: an edit changes in the song file only the
+  element it touches, and the functions, repeat signs and comments around
+  it stay as composed. F3 renders what is composed (EFS-5.12): a repeated
+  passage once, with its repeat signs, the playhead returning to its start
+  with the pass shown (`2 of 4`); a function as its text on the line or
+  space of its pitch, the staff line broken for the text on a line, the
+  bar widened to fit; a function with no pitch before it (its elements
+  name their notes, `fitQ(P4:e M6:e P1:e)`, or it takes them from the
+  sample source) in the second space from the top with no notehead. No
+  line type is added and the song file is unchanged. Functions are part of
+  the composed line, not of apply. The summary strip at the top keeps
+  repeats written out (EFS-1.6), so each entry is as wide as it plays.
+  MusicXML and LilyPond export are lower priority and never limit the
+  notation. To test: functions on both `notes pitched` and
+  `notes midi_note` tracks (`songs_canonical/function_form/function_notes.song`
+  covers pitched tracks only).
 - Context: every edit composes new song text, read back before it is taken.
 - Found: the line an edit touches is composed again in a regular form (four
   bars to a text line, lengths only where they change, `/` for the same
@@ -249,14 +310,47 @@ rewrites the whole line in the song text?
 - Options: (a) accept; (b) keep the line's own layout where its bars did not
   change, which is a larger piece of work.
 - Raised: Claude, building the editor draft, 23 Nov 2026.
+- Response Nov 28: It is very important to know that the various annotations
+  for the function groups, euclid, trp, fit etc. are expected to be shown
+  on the lines being editted, not just or purely proper staff notation.
+  Instead what I propose is to use notes to represent pitches; note symbols
+  to represent durations as in normal staf note/rhythm notation BUT also
+  allow for the much more flexible embedding of the text of the functions
+  and various modifiers. Note that the functions can freely space sounding
+  elements in time (or modifiers such as dynamics) in ways that standard
+  music notation would become a mess (complex fractional note durations).
+  I see no issue at all with embedding text amongst the notes for the various
+  line types to make it clear the function of the line and to make the 
+  song lines readable and where the intent is one to one with what is
+  written.  A secondary issue is how would one represent this in lilly or 
+  music XML and my answer is that I don't care that much since the whole
+  point of this software is to "breadk out" of the limitations imposed
+  by standard notation.   The way to deal with the conflict is that music
+  composed or reducable to pure notation can still be an input to the exporters
+  but that we would never limit the capabilities of the software based
+  on "standard notation".  If I want to compose something, say "classically",
+  I would just avoid use of our enhanced capabilities.  I do see the possibiliyt
+  for a UI function which adds a "rendered" line that -- attempts -- to 
+  display only the standard notes and I, presently, expect this to be of 
+  very low utility since there will be prominent and common use of the 
+  existing functions as well as a significant expansion (for example: adding
+  in arpegios or weird swing modifiers or whatever is imagined).
 
-**OPEN_QUESTION Q6 (2026-11-23 14:00):** Should Esc no longer quit?
+**Q6 (CLOSED, Jim, 29 Nov 2026):** Should Esc no longer quit?
+- **Conclusion (Jim, 29 Nov 2026):** Esc does not quit. Closing the window
+  or Song → Quit quits, asking first when there are unsaved edits. Ctrl+Q
+  is removed as a quit key (`crates/app/src/key_map.rs`, the menu in
+  `crates/composer/src/shell.rs`, and `README.md`), in the next software
+  step.
 - Context: the spike quit on Esc.
 - Found: in the editor Esc drops a preview or a bar range; Ctrl+Q quits, and
   asks again when there are unsaved edits.
 - Options: (a) keep it so; (b) Esc quits when there is nothing to drop.
   Recommendation: (a), so a quick Esc never closes the editor.
 - Raised: Claude, building the editor draft, 23 Nov 2026.
+- Response Nov 28: Esc should no longer quit. Closing the window can quit,
+   Song menu -> quit can quit.  CTL-Q is to be removed as a quit function; 
+  it is a bad idea.
 
 **OPEN_QUESTION Q7 (2026-11-23 14:19):** How should the staff move while
 playing?
@@ -273,9 +367,30 @@ playing?
   (EFS-1.7); (b) rewrite in place, where nothing moves but the playhead;
   (c) keep the half shift. To be tried on the instrument.
 - Raised: Jim, in the editor review, 23 Nov 2026.
+- Update: Nov 28 - this is an important concern but is "just" an 
+  optimization; we will work on functionality before optimization.
+  However, I believe (i.e. it is a guess) that two modes could be
+  implemented and switched according to preference; one musician may prefer
+  the music to write new at the left only after the play head has moved right,
+  and another may prefer, say 1 bar on the left with the music scrolling into
+  to it; these are playback visualization modes. Note that I expect more modes 
+  to be specificied, for example a multi line display like a typical music
+  score with "page turns", and where line types are marked to be displayed or
+  filtered out.    Or even a "conducter" view.  Most of this lies in the realm
+  of the player viewing capabilities and we can add more capability later and 
+  priority now is for completion of composition and editting functionality and
+  to complete all the other song_notation requirements first.
 
-**OPEN_QUESTION Q8 (2026-11-23 14:19):** Should the specification let the
+**Q8 (CLOSED, Jim, 29 Nov 2026):** Should the specification let the
 musician choose how many bars fit across?
+- **Conclusion (Jim, 29 Nov 2026):** yes. The musician zooms the editor's
+  staff (EFS-5.13). Zoom scales both directions together, noteheads,
+  symbols, text and spacing, and stops at the smallest size the screen
+  renders legibly (EFS-1.12); bars widen to make room for symbols
+  (EFS-1.5). A section that does not fit across at that size continues on
+  the next line, as sheet music does. Today's zoom, which narrows only the
+  horizontal spacing, is replaced. The player's view modes come later
+  (Q7).
 - Context: the specification sets bars across by screen size and
   resolution, down to a legible minimum (EFS-1.12).
 - Found: the editor lets the musician make the staff's bars narrower or
@@ -284,9 +399,31 @@ musician choose how many bars fit across?
 - Options: (a) the specification allows it, within the legible minimum;
   (b) the editor only, not the player's strip.
 - Raised: Jim's request for more bars in view, 23 Nov 2026.
+- ANSWER: Nov 28: The software should zoom such that the musician decides legibilaty;
+  Currently the "zoom" compresses the horizontal axis but not the vertial;
+  this results in crowded bars and since the notes didn't also scale many
+  overwritten impossible to read notes. So the specification should be to 
+  optimize the legibility at what ever zoom scale is there; and considering that
+  the monitor used may vary (including wide screen 3440x1440p monitors) it 
+  is reasonable for the musician to expect many bars to fit.  Further, 
+  if a line cannot fit beyond minimum visibility (we can set some minimum font
+  size for the notes, perhaps),  then the line should wrap to the next like 
+  standard sheet music does. During playback we will have to do further optimizations
+  to reduce eye movement but the first priority is to have an effective editor
+  acknowledging that some section bar counts could be higher given repeats.
 
-**OPEN_QUESTION Q9 (2026-11-23 15:22):** How is a line composed that takes
+
+**Q9 (CLOSED, Jim, 29 Nov 2026):** How is a line composed that takes
 its sample source from the lead?
+- **Conclusion (Jim, 29 Nov 2026):** every uncoupled line has its own
+  `sample_source` line, which may say `from_lead` to take the lead line's
+  sample source for the whole line (Song Notation, section 5, "Sample
+  sources and uncoupled lines"). From a chord the line takes its root; from
+  an interval, that interval. In a section where the lead has no
+  `sample_source` line, the song does not load, with the existing load
+  error. Rules per bar or below (an arpeggiating sampler) are later. Built
+  after direct editing; when it is built, settle which octave the root
+  plays in.
 - Context: a bass or other voice may take what it plays from the lead line
   instead of from a source of its own: the musician composes only its
   rhythm, and it follows the song's harmony. Every song marks one track as
@@ -299,6 +436,13 @@ its sample source from the lead?
   `line "Bass"  sample_source lead`), and what the line takes from a chord:
   its root, as B (bass from roots) does, or a chord tone chosen another way.
 - Raised: Jim, in the coupled and sampled review, 23 Nov 2026.
+- Response Nov 28: let's require each decoupled line to have its own
+  sample_source line. And the sample_source line may have an attribute,
+  for the entire line to instead use the lead's sample source line but
+  only in the case it has one.  And then the derivation of the note from
+  that is, for now, specified at the line level; Root of the Chord if a chord,
+  an interval if an interval; later we can add bar by bar or subbar sampler
+  rules but that is future capability (imagine a sampler that arpegiates).
 
 **OPEN_QUESTION Q10 (2026-11-23 15:22):** What does each play mode of a
 sample source do, and how is it composed?
@@ -314,3 +458,8 @@ sample source do, and how is it composed?
   section's repeat and at the section's end, and how it is composed in the
   song file.
 - Raised: Jim, in the coupled and sampled review, 23 Nov 2026.
+- Response Nov 28: defer until after song_notation is fully supported. 
+  I anticipate several mechanisms (march by n bars every x bars),march by 
+  beat multiplication or division, some sort of ping pong mode. We could 
+  have a march each repeat; OPEN_QUESTION is that the design needs to 
+  be establised and written into Song_Notation; DEFERRED.

@@ -1,5 +1,9 @@
 # Live Lead Sheet — Architecture
 
+Revision 27 — 29 Nov 2026
+A-5 is rewritten; A-6 is removed; renderers take a defined rendering
+interface.
+
 Revision 26 — 24 Nov 2026
 
 Builds on the Concept Brief (Revision 13), the Experience Functional
@@ -39,23 +43,23 @@ the key, a voicing change, later a melody generator. Transforms chain.
 Rendering to MIDI is simply the last map in a chain — vocabulary in,
 MIDI out.
 
-A transform maps **both** the song and the events (A-6). Its output is a
+A transform maps **both** the song and the events. Its output is a
 transformed song plus transformed events, so every follower after it
 still knows what is coming — including a key change the transform will
 make. A transform whose future is not decided in advance (*e.g.* a
 generator) publishes as far ahead as it has decided, and no further.
 
-**A-5 Publish, then follow.** The song player publishes; everything else
-follows. Transforms, the lead sheet view and the MIDI output are all
-followers. The test of the design: the lead sheet view is drawn *only*
-from what is published. If it needs something that isn't published, the
-vocabulary is incomplete.
+**A-5 Player Decoupling**
+The player streams MIDI using the information from the song and studio 
+configuration files.    The "Lead Sheet" view is a vew mode (one of many possible) 
+that RENDERS the view on a computer screen for the musician to read.  
 
-**A-6 Two kinds of information.** The **song** — the whole of it, as a
-document, given to a follower when it joins or when the song changes.
-The **events** — started, stopped, section, repeat, bar, beat, tempo,
-phrase cue — as they happen. A follower knows what is coming by
-combining the two; the future is never streamed.
+Rendering and Streaming are kept in synch.    
+
+Two functions: Rendering - on the monitor, and streaming - to the MIDI devices.
+
+The composer/editor software uses both capabilities.
+
 
 **A-7 Musical time first.** Inside, time is musical: bar, beat, pulse, and
 exact fractions of a note. Triplets and dotted values are exact, with no
@@ -91,7 +95,7 @@ block what is planned:
 | Navigation marks | deferred: the song's structure is set in the user interface, and the sections that result encode the order of play |
 | SATB, one channel per voice | an option of the MIDI output |
 | Tunings | an attribute of the song, passed to instruments |
-| More windows or monitors | more followers drawing parts of the same stream |
+| More windows or monitors | more renderers, each a target of the same rendering interface (a window, or a panel within one) |
 
 ## Capabilities
 
@@ -239,16 +243,20 @@ the same dark, soft-contrast style.
 | song_text | the parser and writer for song, studio configuration and library files (A-3, D-11); no external crate |
 | note_spelling | from the vocabulary's ticks back to written notes, once for every converter that writes notation: note values and dots, triplets, a chord's notes as written pitches; no external crate |
 | lilypond_export | the LilyPond view of a song (A-3), for reading songs as sheet music; writes text for the `lilypond` program, which is installed separately; no external crate |
-| player | reading the clock, publishing (A-5 – A-7) |
+| player | reading the clock, streaming (A-5, A-7) |
 | render | layout (vocabulary → instance records) and GPU drawing |
 | alsa output | the MIDI output (A-3), and the clock it supplies (A-7, D-8) |
 | app | windows, authoring, wiring the parts together |
 | atlas tool | offline: builds the glyph atlas from the fonts in `assets/fonts` (run by hand; not part of the program) |
 
-The render crate takes a drawing surface and the published stream —
-nothing else: no windowing, files or threads inside it. That keeps
-layout testable without a GPU, and keeps later options (a browser client,
-more windows) as wiring rather than rewriting.
+The render crate takes a drawing surface and a defined rendering
+interface: plain data types that state what is to be rendered (the bars,
+notes, functions, labels, selection and header of the view in use). The
+composer and the player produce it with no knowledge of how it is drawn,
+and the render crate knows nothing of how they are built. No windowing,
+files or threads are inside the render crate. That keeps layout testable
+without a GPU, and keeps later options (a browser client, more windows or
+panels) as another renderer of the same interface rather than rewriting.
 
 **Platform code only in adapters.** The ALSA MIDI output is the only
 Linux-specific part. Another platform later means another MIDI output
