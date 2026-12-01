@@ -1,6 +1,6 @@
 # Live Lead Sheet — Editor Cheat Sheet
 
-Revision 5 — 1 Dec 2026
+Revision 6 — 1 Dec 2026
 
 The keys and buttons of the editor draft as built today
 (`cargo run --release -p app`). Each one either **only changes what you
@@ -172,3 +172,240 @@ notes or chords. Only a track with no line yet takes the lead's harmony.
 | Blue box | The selected note (F3) |
 | Lighter blue | The selected bars |
 | Faint yellow | The bars of the selected section |
+
+## Bar editing in F3 — proposed, not built
+
+**Status: accepted by Jim, to be built and tried.** None of these keys work
+yet. They are chosen to fit the keys above; where a key already does
+something in F3, the row says so. Keys are those of a US keyboard.
+
+### The pattern
+
+- **Plain key: the note. Alt: the bar. Ctrl: the section.** Shift adds to the
+  selection or, on a mark, takes its second form.
+- **A mark is typed as it is written in the song file:** `>` `<` `'` `_` `^`
+  `~` `.`.
+- **A length is its value's number:** 1 whole, 2 half, 4 quarter, 8 eighth,
+  6 sixteenth, 3 thirty-second.
+- **Pitch is never typed by letter.** A new note copies the selected one and
+  is moved with the interval keys already built (Shift, Ctrl, Alt, Ctrl+Shift
+  with Up and Down).
+- **Every edit changes only the element it touches** in the song text; the
+  functions, repeat signs and comments around it stay as composed.
+
+### Moving and selecting
+
+| Key | Does | Now |
+|---|---|---|
+| Left / Right | Previous / next note, round the section | Built |
+| Alt+Left / Right | First note of the previous / next bar, round the section | — |
+| Ctrl+Left / Right | Previous / next section | Built |
+| Home / End | First / last note of the bar | — |
+| Ctrl+Home / End | First / last note of the section | — |
+| Up / Down | Previous / next line | Built |
+| Shift+Left / Right | Widen / narrow the selection note by note | Today: by bar |
+| Alt+Shift+Left / Right | Widen / narrow the selection bar by bar | — |
+
+A library row applied in F3 goes to the bars the selection covers. In F2, F4
+and F5, which work bar by bar, Shift+Left / Right still widens by bars.
+| Esc | Back to one selected note | Built (drops the bar range) |
+
+### Lengths
+
+| Key | Does |
+|---|---|
+| 1 2 4 8 6 3 | The selected notes become whole, half, quarter, eighth, sixteenth, thirty-second |
+| `.` | Dots: none, one, two, three, round again |
+| `-` / `=` | Half / twice as long |
+
+A shorter note leaves the bar short; a longer one may overfill it ("What the
+bar does", below).
+
+### Inserting and deleting
+
+| Key | Does |
+|---|---|
+| I, or Insert | A note after the selected one, a copy of it (same pitch or chord, same length); it becomes the selected note |
+| Shift+I | The same, before the selected note |
+| R | Rest to note, note to rest, same length (built) |
+| Delete, or Backspace | Remove the selected notes; Backspace then selects the note before |
+| Shift+Delete | Delete the section (built, asks first) |
+
+On a sampled line, I inserts a rhythm element (`:q`) on the rhythm line.
+Composing the sample source note by note is left to F5.
+
+### Composing into empty bars
+
+- **A new bar is rests:** the fewest rests that fill it, so a 4/4 bar is one
+  whole rest. A track with no line in the section shows its bars as rests
+  too, and the first edit writes its line (with `tonic_octave` at the clef's
+  default).
+- **A length on a rest splits it:** 4 on a whole rest leaves a quarter rest,
+  and the rest of the bar is padded with rests after it.
+- **R turns the rest into a note** of its length: the lead's chord root
+  there on a single-note track, the chord on a chord track (built). Then the
+  interval keys move it.
+- So a bar is composed left to right: a length, R, a pitch move, Right to the
+  next rest, and again. I copies the note just made, for a run of notes.
+
+### Bars
+
+| Key | Does |
+|---|---|
+| Alt+I, or Alt+Insert | A bar of rests after the selected bar, in every line of the section |
+| Alt+Shift+I | The same, before it |
+| Alt+Delete | Remove the selected bars from every line of the section |
+| Alt+D | Write the selected bars again after themselves, in every line |
+| Ctrl+Alt+Left / Right | Move the selected bars one bar earlier / later, in every line |
+
+A section's bars are the same in every line, so adding, removing, duplicating
+and moving bars acts on every line together. To change one line's bars only,
+copy and paste.
+
+### Copy, cut and paste
+
+| Key | Does |
+|---|---|
+| Ctrl+C | Copy the selected notes or bars of the selected line |
+| Ctrl+X | Copy them, then turn them into rests (the bars stay) |
+| Ctrl+V | Paste: copied bars replace as many bars from the selected bar on; copied notes go in after the selected note, and a bar that overfills is held open ("What the bar does") |
+
+Paste works into another line, another section or another song open later.
+Pitched notes are carried as intervals, so they keep their scale steps in the
+new section's key (Q5). Copying also puts the notes on the system clipboard as
+song text (`P1:q P5 M6:h`), for a text editor.
+
+### Marks
+
+| Key | Does | In the file |
+|---|---|---|
+| `>` (Shift+.) | Accent, marcato, none | `>` `>>` |
+| A | The same (built) | |
+| `<` (Shift+,) | Softer, still softer, none | `<` `<<` |
+| `'` | Staccato on / off | `'` |
+| `_` (Shift+-) | Legato on / off | `_` |
+| `^` (Shift+6) | Fermata on / off | `^` |
+| `~` (Shift+`) | Tie to the next note on / off, across a barline too | `~` |
+| O | Octave annotation at the selected note: none, `+8va`, `-8va`, `loco` | `+8va` |
+
+A mark on several selected notes is set on all of them, or taken off all of
+them when every one has it.
+
+### Functions
+
+| Key | Does |
+|---|---|
+| `(` (Shift+9) | Wrap the selected notes in a function, chosen along the bottom of the screen: `trp`, `fitQ`, `fitE`, `fitH`, `fitW`, `fitBar`, `euclid` (asks hits and steps). The notes keep their pitches; the function fits their lengths |
+| `)` (Shift+0) | Unwrap the function the selected note is in: its notes return as plain notes where they now fall |
+| E | Edit the selected element as text, in the song's notation (`P5:q.>`, `trp(P1:q M3 P5)`); on a note inside a function, the whole function. Enter writes it if the reader accepts it, Esc drops it |
+
+Left and Right step into a function and through its notes, as through any
+other notes. The staff renders the function as its text (Editor Draft, Q5).
+
+### Repeats
+
+| Key | Does |
+|---|---|
+| `%` (Shift+5) | Put repeat signs around the selected bars (`\|%` … `%\|`, twice), or take them off when the selection is a repeat group |
+| `{` / `}` | One play fewer / more of the repeat group the selection is in (`\|%3`) |
+| `[` / `]` | One play fewer / more of the selected entry (built) |
+
+### What the bar does
+
+- **A short bar is padded at its end.** After a delete or a shorter length,
+  the time left in the bar is filled with the fewest rests that fill it,
+  dotted values included (a 4/4 bar short by a dotted half after its first
+  quarter gets `r:h.`), so the song file stays valid and the next bar does
+  not move.
+- **An overfull bar is held open in the editor, never written.** After an
+  insert or a longer length, the space between the bar's barlines widens to
+  show every note; the notes past the bar's normal end are drawn in red and
+  can still be selected, shortened, moved or deleted. The song file keeps the
+  bar as it was until the bar fits again, so the song still loads and plays.
+  The header says `Bar 3 is over by a quarter note`.
+- **Leaving an overfull bar asks** (Ctrl+Left / Right, another mode, saving):
+  keep editing, cut the notes past the end, or drop the changes to the bar.
+- **Every change is one step for Ctrl+Z.**
+
+### Colour, in the same round
+
+- Non-diatonic notes (outside the key signature's scale; natural minor for
+  minor keys) are drawn in their own colour on the staff (EFS-1.9a).
+- Many colours do not show as chosen (Jim, 1 Dec 2026). The cause is not
+  known yet. One case is recorded in the code (`screen_theme.rs`,
+  `section_fill`): a faint see-through yellow over the blue-grey panel came
+  out grey, and was replaced by a solid colour. This is looked into first,
+  so the red of an overfull bar and the non-diatonic colour read as
+  intended.
+
+### Not in this proposal
+
+Voice layers above 1, dynamics lines, cue lines and the meter control
+pattern: each needs its own rows on the staff first. Changing a section's
+meter when it has music. Composing a sample source note by note.
+
+## Open questions
+
+**Q1 (CLOSED, Jim, 1 Dec 2026):** May an overfull bar be held in the
+editor and not written to the song file until it fits?
+- **Conclusion:** yes, option (a). An overfull bar is never written to the
+  file. The editor widens the space between its barlines and draws the notes
+  past its normal end in red, so they can be edited.
+- Context: Editor Draft says every edit is written as song text and read
+  back, so the file always loads. An overfull bar does not load.
+- Options: (a) hold it in the editor, as proposed, the file keeping the last
+  good bar; (b) write the extra notes into the next bar, pushing the rest of
+  the line along, as engraving programs do; (c) refuse an insert or a longer
+  length that does not fit.
+- Recommendation: (a), which is what Jim described. (b) changes bars that
+  were not touched.
+- Raised: Claude, proposing bar editing, 1 Dec 2026.
+
+**Q2 (CLOSED, Jim, 1 Dec 2026):** Shift+Left / Right selects bars today,
+and the library applies to the selected bars. May it select note by note in
+F3, with Alt+Shift+Left / Right selecting bars?
+- **Conclusion:** yes. Shift+arrow extending the selection by the unit
+  edited is the usual convention: note by note in F3, bar by bar in the
+  modes that edit bars. The library applies to the bars the selection
+  covers.
+- Context: deleting, marking and wrapping several notes in a function need a
+  selection of notes, and Alt for the bar keeps one pattern.
+- Options: (a) as proposed, in F3 only; (b) in F3 and F5; (c) keep bars on
+  Shift, and give notes another key.
+- Raised: Claude, proposing bar editing, 1 Dec 2026.
+
+**Q3 (CLOSED, Jim, 1 Dec 2026):** How are a short bar's rests written?
+- **Conclusion:** the fewest rests that fill the time, dotted values
+  included; no rule of beats.
+- Context: padding fills the end of a bar with rests.
+- Options: (a) the fewest rests, each starting on a beat of the meter (a
+  bar of 4/4 short by a dotted half after beat 1's quarter gets `r:q r:h`);
+  (b) one rest per beat; (c) one rest of the whole remaining time when a
+  plain or dotted value fits it.
+- Recommendation: (a), as printed music does.
+- Raised: Claude, proposing bar editing, 1 Dec 2026.
+
+**Q4 (CLOSED, Jim, 1 Dec 2026):** The mark keys (`>` `<` `'` `_` `^` `~`
+`%` `{` `}`) are where a US keyboard has them. Is that the keyboard in use?
+- **Conclusion:** a US keyboard. Localization is not an objective of the
+  project, and is not started from one detail.
+- Context: on other layouts these characters sit on other keys, and some
+  need AltGr.
+- Options: (a) bind them by the character typed, so any layout works; (b) by
+  the key's place, so the US places hold everywhere.
+- Recommendation: (a).
+- Raised: Claude, proposing bar editing, 1 Dec 2026.
+
+**Q5 (CLOSED, Jim, 1 Dec 2026):** What does a paste do between lines of
+different kinds?
+- **Conclusion:** as proposed below.
+- Context: copied notes may be pasted into a line whose track takes other
+  notes.
+- Options, as proposed: pitched notes are carried as intervals, so they keep
+  their scale steps in the new section's key; into a `notes midi_note` line
+  they become the note names they sound as in the section copied from, and
+  the reverse; chords pasted into a single-note line become their roots, as
+  B does; into a sampled line's rhythm line only the lengths and marks go.
+- Alternative: refuse a paste between lines of different kinds, with a
+  message.
+- Raised: Claude, proposing bar editing, 1 Dec 2026.
