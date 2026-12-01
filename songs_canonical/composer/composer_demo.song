@@ -37,20 +37,20 @@ section "Count-in"  count-in
 # I – vi – ii – V
 section "Verse"  key C major
   meter 4/4
-  line "Keys"  | I:h / | vi:q / / / |
+  line "Keys"  tonic_octave 4  | I:h / | vi:q / / / |
                | ii7:h / | V7:q / / / |
   line "Bass"  tonic_octave 2  | P1:h P5 | M6:q M3 M6 M3 | M2:h M6 | P5:q M2 P5 M7 |
   line "Beat"  | C4:q> / / / | /> / / / | /> / / / | /> / / / |
 
 section "Chorus"  key C major
   meter 4/4
-  line "Keys"  | IV:q. I:e~ I:h | V:q. vi:e~ vi:h |
+  line "Keys"  tonic_octave 4  | IV:q. I:e~ I:h | V:q. vi:e~ vi:h |
   line "Bass"  tonic_octave 2  | P4:q. P1:e~ P1:h | P5:q. M6:e~ M6:h |
   line "Beat"  | C4:q> / / / | /> / / / |
 
 section "Bridge"  key C major
   meter 4/4
-  line "Keys"  sample_source  | vi | IV V |
+  line "Keys"  tonic_octave 4  sample_source  | vi | IV V |
   line "Keys"                 | :q. :e~ :h | :q :q :q :q |
   line "Bass"  tonic_octave 2  | M6:w | P4:h P5 |
   line "Beat"  | C4:q> / / / | /> / / / |

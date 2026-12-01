@@ -35,14 +35,14 @@ section "Count-in"  count-in
 
 section "Verse"
   key C major  meter 4/4  tempo 120 beats/min
-  line "Keys"  sample_source  | I | V |
+  line "Keys"  tonic_octave 4  sample_source  | I | V |
   line "Keys"  | :w | :h :h |
   line "Bass"  tonic_octave 2  | P5:q> / P1 / | M3 / /:h |
   line "Beat"  | D4:q> / /> / | / / / / |
 
 section "Close"
   key C major  meter 4/4  tempo 120 beats/min
-  line "Keys"  sample_source  | I |
+  line "Keys"  tonic_octave 4  sample_source  | I |
   line "Keys"  | :w |
   line "Bass"  tonic_octave 2  | P1:q> / /> /:e / |
   line "Beat"  | C4:q> / /> / |

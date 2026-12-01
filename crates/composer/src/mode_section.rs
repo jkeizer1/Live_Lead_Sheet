@@ -18,7 +18,7 @@ use crate::arrange_editor::key_from_words;
 use crate::chord_moves::chord_in_mode;
 use crate::composition_edits::section_name_problem;
 use crate::edits::{set_entry_section, with_numeral_standard};
-use crate::song_source::{LineSource, SectionSource, SongSource};
+use crate::song_source::{EntryKeyChoice, LineSource, SectionSource, SongSource};
 
 /// Characters that end a word of a line (Song Notation, sections 3 and 4):
 /// spaces, barlines, brackets, the colon and the marks.
@@ -108,8 +108,13 @@ pub fn section_in_other_mode(
     new_lines.splice(after..after, inserted);
     let written: String = new_lines.join("\n");
     let written_source: SongSource = SongSource::read(&written);
-    let mut result: String =
-        set_entry_section(&written, &written_source, entry_index, new_name, None)?;
+    let mut result: String = set_entry_section(
+        &written,
+        &written_source,
+        entry_index,
+        new_name,
+        EntryKeyChoice::Inherited,
+    )?;
     // Minor numerals need the song to say how it counts them (Song
     // Notation, section 5); the editor writes the key's own scale.
     if new_key.mode() == Mode::Minor && song.numeral_standard().is_none() {
@@ -231,14 +236,15 @@ mod tests {
             section_in_other_mode(OTHER_MODE, &source, &song, 1, "Verse (A minor)", a_minor)
                 .unwrap();
         // The copy, after the original: each note on its scale step from A
-        // (A1, the tonic nearest C2), the chromatic A4 kept, the chords on
+        // (A1, the tonic nearest C2; the chords from A3, nearest C4), the
+        // chromatic A4 kept, the chords on
         // their degrees with the dominant kept, the beat as it was.
         assert!(text.contains(
-            "section \"Verse (A minor)\"  key A minor  meter 4/4\n  line \"Keys\"  | i:q iiø7 V7 VI |\n  line \"Bass\"  tonic_octave 1  | P1:e m3 P5 m6 m7 A4 P5 P1 |\n  line \"Beat\"  | C4:q> / / / |"
+            "section \"Verse (A minor)\"  key A minor  meter 4/4\n  line \"Keys\"  tonic_octave 3  | i:q iiø7 V7 VI |\n  line \"Bass\"  tonic_octave 1  | P1:e m3 P5 m6 m7 A4 P5 P1 |\n  line \"Beat\"  | C4:q> / / / |"
         ), "{text}");
         // The original is unchanged, and the second entry plays the copy.
         assert!(text.contains(
-            "section \"Verse\"  key C major  meter 4/4\n  line \"Keys\"  | I:q ii7 V7 vi |"
+            "section \"Verse\"  key C major  meter 4/4\n  line \"Keys\"  tonic_octave 4  | I:q ii7 V7 vi |"
         ));
         assert!(text.contains("  \"Verse\"\n  \"Verse (A minor)\"\nsong_composition_close"));
         // Minor numerals need the song to say how it counts them.

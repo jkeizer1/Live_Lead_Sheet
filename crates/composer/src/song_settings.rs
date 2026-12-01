@@ -10,7 +10,7 @@
 
 use player::studio_configuration::{StudioConfiguration, TrackOutput};
 use vocabulary::numeral_standard::NumeralStandard;
-use vocabulary::song::{Clef, Track, TrackKind, VoiceKind};
+use vocabulary::song::{Clef, Track, TrackKind, TrackNotes, VoiceKind};
 
 use crate::edits::TextLines;
 use crate::session::Session;
@@ -313,6 +313,27 @@ pub fn set_clef(
         .ok_or_else(|| format!("Track \"{track_name}\" is not a voice, so it has no clef."))?;
     let mut lines: TextLines = TextLines::of(text);
     replace_body(&mut lines, index, &format!("clef {}", clef_word(clef)))?;
+    Ok(lines.joined())
+}
+
+/// Changes a voice track's `notes`: `pitched` (intervals that follow the
+/// key) or `midi_note` (note names the receiver uses, never transposed).
+///
+/// # Errors
+///
+/// When the track does not exist or has no `notes` line (it is not a voice).
+pub fn set_notes(
+    text: &str,
+    source: &SongSource,
+    track_name: &str,
+    notes: TrackNotes,
+) -> Result<String, String> {
+    let track: &TrackSource = track_of(source, track_name)?;
+    let index: usize = track.notes_index.ok_or_else(|| {
+        format!("Track \"{track_name}\" is not a voice, so it has no notes setting.")
+    })?;
+    let mut lines: TextLines = TextLines::of(text);
+    replace_body(&mut lines, index, &format!("notes {}", notes.text()))?;
     Ok(lines.joined())
 }
 
@@ -701,6 +722,10 @@ pub fn apply(session: &mut Session, command: SettingsCommand) -> Option<StudioCh
             change_clef(session, track_index, clef)?;
             None
         }
+        SettingsCommand::SetNotes { track_index, notes } => {
+            change_notes(session, track_index, notes)?;
+            None
+        }
         SettingsCommand::MoveTrack { track_index, up } => {
             move_track_command(session, track_index, up)?;
             None
@@ -714,12 +739,7 @@ pub fn apply(session: &mut Session, command: SettingsCommand) -> Option<StudioCh
             None
         }
         SettingsCommand::MakeLead { track_index } => {
-            let name: String = track_name_at(session, track_index)?;
-            session.edit_text(
-                &format!("Track {name} is now the lead"),
-                &format!("Cannot make {name} the lead"),
-                |text, source, _| make_lead(text, source, &name),
-            );
+            change_lead(session, track_index)?;
             None
         }
         SettingsCommand::AddTrack { name } => {
@@ -746,6 +766,37 @@ pub fn apply(session: &mut Session, command: SettingsCommand) -> Option<StudioCh
         // The studio is the workspace's, not the song's.
         SettingsCommand::Studio(_) | SettingsCommand::CreateStudio => None,
     }
+}
+
+/// Makes a voice the lead.
+fn change_lead(session: &mut Session, track_index: usize) -> Option<()> {
+    let name: String = track_name_at(session, track_index)?;
+    session.edit_text(
+        &format!("Track {name} is now the lead"),
+        &format!("Cannot make {name} the lead"),
+        |text, source, _| make_lead(text, source, &name),
+    );
+    Some(())
+}
+
+/// Changes a voice's `notes`. A track with lines is refused: its notes are
+/// written as intervals or as note names, and would not read the other way.
+fn change_notes(session: &mut Session, track_index: usize, notes: TrackNotes) -> Option<()> {
+    let name: String = track_name_at(session, track_index)?;
+    let document = session.document();
+    if track_in_use(document.text(), document.source(), &name) {
+        session.say(
+            crate::session::MessageKind::Problem,
+            in_use_reason(&name, "the change of notes"),
+        );
+        return None;
+    }
+    session.edit_text(
+        &format!("Track {name} now has {} notes", notes.text()),
+        &format!("Cannot change the notes of {name}"),
+        |text, source, _| set_notes(text, source, &name, notes),
+    );
+    Some(())
 }
 
 /// Changes a voice's clef.
@@ -939,6 +990,70 @@ mod tests {
         reads(&text);
         assert!(text.contains("clef tenor"));
         assert!(set_clef(BASE, &source(), "Cues", Clef::Bass).is_err());
+    }
+
+    #[test]
+    fn notes_are_replaced_and_only_voices_have_them() {
+        let text: String = set_notes(BASE, &source(), "Bass", TrackNotes::MidiNote).unwrap();
+        assert!(text.contains("track \"Bass\"\n  type mono_voice\n  notes midi_note"));
+        assert!(set_notes(BASE, &source(), "Cues", TrackNotes::Pitched).is_err());
+    }
+
+    #[test]
+    fn notes_change_only_on_a_track_with_no_lines() {
+        use crate::library::Libraries;
+        use crate::song_document::SongDocument;
+        let libraries: Libraries = Libraries::read(
+            "p.library",
+            include_str!("../../../library/Progressions.library"),
+            "r.library",
+            include_str!("../../../library/Rhythms.library"),
+        )
+        .unwrap();
+        let document: SongDocument = SongDocument::new("t.song", BASE.to_string()).unwrap();
+        let mut session: Session = Session::new(document, libraries);
+        // Bass has lines written as intervals: refused, nothing written.
+        apply(
+            &mut session,
+            SettingsCommand::SetNotes {
+                track_index: 3,
+                notes: TrackNotes::MidiNote,
+            },
+        );
+        assert!(
+            !session
+                .document()
+                .text()
+                .contains("notes midi_note\n  clef bass")
+        );
+        assert!(
+            session
+                .message()
+                .is_some_and(|message| message.text.contains("Remove the song's use of Bass")),
+            "{:?}",
+            session.message()
+        );
+        // A new track with no lines takes it.
+        apply(
+            &mut session,
+            SettingsCommand::AddTrack {
+                name: String::from("Sampler"),
+            },
+        );
+        let sampler: usize = session.document().song().tracks().len() - 1;
+        apply(
+            &mut session,
+            SettingsCommand::SetNotes {
+                track_index: sampler,
+                notes: TrackNotes::MidiNote,
+            },
+        );
+        assert!(
+            session
+                .document()
+                .text()
+                .contains("track \"Sampler\"\n  type poly_voice\n  notes midi_note")
+        );
     }
 
     #[test]

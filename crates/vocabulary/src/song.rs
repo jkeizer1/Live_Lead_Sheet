@@ -12,10 +12,11 @@ use std::fmt;
 use crate::bar_meters::BarMeters;
 use crate::beat_grouping::{BeatGrouping, BeatGroupingError};
 use crate::dynamics::DynamicMark;
+use crate::interval::nearest_tonic;
 use crate::key::{Key, Mode};
 use crate::midi_values::{ControllerNumber, ControllerValue, NoteNumber, ProgramNumber, Velocity};
 use crate::numeral_standard::NumeralStandard;
-use crate::pitch::Pitch;
+use crate::pitch::{Accidental, NoteLetter, NoteName, Pitch};
 use crate::rhythm_pattern::{
     ElementKind, RhythmElement, RhythmPatternError, check_elements_fill_bars,
 };
@@ -70,16 +71,28 @@ pub enum Clef {
 }
 
 impl Clef {
-    /// Where a plain voicing puts the root, and apply puts a bass line's
-    /// roots, when the track gives no home octave (Song Notation, Q14).
-    /// A percussion clef has no pitches; 4 is only a placeholder.
+    /// The pitch of the staff's middle line: B4 in treble, D3 in bass, C4
+    /// in alto, A3 in tenor. A grand staff's middle is middle C, between its
+    /// two staves. A percussion staff takes the treble clef's positions, as
+    /// drum notation does.
     #[must_use]
-    pub const fn default_home_octave(self) -> i8 {
-        match self {
-            Clef::Treble | Clef::Grand | Clef::Percussion => 4,
-            Clef::Alto | Clef::Tenor => 3,
-            Clef::Bass => 2,
-        }
+    pub fn middle_of_staff(self) -> Pitch {
+        let (letter, octave): (NoteLetter, i8) = match self {
+            Clef::Treble | Clef::Percussion => (NoteLetter::B, 4),
+            Clef::Bass => (NoteLetter::D, 3),
+            Clef::Alto | Clef::Grand => (NoteLetter::C, 4),
+            Clef::Tenor => (NoteLetter::A, 3),
+        };
+        Pitch::new(NoteName::new(letter, Accidental::Natural), octave)
+    }
+
+    /// The tonic a new pitched line is measured from: `tonic` nearest the
+    /// middle of the staff, so most of the line sits on the staff; a
+    /// tritone, equally far either way, goes below (Song Notation,
+    /// section 4). Its octave is the line's default `tonic_octave`.
+    #[must_use]
+    pub fn default_tonic(self, tonic: NoteName) -> Pitch {
+        nearest_tonic(self.middle_of_staff(), tonic)
     }
 }
 
@@ -1554,7 +1567,24 @@ impl std::error::Error for SongError {}
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pitch::{Accidental, NoteLetter, NoteName};
+
+    #[test]
+    fn a_new_lines_tonic_is_the_one_nearest_the_middle_of_the_staff() {
+        let tonic = |clef: Clef, letter: NoteLetter| -> String {
+            clef.default_tonic(NoteName::new(letter, Accidental::Natural))
+                .to_string()
+        };
+        // Treble, middle line B4: C5 is a semitone above, G4 four below,
+        // and F, a tritone either way, goes below.
+        assert_eq!(tonic(Clef::Treble, NoteLetter::C), "C5");
+        assert_eq!(tonic(Clef::Treble, NoteLetter::G), "G4");
+        assert_eq!(tonic(Clef::Treble, NoteLetter::F), "F4");
+        // Bass, middle line D3; grand, middle C between the staves.
+        assert_eq!(tonic(Clef::Bass, NoteLetter::C), "C3");
+        assert_eq!(tonic(Clef::Bass, NoteLetter::A), "A2");
+        assert_eq!(tonic(Clef::Grand, NoteLetter::C), "C4");
+        assert_eq!(tonic(Clef::Grand, NoteLetter::G), "G3");
+    }
     use crate::rhythm_pattern::ElementMarks;
     use crate::roman_chord::{ChordKind, ScaleDegree};
     use crate::score_length::ScoreLength;

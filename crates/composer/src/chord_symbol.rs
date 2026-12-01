@@ -65,7 +65,8 @@ pub fn chord_symbol(
     key: Key,
     numeral_standard: Option<NumeralStandard>,
 ) -> Result<String, VoicingError> {
-    let pitches: Vec<Pitch> = chord_pitches(chord, key, numeral_standard, NAMING_OCTAVE)?;
+    let naming_tonic: Pitch = Pitch::new(key.tonic(), NAMING_OCTAVE);
+    let pitches: Vec<Pitch> = chord_pitches(chord, key, numeral_standard, naming_tonic)?;
     Ok(match pitches.first() {
         Some(root) => format!(
             "{}{}",
@@ -89,8 +90,13 @@ pub fn inverted_chord_symbol(
     numeral_standard: Option<NumeralStandard>,
 ) -> Result<String, VoicingError> {
     let name: String = chord_symbol(chord, key, numeral_standard)?;
-    let pitches: Vec<Pitch> =
-        inverted_chord_pitches(chord, key, numeral_standard, NAMING_OCTAVE, inversion)?;
+    let pitches: Vec<Pitch> = inverted_chord_pitches(
+        chord,
+        key,
+        numeral_standard,
+        Pitch::new(key.tonic(), NAMING_OCTAVE),
+        inversion,
+    )?;
     Ok(match pitches.first() {
         Some(bass) => format!("{name}/{}", note_name_text(bass.name())),
         None => name,

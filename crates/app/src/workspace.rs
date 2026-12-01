@@ -190,6 +190,14 @@ impl Workspace {
                     _ => None,
                 })
                 .collect(),
+            track_notes: song
+                .tracks()
+                .iter()
+                .map(|track| match track.kind() {
+                    TrackKind::Voice { notes, .. } => Some(*notes),
+                    _ => None,
+                })
+                .collect(),
             type_options: all_type_options(&self.session),
             needs: self
                 .studio

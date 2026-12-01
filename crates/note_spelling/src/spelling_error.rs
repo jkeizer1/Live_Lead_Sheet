@@ -28,6 +28,9 @@ pub enum SpellingProblem {
     /// A chord with no key in effect; the song file refuses this, so it is
     /// reported rather than guessed if it ever arrives.
     ChordWithoutKey,
+    /// A chord on a line with no `tonic_octave`; the song file refuses this
+    /// too.
+    ChordWithoutTonic,
     /// A sounding element that plays nothing; the song file refuses this too.
     NothingWritten,
     Voicing(VoicingError),
@@ -55,6 +58,11 @@ impl fmt::Display for SpellingError {
             SpellingProblem::ChordWithoutKey => {
                 write!(f, "a chord with no key in effect. Add a key to the section")
             }
+            SpellingProblem::ChordWithoutTonic => write!(
+                f,
+                "a chord on a line with no tonic_octave. Write it after the track's name, \
+                 e.g. tonic_octave 4"
+            ),
             SpellingProblem::NothingWritten => {
                 write!(f, "a note that plays nothing. Write what it plays")
             }

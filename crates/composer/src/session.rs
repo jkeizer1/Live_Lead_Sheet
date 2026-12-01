@@ -21,8 +21,8 @@ use crate::arrange_editor::{
 use crate::arrange_writer::write_arrange_edit;
 use crate::arrangement::{ArrangeRow, arrangement_rows};
 use crate::edits::{
-    duplicate_entry, move_entry, remove_entry, set_entry_key, set_entry_repeat, set_entry_tempo,
-    set_section_key, set_section_tempo,
+    duplicate_entry, move_entry, set_entry_key, set_entry_repeat, set_entry_tempo, set_section_key,
+    set_section_tempo,
 };
 use crate::key_signature::{key_by_fifths, semitones_between, transposed_key};
 use crate::library::{Libraries, LibraryRow, LibraryTab};
@@ -32,7 +32,7 @@ use crate::session_music::{
     retune_tonic_octaves, toggle_rest,
 };
 use crate::song_document::{SongDocument, read_song};
-use crate::song_source::SongSource;
+use crate::song_source::{EntryKeyChoice, SongSource};
 use crate::timeline::{EntryView, Timeline};
 
 /// What the musician works on, in the order of the song's hierarchy: the
@@ -187,6 +187,9 @@ pub enum Command {
     /// The staff's bars wider (fewer across) or narrower (more across), by
     /// steps of a quarter.
     StaffBarWidth(i8),
+    /// The previous (-1) or next (1) section of the composition: Ctrl+Left
+    /// and Ctrl+Right, in every mode.
+    StepSection(i8),
     /// Between the main view and the library browser.
     SwitchPane,
     SetTab(LibraryTab),
@@ -217,7 +220,9 @@ pub enum Command {
     ToggleMute,
     MoveEntry(i16),
     DuplicateEntry,
-    RemoveEntry,
+    /// Shift+Delete in any mode: F1, on the selected entry, asking whether
+    /// to delete its section and every entry that plays it.
+    AskDeleteSection,
     CycleAccent,
     /// The selected rest becomes a note (or a note a rest), same length.
     ToggleRest,
@@ -271,6 +276,9 @@ pub struct Session {
     /// The section and track whose line form change was asked about, so
     /// the next press converts it; any other command forgets it.
     form_change_asked: Option<(String, String)>,
+    /// The mode Shift+Delete was pressed in, when it was not F1: the delete
+    /// question is asked in F1, and cancelling it goes back there.
+    mode_before_question: Option<Mode>,
     /// F1's selected row and cell, and its open dialog.
     arrange: ArrangeEditor,
 }
@@ -320,6 +328,7 @@ impl Session {
             message: None,
             messages_said_count: 0,
             form_change_asked: None,
+            mode_before_question: None,
             arrange: ArrangeEditor::default(),
         };
         session.cursors[0] = session.first_item_row(LibraryTab::Progressions);
@@ -515,11 +524,17 @@ impl Session {
                 }
             }
             Command::Arrange(_) | Command::ArrangeClick { .. } => self.arrange_command(command),
+            Command::AskDeleteSection => self.ask_delete_section(),
+            Command::StepSection(delta) => {
+                self.drop_preview();
+                self.step_entry(isize::from(delta));
+            }
             musical => self.musical(musical),
         }
     }
 
     fn set_mode(&mut self, mode: Mode) {
+        self.mode_before_question = None;
         self.drop_preview();
         self.arrange.close_dialog();
         if mode == Mode::ArrangeSongSections {
@@ -534,6 +549,17 @@ impl Session {
         );
     }
 
+    /// Shift+Delete: the delete question is F1's, since the composition is
+    /// edited there. Cancelling it goes back to the mode it was asked from.
+    fn ask_delete_section(&mut self) {
+        if self.mode != Mode::ArrangeSongSections {
+            let before: Mode = self.mode;
+            self.set_mode(Mode::ArrangeSongSections);
+            self.mode_before_question = Some(before);
+        }
+        self.arrange_command(Command::Arrange(ArrangeKey::DeleteSection));
+    }
+
     /// A key or click in F1, handed to its editor; what it asks is written.
     fn arrange_command(&mut self, command: Command) {
         let rows: Vec<ArrangeRow> = self.arrange_rows();
@@ -546,7 +572,21 @@ impl Session {
             }
             _ => None,
         };
+        let text_before: Option<String> = self
+            .mode_before_question
+            .map(|_| self.document.text().to_string());
         self.carry_out_arrange(request);
+        // The delete question asked from another mode has closed: cancelled
+        // (nothing written), go back there; done, stay in F1 to see it.
+        if let (Some(before), Some(text_before)) = (self.mode_before_question, text_before)
+            && !self.arrange.has_dialog()
+        {
+            if self.document.text() == text_before {
+                self.set_mode(before);
+            } else {
+                self.mode_before_question = None;
+            }
+        }
     }
 
     // ---- F1 Arrange Song Sections ---------------------------------------
@@ -646,17 +686,6 @@ impl Session {
                 self.selection.entry,
             )
             .map(|text| (text, String::from("Entry written again after itself"))),
-            Command::RemoveEntry => remove_entry(
-                self.document.text(),
-                self.document.source(),
-                self.selection.entry,
-            )
-            .map(|text| {
-                (
-                    text,
-                    String::from("Entry removed from the composition (its section is kept)"),
-                )
-            }),
             Command::CycleAccent => self.accent_selected(),
             Command::ToggleRest => self.toggle_selected_rest(),
             Command::BassFromRoots => self.with_target(|target| {
@@ -975,25 +1004,49 @@ impl Session {
             .map_or(0, |(_, element)| *element)
     }
 
+    /// The next or previous note of the selected track in the selected
+    /// section, round from the last to the first and back: the Section
+    /// Editor stays in its section (Ctrl+Left and Ctrl+Right change it). A
+    /// track with no notes there steps round its bars instead.
     fn step_element(&mut self, delta: isize) {
         let elements: Vec<(usize, usize)> = self.track_elements();
-        let position: Option<usize> = elements
-            .iter()
-            .position(|(_, element)| *element == self.selection.element);
-        let next: Option<usize> = position.and_then(|position| position.checked_add_signed(delta));
-        if let Some((bar, element)) = next.and_then(|next| elements.get(next)) {
-            self.selection.first_bar = *bar;
-            self.selection.last_bar = *bar;
-            self.selection.element = *element;
-        } else {
-            self.step_bar(delta);
-            if delta < 0 {
-                self.selection.element = self
-                    .track_elements()
-                    .last()
-                    .map_or(0, |(_, element)| *element);
+        if elements.is_empty() {
+            let bars: usize = self
+                .timeline
+                .entries
+                .get(self.selection.entry)
+                .map_or(0, EntryView::bar_count);
+            let (Ok(bar_count), Ok(first_bar)) = (
+                isize::try_from(bars),
+                isize::try_from(self.selection.first_bar),
+            ) else {
+                return;
+            };
+            if bar_count == 0 {
+                return;
             }
+            let bar: usize =
+                usize::try_from((first_bar + delta).rem_euclid(bar_count)).unwrap_or(0);
+            let pass_number: u32 = self.selection.pass_number;
+            self.select(self.selection.entry, bar, None, None);
+            self.selection.pass_number = pass_number;
+            return;
         }
+        let count: isize = isize::try_from(elements.len()).unwrap_or(isize::MAX);
+        let next: usize = match elements
+            .iter()
+            .position(|(_, element)| *element == self.selection.element)
+            .and_then(|position: usize| isize::try_from(position).ok())
+        {
+            // `rem_euclid` keeps the step round: -1 from the first is the last.
+            Some(position) => usize::try_from((position + delta).rem_euclid(count)).unwrap_or(0),
+            None if delta < 0 => elements.len() - 1,
+            None => 0,
+        };
+        let (bar, element): (usize, usize) = elements[next];
+        self.selection.first_bar = bar;
+        self.selection.last_bar = bar;
+        self.selection.element = element;
     }
 
     // ---- Preview and commit -------------------------------------------
@@ -1314,7 +1367,7 @@ impl Session {
                 text,
                 source,
                 self.selection.entry,
-                Some(new_key.to_string()),
+                EntryKeyChoice::SectionKeyOverride(new_key.to_string()),
             )?;
             return Ok((
                 new_text,
@@ -1601,9 +1654,10 @@ impl Session {
 fn arrange_context<'a>(
     rows: &'a [ArrangeRow],
     timeline: &'a Timeline,
-    source: &SongSource,
+    source: &'a SongSource,
 ) -> ArrangeContext<'a> {
     ArrangeContext {
+        sections: &source.sections,
         rows,
         timeline,
         section_names: source
@@ -1715,7 +1769,7 @@ mod tests {
             session
                 .document()
                 .text()
-                .contains("line \"Keys\"  | I:q> / / / | vi / / / |")
+                .contains("line \"Keys\"  tonic_octave 4  | I:q> / / / | vi / / / |")
         );
     }
 
@@ -1830,42 +1884,31 @@ mod tests {
             session
                 .document()
                 .text()
-                .contains("line \"Keys\"  | I:w | V:h / |")
+                .contains("line \"Keys\"  tonic_octave 4  | I:w | V:h / |")
         );
     }
 
     #[test]
-    fn the_staff_steps_through_each_time_a_repeated_entry_plays() {
+    fn the_section_editor_steps_round_its_section_and_ctrl_changes_section() {
         let mut session: Session = session();
         session.handle(Command::SetMode(Mode::SectionEditor));
         session.handle(Command::SelectTrack(1));
-        let place = |session: &Session| {
-            (
-                session.selection.entry,
-                session.selection.pass_number,
-                session.selection.element,
-            )
-        };
-        assert_eq!(place(&session), (1, 1, 0));
-        // The verse (twice) has 12 bass notes: past the last, the second
-        // time through starts ...
+        let place = |session: &Session| (session.selection.entry, session.selection.element);
+        assert_eq!(place(&session), (1, 0));
+        // The verse has 12 bass notes: past the last, round to the first,
+        // in the same section.
         for _ in 0..12 {
             session.handle(Command::Right);
         }
-        assert_eq!(place(&session), (1, 2, 0));
-        // ... and after it, the chorus.
-        for _ in 0..12 {
-            session.handle(Command::Right);
-        }
-        assert_eq!(place(&session), (2, 1, 0));
-        // Back from the chorus: the verse's last note, second time through.
+        assert_eq!(place(&session), (1, 0));
+        // Left from the first: round to the last.
         session.handle(Command::Left);
-        assert_eq!(place(&session), (1, 2, 11));
-        // Left from the second time's first note: the first time's last.
-        for _ in 0..12 {
-            session.handle(Command::Left);
-        }
-        assert_eq!(place(&session), (1, 1, 11));
+        assert_eq!(place(&session), (1, 11));
+        // Ctrl+Right and Ctrl+Left: the next and previous section.
+        session.handle(Command::StepSection(1));
+        assert_eq!(place(&session).0, 2);
+        session.handle(Command::StepSection(-1));
+        assert_eq!(place(&session), (1, 0));
     }
 
     /// What a track plays in an entry, as the staff shows it: each
@@ -1975,7 +2018,7 @@ mod tests {
             session
                 .document()
                 .text()
-                .contains("line \"Keys\"  sample_source  | ii7 | V7 |")
+                .contains("line \"Keys\"  tonic_octave 4  sample_source  | ii7 | V7 |")
         );
     }
 
@@ -2099,6 +2142,83 @@ mod arrange_tests {
             "{text}"
         );
         assert!(text.contains("section \"Riff\"  key G major"), "{text}");
+    }
+
+    #[test]
+    fn f1_changes_a_sections_settings_and_deletes_a_section() {
+        use ArrangeKey::{Backspace, DeleteSection, Down, Enter, SectionSettings};
+        let document: SongDocument =
+            SongDocument::new("arrange_song.song", ARRANGE.to_string()).unwrap();
+        let libraries: Libraries = Libraries::read(
+            "p.library",
+            include_str!("../../../songs_canonical/composer/composer_progressions.library"),
+            "r.library",
+            include_str!("../../../songs_canonical/composer/composer_rhythms.library"),
+        )
+        .unwrap();
+        let mut session: Session = Session::new(document, libraries);
+        session.handle(Command::SetMode(Mode::ArrangeSongSections));
+        // The Bridge entry, the last row: its section's settings, as written.
+        press(
+            &mut session,
+            &[Down, Down, Down, Down, Down, SectionSettings],
+        );
+        let Some(ArrangeDialog::NewSection(form)) = &session.arrange().dialog else {
+            panic!("no settings form: {:?}", session.arrange().dialog);
+        };
+        assert_eq!(form.name.text(), "Bridge");
+        assert_eq!(form.tempo.text(), "90");
+        assert!(form.editing.is_some());
+        // Down to the tempo, typed again.
+        press(&mut session, &[Down, Down, Down, Backspace, Backspace]);
+        session.type_text("72.5");
+        press(&mut session, &[Enter]);
+        let text: &str = session.document().text();
+        assert!(
+            text.contains("  meter 3/4  key C major  tempo 72.5 beats/min\n"),
+            "{text}"
+        );
+        // Shift+Delete asks; Enter deletes the section and its entry.
+        press(&mut session, &[DeleteSection]);
+        assert!(matches!(
+            session.arrange().dialog,
+            Some(ArrangeDialog::ConfirmDeleteSection { .. })
+        ));
+        press(&mut session, &[Enter]);
+        let text: &str = session.document().text();
+        assert!(!text.contains("Bridge"), "{text}");
+    }
+
+    #[test]
+    fn shift_delete_in_another_mode_asks_in_f1() {
+        let document: SongDocument =
+            SongDocument::new("arrange_song.song", ARRANGE.to_string()).unwrap();
+        let libraries: Libraries = Libraries::read(
+            "p.library",
+            include_str!("../../../songs_canonical/composer/composer_progressions.library"),
+            "r.library",
+            include_str!("../../../songs_canonical/composer/composer_rhythms.library"),
+        )
+        .unwrap();
+        let mut session: Session = Session::new(document, libraries);
+        session.handle(Command::SetMode(Mode::SectionEditor));
+        let before: String = session.document().text().to_string();
+        session.handle(Command::AskDeleteSection);
+        assert_eq!(session.mode, Mode::ArrangeSongSections);
+        assert!(matches!(
+            session.arrange().dialog,
+            Some(ArrangeDialog::ConfirmDeleteSection { .. })
+        ));
+        assert_eq!(session.document().text(), before, "nothing deleted yet");
+        // Cancelled: nothing deleted, and back in the Section Editor.
+        session.handle(Command::Arrange(ArrangeKey::Escape));
+        assert_eq!(session.document().text(), before);
+        assert_eq!(session.mode, Mode::SectionEditor);
+        // Done: the section is gone, and F1 shows it.
+        session.handle(Command::AskDeleteSection);
+        session.handle(Command::Arrange(ArrangeKey::Enter));
+        assert_ne!(session.document().text(), before);
+        assert_eq!(session.mode, Mode::ArrangeSongSections);
     }
 
     #[test]

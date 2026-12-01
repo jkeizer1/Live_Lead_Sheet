@@ -199,28 +199,6 @@ pub fn contents_text(
     })
 }
 
-/// The octave of the tonic a pitched line is measured from, for a line that
-/// has none yet: the tonic at or below the lowest note, or the one above
-/// when that one is a fifth or more below it, so the intervals stay small.
-#[must_use]
-pub fn tonic_octave_for(tonic: vocabulary::pitch::NoteName, lowest: Pitch) -> i8 {
-    // 7 semitones: a perfect fifth.
-    const FIFTH_SEMITONES: i16 = 7;
-    let mut octave: i8 = lowest.octave().saturating_add(1);
-    while octave > -1
-        && Pitch::new(tonic, octave).semitones_above_c_minus_1()
-            > lowest.semitones_above_c_minus_1()
-    {
-        octave -= 1;
-    }
-    if lowest.semitones_above_c_minus_1() - Pitch::new(tonic, octave).semitones_above_c_minus_1()
-        >= FIFTH_SEMITONES
-    {
-        octave = octave.saturating_add(1);
-    }
-    octave
-}
-
 /// Where the next element's length need not be written: the length
 /// carried from the element before, if any.
 struct Carry {

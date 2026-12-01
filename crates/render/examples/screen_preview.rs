@@ -27,7 +27,7 @@
 //! | `menu` | opens the File menu (as F10 does) |
 //! | `browser` | opens the folder browser on a made-up listing |
 //! | `browser_many` | opens the folder browser on a listing of 40 folders, to see the scroll bar |
-//! | `settings`, `settings_type`, `settings_clef`, `settings_layer`, `settings_rename`, `settings_new`, `settings_delete` | the song settings dialog on the third row (a track), plain, with the type choice open, the clef choice open, a layer name being typed, its name being typed, a new track's name being typed, or the delete question |
+//! | `settings`, `settings_type`, `settings_clef`, `settings_notes`, `settings_layer`, `settings_rename`, `settings_new`, `settings_delete` | the song settings dialog on the third row (a track), plain, with the type choice open, the clef choice open, the notes choice open, a layer name being typed, its name being typed, a new track's name being typed, or the delete question |
 //! | `settings_studio`, `settings_studio_none`, `settings_studio_typing`, `settings_studio_remove` | the same dialog with the studio pane chosen, with no studio file, with a port's name being typed, or the remove question for a port |
 //! | `new_song_browser`, `new_song_name`, `new_song_problem` | choosing the folder for a new song, typing its name, and the prompt with a refusal |
 //! | `repair` | the repair screen for a song and studio with three mistakes (canonical `repair/junk_lines`) |
@@ -36,7 +36,7 @@
 //! | `browser_down=N` | moves the browser's selection down N rows |
 //! | `browser_wheel=N` | scrolls the browser's view down N rows, as the wheel does |
 //! | `confirm` | asks the quit question |
-//! | `f1=KEYS` | F1 keys, comma separated: `up`, `down`, `left`, `right`, `enter`, `esc`, `plus`, `minus`, `delete`, `tab`, `new`, `entry`, `change` |
+//! | `f1=KEYS` | F1 keys, comma separated: `up`, `down`, `left`, `right`, `enter`, `esc`, `plus`, `minus`, `delete`, `tab`, `new`, `entry`, `change`, `section` (the section settings form), `deletesection` |
 //! | `type=TEXT` | types TEXT into the open F1 dialog |
 
 use std::path::{Path, PathBuf};
@@ -260,6 +260,7 @@ fn run() -> Result<(), String> {
             "settings"
             | "settings_type"
             | "settings_clef"
+            | "settings_notes"
             | "settings_layer"
             | "settings_rename"
             | "settings_new"
@@ -305,6 +306,16 @@ fn run() -> Result<(), String> {
                         .map(composer::song_settings::TrackType::of)
                         .collect(),
                     track_clefs: clefs,
+                    track_notes: session
+                        .document()
+                        .song()
+                        .tracks()
+                        .iter()
+                        .map(|track| match track.kind() {
+                            vocabulary::song::TrackKind::Voice { notes, .. } => Some(*notes),
+                            _ => None,
+                        })
+                        .collect(),
                     type_options: options,
                     needs: composer::studio_settings::StudioNeeds::default(),
                     studio,
@@ -319,6 +330,9 @@ fn run() -> Result<(), String> {
                     }
                     "settings_clef" => {
                         shell.handle_key(ShellKey::Clef);
+                    }
+                    "settings_notes" => {
+                        shell.handle_key(ShellKey::Notes);
                     }
                     "settings_layer" => {
                         shell.handle_key(ShellKey::Layer);
@@ -414,6 +428,8 @@ fn run() -> Result<(), String> {
                         "new" => ArrangeKey::NewSection,
                         "entry" => ArrangeKey::AddEntry,
                         "change" => ArrangeKey::AddChange,
+                        "section" => ArrangeKey::SectionSettings,
+                        "deletesection" => ArrangeKey::DeleteSection,
                         _ => return Err(format!("{name:?} is not an F1 key in {other:?}")),
                     };
                     session.handle(Command::Arrange(key));

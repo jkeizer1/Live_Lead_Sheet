@@ -35,11 +35,12 @@ const ROW_UNITS: f32 = 2.6;
 const PANE_SLOTS: usize = VISIBLE_SETTINGS_ROWS + 1;
 /// Where each column starts, in units from the row's left edge.
 const TYPE_COLUMN_UNITS: f32 = 18.0;
-const CLEF_COLUMN_UNITS: f32 = 33.0;
-const LEAD_COLUMN_UNITS: f32 = 40.0;
+const NOTES_COLUMN_UNITS: f32 = 30.0;
+const CLEF_COLUMN_UNITS: f32 = 38.0;
+const LEAD_COLUMN_UNITS: f32 = 45.0;
 /// Where the voice layer names start, and how much room they have.
-const LAYERS_COLUMN_UNITS: f32 = 47.0;
-const LAYERS_WIDTH_UNITS: f32 = 14.0;
+const LAYERS_COLUMN_UNITS: f32 = 51.0;
+const LAYERS_WIDTH_UNITS: f32 = 10.0;
 /// Where the value of a title, numerals or studio row starts.
 const VALUE_COLUMN_UNITS: f32 = 18.0;
 /// Where the value of a studio output row starts (the labels are longer).
@@ -383,6 +384,7 @@ fn draw_track_titles(
     for (title, column_units) in [
         ("Track", 0.0),
         ("Type", TYPE_COLUMN_UNITS),
+        ("Notes", NOTES_COLUMN_UNITS),
         ("Clef", CLEF_COLUMN_UNITS),
         ("Lead", LEAD_COLUMN_UNITS),
         ("Layers", LAYERS_COLUMN_UNITS),
@@ -458,11 +460,20 @@ fn draw_track_row(
     )?;
     if let TrackKind::Voice {
         clef,
+        notes,
         lead,
         voice_layer_names,
         ..
     } = track.kind()
     {
+        text_left_in(
+            canvas,
+            notes.text(),
+            row.left_x_pixels + NOTES_COLUMN_UNITS * unit,
+            row,
+            em,
+            colors::text_soft(),
+        )?;
         let layers: Vec<String> = voice_layer_names
             .iter()
             .map(|layer| format!("{} {}", layer.number().value(), layer.name()))
@@ -837,6 +848,7 @@ fn draw_buttons(
             ("Edit (Enter)", SettingsButton::Edit),
             ("Type (T)", SettingsButton::Type),
             ("Clef (C)", SettingsButton::Clef),
+            ("Notes (P)", SettingsButton::Notes),
             ("Lead (L)", SettingsButton::Lead),
             ("Layers (V)", SettingsButton::Layer),
             ("Up (Ctrl+Up)", SettingsButton::MoveUp),

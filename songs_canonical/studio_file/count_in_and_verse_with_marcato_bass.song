@@ -37,7 +37,7 @@ section "Count-in"  count-in
 section "Verse"
   key C major  meter 4/4  tempo 120 beats/min
   line "Beat"  | C4:q> / / /   | /> / / /       |
-  line "Keys"  | I:q / / /     | r ii7:h V7:q   |
+  line "Keys"  tonic_octave 4  | I:q / / /     | r ii7:h V7:q   |
   line "Bass"  tonic_octave 2  | P1:q>> / / / | P5 /:h /:q |
   line "Cues"  | "Start SQ-1":w | r             |
 

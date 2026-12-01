@@ -1,5 +1,7 @@
 # Live Lead Sheet — Song Notation
 
+Revision 32 — 1 Dec 2026 (`use_section_key_default` replaces `key section`; chord numerals placed from `tonic_octave`, required on every pitched line with notes or chords; a new line's `tonic_octave` is the tonic nearest the middle of the clef's staff; `tempo_control` is not a track type)
+
 Revision 31 — 29 Nov 2026 (`sample_source from_lead`: a line takes the lead's sample source)
 
 Revision 30 — 27 Nov 2026 (Q35: pitched lines written as intervals from the section's key; key overrides keep the intervals; `notes pitched` and `notes midi_note` tracks. Q36: a key line overrides the entries below it; `key section`. Q37: an override's tonic is the one nearest the section's)
@@ -377,8 +379,10 @@ sixteenth"), and the order LilyPond and ABC notation write it in.
   (`ii7` in C major is D minor seventh), voiced plainly.
   The plain voicing (EFS-5.5) is in root position, meaning the root is
   the lowest note, and in close position, meaning the other notes are
-  stacked directly above the root within one octave. The root is placed
-  by the track's clef (section 5, "Tracks and their types"). Or notes, as
+  stacked directly above the root within one octave. The root sounds at
+  its scale step above the line's tonic, in the line's `tonic_octave`
+  ("Intervals", below): with the tonic C4, `I` has its root on C4 and `V`
+  on G4; with the tonic G4, `IV` has its root on C5. Or notes, as
   intervals from the section's tonic: `[M2 P4 M6 m7]` (D F A C in C
   major). A chord name followed by notes (`ii7[P4 M6 m7]`) is a chord with
   its own voicing, for example without the root. A chord name
@@ -442,8 +446,12 @@ any key a song composition entry overrides it with (section 5, "Sections").
   track name (and voice layer): the octave of the tonic the line measures
   from. `line "Bass"  tonic_octave 2  | P1:q P5 M2 P5 |` in C major plays
   C2 G2 D2 G2; in a song composition entry that overrides the key with
-  E♭ major it plays E♭2 B♭2 F2 B♭2. A pitched line with notes and no
-  `tonic_octave` is refused, with a message saying to write it. Under an
+  E♭ major it plays E♭2 B♭2 F2 B♭2. Chord numerals are placed from the
+  same tonic. A pitched line with notes or chords and no `tonic_octave` is
+  refused, with a message saying to write it. When the editor writes a new
+  line, its `tonic_octave` is that of the tonic nearest the middle of the
+  clef's staff (`clef`, section 5); the musician may then move it by whole
+  octaves. Under an
   override the tonic is the override's nearest the section's own tonic in
   that octave, above or below; a tritone, equally far either way, goes
   below. A C major line with `tonic_octave 2` overridden with B major plays
@@ -557,7 +565,7 @@ section "Count-in"  count-in
 section "Verse"
   key C major  meter 4/4
   line "Beat"  | C4:q> / / / | /> / / / |
-  line "Keys"  | I:q / / / | r ii7:h V7:q |
+  line "Keys"  tonic_octave 4  | I:q / / / | r ii7:h V7:q |
   line "Bass"  tonic_octave 2  | P1:q / / / | r M2:h P5:q |
   line "Cues"  | "Start SQ-1":w | r |   --- fires on each pass: passes are not designed (EFS-4.4)
 
@@ -605,7 +613,7 @@ and so what a receiving device must be able to do.
 | `mono_voice` | One note at a time, to a mono device (an analogue oscillator, a bass synth). The loader refuses overlapping notes, in hand-written files as well as the editor's. | Yes |
 | `clock_and_transport` | Timing Clock from Play to Stop, and Stop. Exactly one per song. Its output has a port but no channel, because Timing Clock, Start, Continue, Stop and Song Position Pointer carry no channel. | Yes |
 | `cue_control` | Phrase cues, placed in rhythm notation (below). | Yes |
-| `tempo_control` | Tempo changes inside a section, written as `tp` marks (below). | Yes |
+| `tempo_control` | Not a track type: a tempo change inside a section is a tempo mark on the lead line (below, "Tempo marks on the lead line"). The loader refuses this type. | No |
 | `meter_control` | A repeating meter pattern for a section, written as `mp` (below). | Yes |
 | `musician_voice` | A part composed for a person to read and play, in the clef of that instrument. Sends no MIDI; drawn on its own staff, with marks as interpretation. | Deferred (Jim, 15 Nov 2026). It is written in the `.song` file and rendered; in the visual player it is a first-class track that can be focused and shown with a play head. The display details are settled with the UI. |
 | `automation_control` | Continuous curves sent as controllers (a filter sweep, a crescendo on a VCA). | Deferred (Jim, 15 Nov 2026) |
@@ -629,9 +637,9 @@ make at a CV and gate output), and it needs no transport. It can clock a
 divider, or voice a metronome in the modular. It may use any number of
 different notes, as a sample player does when each note selects a sample.
 
-Attributes of a voice track:
+**Track Attributes: (Attributes of a Voice Track)**
 
-- `notes` — required on every voice track, with no default, since the
+- `notes pitched or midi` — required on every voice track, with no default, since the
   program cannot tell the two kinds apart from the notes:
   - `notes pitched`: the notes are music. Lines are written as intervals
     from the section's tonic (section 4, "Intervals"), follow every key
@@ -646,7 +654,11 @@ Attributes of a voice track:
 - `clef` — `treble`, `bass`, `alto`, `tenor`, `percussion`, or `grand`
   (treble and bass braced, for chords that run well below middle C). The
   composer composes in the clef; the music stays on the staff and not on
-  ledger lines. The rhythm line always uses the percussion clef (EFS-1.5).
+  ledger lines. The middle of the staff sets a new line's `tonic_octave`
+  (section 4, "Intervals"): the middle line is B4 in treble, D3 in bass, C4
+  in alto and A3 in tenor; a grand staff's middle is middle C, between its
+  staves; a percussion staff takes the treble positions. The rhythm line
+  always uses the percussion clef (EFS-1.5).
 - `lead` — exactly one voice track carries it: it is the song's
   harmony track, and the chord symbols show its chords. When the lead track has several
   voice layers, the chords are read from voice layer 1 (proposed; nothing
@@ -656,12 +668,12 @@ Attributes of a voice track:
   a name is called by its number, and the editor shows the number until a
   name is given. Numbers and names may not repeat within a track.
 - **Octave annotations.** `+8va` and `-8va` move what follows one octave
-  up or down from the clef's octave. One may be written before any
+  up or down from the line's `tonic_octave`. One may be written before any
   element, most often at the start of a bar or section, on any track with
   notes or chords, and it stays in effect until it is changed, so
   `| I:e r:e V:q -8va viidim:h |` plays the viidim chord an octave down and
   so does everything after it, until a `+8va` or `loco`. `loco`, the
-  word print uses, returns to the clef's octave. The register of a
+  word print uses, returns to the line's `tonic_octave`. The register of a
   device is a different matter, set by `octave_offset` in the studio
   configuration (section 6). 
 - `instrument` — for `musician_voice`: a label, typed freely at the
@@ -798,8 +810,10 @@ key changes, as standard notation requires.
     each section's intervals and must keep its major or minor.
   - **The key a song composition entry plays in**, in order:
     - the entry's own override (`"Chorus"  key F major`);
-    - `key section` on the entry: its section's own key, whatever key line
-      stands above it (`"Bridge"  key section`);
+    - `use_section_key_default` on the entry: its section's own key, the
+      Section Key, whatever key line stands above it
+      (`"Bridge"  use_section_key_default`); an entry writes either this
+      or its own `key`, not both;
     - else the key of the last key line between entries above it;
     - else, with no key line above it, its section's own key;
     - else, for a section with no key of its own (a count-in, or only MIDI
@@ -816,7 +830,7 @@ key changes, as standard notation requires.
       key E minor
       "Chorus"  key F major
       "Interlude"
-      "Bridge"  key section
+      "Bridge"  use_section_key_default
     song_composition_close
     ```
 
@@ -889,12 +903,12 @@ key changes, as standard notation requires.
   message. The track's name may stand alone, with all its bars below:
 
   ```
-  line "Keys"  | I:h / | V / | vi / | IV:w |
+  line "Keys"  tonic_octave 4  | I:h / | V / | vi / | IV:w |
   # second phrase
-               | I:h / | V / | I:w  | /    |
-  line "Bass"
-    | C2:q / / / | G2 / / / | A2 / / / | F2 / / / |
-    | C2 / / /   | G2 / / / | C2:w     | /        |
+                               | I:h / | V / | I:w  | /    |
+  line "Bass"  tonic_octave 2
+    | P1:q / / / | P5 / / / | M6 / / / | P4 / / / |
+    | P1 / / /   | P5 / / / | P1:w     | /        |
   ```
 
   Bars are numbered along the whole line, and a message names the text
@@ -914,8 +928,8 @@ the same track. Each track can be written coupled or uncoupled.
   elements have a length and nothing before the colon (`:q`).
 
 ```
-line "Keys"  sample_source  | I        | IV IV V     |
-line "Keys"                 | :h :q :q | :q :q :q :q |
+line "Keys"  tonic_octave 4  sample_source  | I        | IV IV V     |
+line "Keys"                                 | :h :q :q | :q :q :q :q |
 ```
 
 - **The source shares each bar evenly.** In 4/4, `I` fills the first bar,
@@ -982,8 +996,8 @@ Loudness over a phrase is written on a line of its own, marked
 are written after: the backbeat `| q q> q q> |` is unchanged.
 
 ```
-line "Keys"            | I:w | IV | V  | I  |
-line "Keys"  dynamics  | p:w | <  | f  | mf |
+line "Keys"  tonic_octave 4  | I:w | IV | V  | I  |
+line "Keys"  dynamics        | p:w | <  | f  | mf |
 ```
 
 This reads: quiet, grow through the second bar, loud at the third,
@@ -1102,11 +1116,11 @@ track "Cues"
 
   The bars are 3/4, 5/4, 3/4, 5/4, and every line is written to match:
 
-      line "Keys"   | I:h. | IV:w IV:q | V:h. | I:w I:q |
+      line "Keys"  tonic_octave 4  | I:h. | IV:w IV:q | V:h. | I:w I:q |
 
   This Keys line is refused:
 
-      line "Keys"   | I:h. | IV:w | V:h. | I:w I:q |
+      line "Keys"  tonic_octave 4  | I:h. | IV:w | V:h. | I:w I:q |
 
   Bar 2 is 5/4 and holds a whole note, so the line is short by a quarter note.
 
@@ -1374,8 +1388,9 @@ The rules:
    starts, the bar's chords sharing the bar evenly (*decided, Jim,
    11 Nov 2026*). A tie keeps the chord of the element it continues.
 3. A bass line starts with the root of the chord in effect at each
-   element, in the track's home octave. It may then be changed to any
-   note, including the root in another octave.
+   element, placed from the line's tonic in its `tonic_octave` (section 4,
+   "Intervals"). It may then be changed to any note, including the root in
+   another octave.
 4. A bar with more chords than sounding elements is reported, naming the
    bar and the chords. The extra chords are left off for the musician to
    place.

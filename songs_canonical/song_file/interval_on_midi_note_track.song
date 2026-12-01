@@ -17,7 +17,7 @@ track "Beat"
   clef treble
 
 section "Riff"  key C major  meter 4/4
-  line "Keys"  | I:w |
+  line "Keys"  tonic_octave 4  | I:w |
   line "Beat"  | P5:w |
 
 song_composition

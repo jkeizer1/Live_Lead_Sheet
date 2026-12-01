@@ -14,13 +14,13 @@ track "Bass"
   clef bass
 section "twice"
   key C major  meter 4/4  tempo 120 beats/min
-  line "Keys" | I:w |% ii7:w | V:w %| IV:w |
+  line "Keys"  tonic_octave 4 | I:w |% ii7:w | V:w %| IV:w |
   line "Bass"  tonic_octave 2 |% P1:w | P5:w | M2:w %|
 section "three"  meter 4/4  key C major
-  line "Keys" |%3 I:w %|
+  line "Keys"  tonic_octave 4 |%3 I:w %|
   line "Bass"  tonic_octave 2 |%3 P1:w %|
 section "carried"  meter 4/4  key C major
-  line "Keys" | I:w |% / %|
+  line "Keys"  tonic_octave 4 | I:w |% / %|
   line "Bass"  tonic_octave 2 | P1:w |% / %|
 
 song_composition

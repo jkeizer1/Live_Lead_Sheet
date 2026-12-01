@@ -28,13 +28,13 @@ song_composition_close
 
 section "Intro"  key G major
   meter 4/4
-  line "Keys"  | I:w | V:w |
+  line "Keys"  tonic_octave 4  | I:w | V:w |
 
 section "Riff"  key G major
   meter 4/4
-  line "Keys"  | I:h IV | V:w |
+  line "Keys"  tonic_octave 4  | I:h IV | V:w |
   line "Bass"  tonic_octave 1  | P8:h P4 | P5:w |
 
 section "Bridge"
   meter 3/4  key C major  tempo 90 beats/min
-  line "Keys"  | ii7:h. | V7:h. |
+  line "Keys"  tonic_octave 4  | ii7:h. | V7:h. |

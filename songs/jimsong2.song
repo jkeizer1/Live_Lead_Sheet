@@ -36,7 +36,7 @@ section "Count-in"  count-in
 section "Gate test"
   key C major  meter 3/8  tempo 100 beats/min
 #                  Phrase 1                                                                                         
-  line "Harmony"  | I:q.            | IV:e   /   IV      |  vii°:q  /:e                         |
+  line "Harmony"  tonic_octave 4  | I:q.            | IV:e   /   IV      |  vii°:q  /:e                         |
                   | I:e. V          | IV:e       IV:q    |  vii°  /:e                         |
                   | I:e. V          | IV7     IV         |  vii°:q  /:e                         |    
         

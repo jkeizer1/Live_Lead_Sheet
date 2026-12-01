@@ -631,13 +631,13 @@ pub fn help_lines(session: &Session) -> (String, String) {
     } else {
         match session.mode {
             Mode::ArrangeSongSections => {
-                "F1 Arrange Song Sections:  Up/Down row   Left/Right cell   Enter or click edit   + - plays or tempo   Delete clears an entry's own key or tempo (on the name: removes the row)   Alt+Up/Down move row   N new section   E add entry   K key change   D duplicate   M leave out"
+                "F1 Arrange Song Sections:  Up/Down row   Left/Right cell   Enter or click edit   + - plays or tempo   Delete clears an entry's own key or tempo (on the name: removes the row)   Alt+Up/Down move row   N new section   S section settings   Shift+Del delete section   E add entry   K key change   D duplicate   M leave out"
             }
             Mode::ComposeSections => {
                 "F2 Compose Sections:  Left/Right bar   Up/Down line   Shift+Up/Down or K/Shift+K section key by semitone   Ctrl+Up/Down or F/Shift+F section key by fifth   T/Shift+T section tempo   C coupled/sampled"
             }
             Mode::SectionEditor => {
-                "F3 Section Editor:  Left/Right note   Shift+Left/Right bars   Up/Down line   Ctrl+- / Ctrl+= more/fewer bars   Ctrl+Up/Down scale step   Ctrl+Shift+Up/Down chord tone   Shift+Up/Down semitone   Alt+Up/Down octave   A accent   R rest/note   B bass from roots"
+                "F3 Section Editor:  Left/Right note, round the section   Shift+Left/Right bars   Up/Down line   Ctrl+- / Ctrl+= more/fewer bars   Ctrl+Up/Down scale step   Ctrl+Shift+Up/Down chord tone   Shift+Up/Down semitone   Alt+Up/Down octave   A accent   R rest/note   B bass from roots"
             }
             Mode::SongHarmony => {
                 "F4 Song Harmony:  Left/Right bar   Up/Down entry   Shift+Left/Right bar range   Ctrl+Up/Down chords by scale step   Shift+Up/Down chords by semitone   Tab progressions"
@@ -647,6 +647,6 @@ pub fn help_lines(session: &Session) -> (String, String) {
             }
         }
     };
-    let always: &str = "F1-F5 mode   Tab library   Space play/stop from the selected entry   Shift+Space from the start   L loop entry   Ctrl+Z/Ctrl+Y undo/redo   Ctrl+S save   Ctrl+Q quit";
+    let always: &str = "F1-F5 mode   Ctrl+Left/Right section   Tab library   Space play/stop from the selected entry   Shift+Space from the start   L loop entry   Ctrl+Z/Ctrl+Y undo/redo   Ctrl+S save   Ctrl+Q quit";
     (specific.to_string(), always.to_string())
 }

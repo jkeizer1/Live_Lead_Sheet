@@ -1,5 +1,6 @@
 //! The plain voicing of a chord (EFS-5.5): close position, root position,
-//! the root at or above the track's home octave.
+//! the root at its scale step above the line's tonic, in the line's
+//! `tonic_octave` (Song Notation, section 4).
 //!
 //! This is score logic, so it is the player's and not the notation's: the
 //! text says `ii7` and a key, and this says which notes sound.
@@ -9,15 +10,17 @@ use std::fmt;
 use vocabulary::key::{Key, Mode};
 use vocabulary::midi_values::NoteNumber;
 use vocabulary::numeral_standard::NumeralStandard;
+use vocabulary::pitch::Pitch;
 use vocabulary::roman_chord::{ChordKind, Inversion, RomanChord, ScaleDegree};
 
 const SEMITONES_PER_OCTAVE: i16 = 12;
 
 /// The notes of a chord, lowest first.
 ///
-/// `home_octave` is the octave whose C is the lowest the root may be:
-/// with home octave 4, a C chord has its root on middle C and a G chord
-/// has its root on the G above it.
+/// `tonic` is the line's tonic in its `tonic_octave`, as the entry plays
+/// the section (`key`'s tonic, placed). The root is the chord's step above
+/// it: with the tonic C4, `I` has its root on C4 and `V` on G4; with the
+/// tonic G4, `IV` has its root on C5.
 ///
 /// # Errors
 ///
@@ -26,18 +29,13 @@ pub fn plain_voicing(
     chord: RomanChord,
     key: Key,
     numeral_standard: Option<NumeralStandard>,
-    home_octave: i8,
+    tonic: Pitch,
 ) -> Result<Vec<NoteNumber>, VoicingError> {
     let step_semitones: i16 = step_semitones_above_tonic(chord, key.mode(), numeral_standard)?;
-    let tonic_semitones: i16 =
-        key.tonic().letter().semitones_above_c() + key.tonic().accidental().semitone_offset();
-    let root_semitones_above_c: i16 =
-        (tonic_semitones + step_semitones + chord.accidental().semitone_offset())
-            .rem_euclid(SEMITONES_PER_OCTAVE);
-    // C of the home octave: MIDI note 60 is C4, so C of octave n is
-    // 12 notes/octave × (n + 1) octaves.
-    let home_c: i16 = SEMITONES_PER_OCTAVE * (i16::from(home_octave) + 1);
-    let root: i16 = home_c + root_semitones_above_c;
+    // MIDI note numbers count semitones from C-1, so the root is the tonic's
+    // number plus the step's semitones and the numeral's flat or sharp.
+    let root: i16 =
+        tonic.semitones_above_c_minus_1() + step_semitones + chord.accidental().semitone_offset();
     intervals(chord.kind())
         .iter()
         .map(|interval: &i16| {
@@ -61,10 +59,10 @@ pub fn inverted_voicing(
     chord: RomanChord,
     key: Key,
     numeral_standard: Option<NumeralStandard>,
-    home_octave: i8,
+    tonic: Pitch,
     inversion: Inversion,
 ) -> Result<Vec<NoteNumber>, VoicingError> {
-    let notes: Vec<NoteNumber> = plain_voicing(chord, key, numeral_standard, home_octave)?;
+    let notes: Vec<NoteNumber> = plain_voicing(chord, key, numeral_standard, tonic)?;
     let moved: usize = usize::from(inversion.number());
     let (below, rest): (&[NoteNumber], &[NoteNumber]) = notes.split_at(moved);
     let mut inverted: Vec<NoteNumber> = rest.to_vec();
@@ -184,7 +182,7 @@ impl fmt::Display for VoicingError {
             VoicingError::OutOfRange { chord, value } => write!(
                 f,
                 "the chord {chord} would need MIDI note {value}, outside 0 to 127. Lower or \
-                 raise the track's home_octave"
+                 raise the line's tonic_octave"
             ),
             VoicingError::MinorKeyNeedsNumeralStandard { chord } => write!(
                 f,
@@ -207,6 +205,12 @@ mod tests {
         Key::new(NoteName::new(letter, accidental), Mode::Major)
     }
 
+    /// The tonic of `letter` and `accidental` in `octave`: the line's tonic
+    /// in its `tonic_octave`.
+    fn tonic(letter: NoteLetter, accidental: Accidental, octave: i8) -> Pitch {
+        Pitch::new(NoteName::new(letter, accidental), octave)
+    }
+
     fn chord(accidental: Accidental, degree: ScaleDegree, kind: ChordKind) -> RomanChord {
         RomanChord::new(accidental, degree, kind)
     }
@@ -221,7 +225,7 @@ mod tests {
             chord(Accidental::Natural, ScaleDegree::First, ChordKind::Major),
             key(NoteLetter::C, Accidental::Natural),
             None,
-            4,
+            tonic(NoteLetter::C, Accidental::Natural, 4),
         )
         .unwrap();
         assert_eq!(values(&notes), vec![60, 64, 67]);
@@ -237,14 +241,14 @@ mod tests {
             ),
             key(NoteLetter::C, Accidental::Natural),
             None,
-            4,
+            tonic(NoteLetter::C, Accidental::Natural, 4),
         )
         .unwrap();
         assert_eq!(values(&notes), vec![62, 65, 69, 72]);
     }
 
     #[test]
-    fn v7_in_c_major_keeps_its_root_in_the_home_octave() {
+    fn v7_in_c_major_has_its_root_a_fifth_above_the_tonic() {
         let notes = plain_voicing(
             chord(
                 Accidental::Natural,
@@ -253,7 +257,7 @@ mod tests {
             ),
             key(NoteLetter::C, Accidental::Natural),
             None,
-            4,
+            tonic(NoteLetter::C, Accidental::Natural, 4),
         )
         .unwrap();
         assert_eq!(values(&notes), vec![67, 71, 74, 77]);
@@ -261,24 +265,37 @@ mod tests {
 
     #[test]
     fn a_flat_seventh_chord_in_f_major_uses_the_key_and_the_accidental() {
-        // bVII in F major is Eb.
+        // bVII in F major is Eb, a minor seventh above the tonic F4: Eb5.
         let notes = plain_voicing(
             chord(Accidental::Flat, ScaleDegree::Seventh, ChordKind::Major),
             key(NoteLetter::F, Accidental::Natural),
             None,
-            4,
+            tonic(NoteLetter::F, Accidental::Natural, 4),
         )
         .unwrap();
-        assert_eq!(values(&notes), vec![63, 67, 70]);
+        assert_eq!(values(&notes), vec![75, 79, 82]);
     }
 
     #[test]
-    fn the_home_octave_moves_the_chord() {
+    fn iv_in_g_major_has_its_root_a_fourth_above_the_tonic() {
+        // Tonic G4 (MIDI 67); IV is C5 (72), not the C below the tonic.
+        let notes = plain_voicing(
+            chord(Accidental::Natural, ScaleDegree::Fourth, ChordKind::Major),
+            key(NoteLetter::G, Accidental::Natural),
+            None,
+            tonic(NoteLetter::G, Accidental::Natural, 4),
+        )
+        .unwrap();
+        assert_eq!(values(&notes), vec![72, 76, 79]);
+    }
+
+    #[test]
+    fn the_tonic_octave_moves_the_chord() {
         let notes = plain_voicing(
             chord(Accidental::Natural, ScaleDegree::First, ChordKind::Major),
             key(NoteLetter::C, Accidental::Natural),
             None,
-            3,
+            tonic(NoteLetter::C, Accidental::Natural, 3),
         )
         .unwrap();
         assert_eq!(values(&notes), vec![48, 52, 55]);
@@ -294,7 +311,7 @@ mod tests {
             ),
             key(NoteLetter::B, Accidental::Natural),
             None,
-            9,
+            tonic(NoteLetter::B, Accidental::Natural, 9),
         )
         .unwrap_err();
         assert!(error.to_string().contains("outside 0 to 127"));

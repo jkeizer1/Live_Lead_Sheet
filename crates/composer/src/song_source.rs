@@ -67,6 +67,8 @@ pub struct SectionSource {
     pub key_words: Option<String>,
     pub meter_words: Option<String>,
     pub tempo_words: Option<String>,
+    /// The section writes `count-in`.
+    pub count_in: bool,
     pub lines: Vec<LineSource>,
 }
 
@@ -90,15 +92,31 @@ pub enum CompositionRowSource {
     Entry(usize),
 }
 
+/// The entry command that plays the Section Key (Song Notation, section 5).
+pub const USE_SECTION_KEY_DEFAULT: &str = "use_section_key_default";
+
+/// What an entry writes about the key it plays in (Song Notation,
+/// section 5).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EntryKeyChoice {
+    /// Nothing written: the Song Composition Key of a key line above, else
+    /// the Section Key.
+    Inherited,
+    /// `key D major`: a Section Key Override, its words as written.
+    SectionKeyOverride(String),
+    /// `use_section_key_default`: the Section Key, whatever key line stands
+    /// above.
+    UseSectionKeyDefault,
+}
+
 /// An entry of the composition: `"Verse"  repeat 2  key D major`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EntrySource {
     pub index: usize,
     pub section_name: String,
     pub repeat_count: u32,
-    /// The words after the name other than `repeat n`, kept as written:
-    /// the entry's own `key` and `tempo`.
-    pub key_words: Option<String>,
+    pub key_choice: EntryKeyChoice,
+    /// The entry's own `tempo`, its words as written.
     pub tempo_words: Option<String>,
 }
 
@@ -248,6 +266,7 @@ impl SongSource {
                     key_words: None,
                     meter_words: None,
                     tempo_words: None,
+                    count_in: false,
                     lines: Vec::new(),
                 };
                 if !after.trim().is_empty() {
@@ -369,6 +388,9 @@ fn read_section_settings(section: &mut SectionSource, index: usize, settings: &s
         .tempo_words
         .take()
         .or(setting_words(settings, "tempo"));
+    section.count_in |= settings
+        .split_whitespace()
+        .any(|word: &str| word == "count-in");
 }
 
 /// A text line giving the song's starting key, meter or tempo.
@@ -408,7 +430,7 @@ fn read_composition_line(composition: &mut CompositionSource, index: usize, line
     };
     let words: Vec<&str> = after.split_whitespace().collect();
     let mut repeat_count: u32 = 1;
-    let mut key_words: Option<String> = None;
+    let mut key_choice: EntryKeyChoice = EntryKeyChoice::Inherited;
     let mut tempo_words: Option<String> = None;
     let mut position: usize = 0;
     while position < words.len() {
@@ -421,8 +443,14 @@ fn read_composition_line(composition: &mut CompositionSource, index: usize, line
                 position += 2;
             }
             "key" => {
-                key_words = Some(words[position + 1..(position + 3).min(words.len())].join(" "));
+                key_choice = EntryKeyChoice::SectionKeyOverride(
+                    words[position + 1..(position + 3).min(words.len())].join(" "),
+                );
                 position += 3;
+            }
+            USE_SECTION_KEY_DEFAULT => {
+                key_choice = EntryKeyChoice::UseSectionKeyDefault;
+                position += 1;
             }
             "tempo" => {
                 tempo_words = Some(words[position + 1..(position + 3).min(words.len())].join(" "));
@@ -438,7 +466,7 @@ fn read_composition_line(composition: &mut CompositionSource, index: usize, line
         index,
         section_name: name.to_string(),
         repeat_count,
-        key_words,
+        key_choice,
         tempo_words,
     });
 }
@@ -450,8 +478,10 @@ pub fn entry_text(indent: &str, entry: &EntrySource) -> String {
     if entry.repeat_count != 1 {
         words.push(format!("repeat {}", entry.repeat_count));
     }
-    if let Some(key) = &entry.key_words {
-        words.push(format!("key {key}"));
+    match &entry.key_choice {
+        EntryKeyChoice::Inherited => {}
+        EntryKeyChoice::SectionKeyOverride(key) => words.push(format!("key {key}")),
+        EntryKeyChoice::UseSectionKeyDefault => words.push(String::from(USE_SECTION_KEY_DEFAULT)),
     }
     if let Some(tempo) = &entry.tempo_words {
         words.push(format!("tempo {tempo}"));
@@ -526,7 +556,10 @@ mod tests {
             vec!["Count-in", "Verse", "Chorus", "Bridge", "Verse"]
         );
         assert_eq!(composition.entries[1].repeat_count, 2);
-        assert_eq!(composition.entries[2].key_words.as_deref(), Some("D major"));
+        assert_eq!(
+            composition.entries[2].key_choice,
+            EntryKeyChoice::SectionKeyOverride(String::from("D major"))
+        );
         let verse: &SectionSource = source.section("Verse").unwrap();
         let tracks: Vec<&str> = verse
             .lines

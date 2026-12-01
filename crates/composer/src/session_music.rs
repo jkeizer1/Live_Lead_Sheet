@@ -13,7 +13,7 @@ use vocabulary::progression::Progression;
 use vocabulary::rhythm_pattern::{ElementKind, ElementMarks};
 use vocabulary::roman_chord::RomanChord;
 use vocabulary::song::{
-    ElementContents, Line, LineRole, Section, Song, Track, TrackKind, TrackNotes, VoiceKind,
+    Clef, ElementContents, Line, LineRole, Section, Song, Track, TrackKind, TrackNotes, VoiceKind,
     VoiceLayerNumber,
 };
 use vocabulary::time_signature::TimeSignature;
@@ -31,7 +31,6 @@ use vocabulary::interval::nearest_tonic;
 
 use crate::line_text::{
     NoteSpelling, WrittenBar, WrittenElement, WrittenSound, contents_text, line_text, source_text,
-    tonic_octave_for,
 };
 use crate::pitch_moves::{chord_tone_step, chromatic_step, diatonic_step, octave_step};
 use crate::song_source::SongSource;
@@ -99,11 +98,39 @@ fn line_of<'a>(section: &'a Section, track_name: &str, role: LineRole) -> Option
 const FIRST_LAYER: LineRole = LineRole::VoiceLayer(VoiceLayerNumber::FIRST);
 const FIRST_SOURCE: LineRole = LineRole::SampleSource(VoiceLayerNumber::FIRST);
 
-fn voice_of(track: &Track) -> Option<(VoiceKind, i8)> {
+fn voice_of(track: &Track) -> Option<(VoiceKind, Clef)> {
     match track.kind() {
-        TrackKind::Voice { voice, clef, .. } => Some((*voice, clef.default_home_octave())),
+        TrackKind::Voice { voice, clef, .. } => Some((*voice, *clef)),
         _ => None,
     }
+}
+
+/// The tonic `target`'s line with `role` is measured from: the one the
+/// loader read it from, or for a line not yet written the section's tonic
+/// nearest the middle of the clef's staff (Song Notation, section 4). The
+/// same tonic `spelling_for` writes as the line's `tonic_octave`.
+///
+/// # Errors
+///
+/// When the track is not a voice, or a new line's section has no key.
+fn line_tonic(target: &Target<'_>, role: LineRole) -> Result<Pitch, String> {
+    if let Some((_, tonic)) = written_tonic(target.section, target.track.name(), role) {
+        return Ok(tonic);
+    }
+    let Some((_, clef)) = voice_of(target.track) else {
+        return Err(format!(
+            "track \"{}\" is not a voice track",
+            target.track.name()
+        ));
+    };
+    let key: Key = target.section.key().ok_or_else(|| {
+        format!(
+            "the section has no key, so \"{}\" has no tonic to place its notes from. Give \
+             the section a key first",
+            target.track.name()
+        )
+    })?;
+    Ok(clef.default_tonic(key.tonic()))
 }
 
 fn lead_track(song: &Song) -> Option<&Track> {
@@ -145,28 +172,46 @@ fn source_bars(section: &Section, track_name: &str) -> Option<Vec<Vec<ElementCon
     )
 }
 
-/// The lowest note among `contents`, for choosing a new line's `tonic_octave`.
-fn lowest_pitch<'a>(contents: impl Iterator<Item = &'a ElementContents>) -> Option<Pitch> {
-    contents
-        .flat_map(|contents: &ElementContents| match contents {
-            ElementContents::Notes(notes) | ElementContents::ChordWithNotes { notes, .. } => {
-                notes.as_slice()
-            }
-            _ => &[],
-        })
-        .copied()
-        .min_by_key(|pitch: &Pitch| pitch.semitones_above_c_minus_1())
+/// The `tonic_octave` and tonic of the track's line with `role`; for a
+/// line not yet written, those of the track's other line of voice layer 1
+/// (its sample source, or the rhythm line of one), so converting a line
+/// between coupled and sampled keeps its register.
+fn written_tonic(section: &Section, track_name: &str, role: LineRole) -> Option<(i8, Pitch)> {
+    let other: LineRole = if role == FIRST_SOURCE {
+        FIRST_LAYER
+    } else {
+        FIRST_SOURCE
+    };
+    [role, other].into_iter().find_map(|candidate: LineRole| {
+        line_of(section, track_name, candidate)
+            .and_then(|line: &Line| line.tonic_octave().zip(line.tonic()))
+    })
+}
+
+/// Whether `contents` hold notes or chord numerals: a pitched line that
+/// does needs a `tonic_octave`.
+fn plays_pitches<'a>(mut contents: impl Iterator<Item = &'a ElementContents>) -> bool {
+    contents.any(|contents: &ElementContents| {
+        matches!(
+            contents,
+            ElementContents::Notes(_)
+                | ElementContents::ChordWithNotes { .. }
+                | ElementContents::Chord(_)
+                | ElementContents::InvertedChord { .. }
+        )
+    })
 }
 
 /// How `track`'s line writes its notes, and the `tonic_octave` its header
 /// carries. A pitched line is measured from the tonic the loader read it
 /// from (`written`: its `tonic_octave` and that tonic), so an edit writes
 /// the same intervals back whichever entry is selected. A line that has none
-/// yet gets a tonic near its lowest note in `played` (the key the entry
-/// plays the section in), and the `tonic_octave` of the tonic of `own` (the
-/// section's own key) that leads there (Song Notation, section 4). A MIDI note track writes note names. A
-/// line with no notes (a rhythm line, rests) writes none and needs no
-/// `tonic_octave`, so its spelling is never used.
+/// yet gets the tonic of `played` (the key the entry plays the section in)
+/// nearest the middle of the clef's staff, and the `tonic_octave` of the
+/// tonic of `own` (the section's own key) that leads there (Song Notation,
+/// section 4). A MIDI note track writes note names. A line with no notes or
+/// chords (a rhythm line, rests) writes none and needs no `tonic_octave`,
+/// so its spelling is never used.
 ///
 /// # Errors
 ///
@@ -176,20 +221,19 @@ fn spelling_for(
     played: Option<Key>,
     own: Option<Key>,
     written: Option<(i8, Pitch)>,
-    lowest: Option<Pitch>,
+    has_pitches: bool,
 ) -> Result<(NoteSpelling, Option<i8>), String> {
-    if !matches!(
-        track.kind(),
-        TrackKind::Voice {
-            notes: TrackNotes::Pitched,
-            ..
-        }
-    ) {
-        return Ok((NoteSpelling::NoteNames, None));
-    }
-    let Some(lowest) = lowest else {
+    let TrackKind::Voice {
+        notes: TrackNotes::Pitched,
+        clef,
+        ..
+    } = track.kind()
+    else {
         return Ok((NoteSpelling::NoteNames, None));
     };
+    if !has_pitches {
+        return Ok((NoteSpelling::NoteNames, None));
+    }
     if let Some((octave, tonic)) = written {
         return Ok((NoteSpelling::Intervals { tonic }, Some(octave)));
     }
@@ -202,7 +246,7 @@ fn spelling_for(
     };
     let played: Key = played.ok_or_else(no_key)?;
     let own: Key = own.ok_or_else(no_key)?;
-    let tonic: Pitch = Pitch::new(played.tonic(), tonic_octave_for(played.tonic(), lowest));
+    let tonic: Pitch = clef.default_tonic(played.tonic());
     // The octave of the section's own tonic whose nearest override tonic is
     // `tonic`: one of the three octaves around it.
     let octave: i8 = [-1_i8, 0, 1]
@@ -244,10 +288,9 @@ fn write_line(
     } else {
         FIRST_LAYER
     };
-    let written: Option<(i8, Pitch)> = line_of(target.section, target.track.name(), role)
-        .and_then(|line: &Line| line.tonic_octave().zip(line.tonic()));
-    let lowest: Option<Pitch> = match &bars {
-        LineBars::Rhythm(bars) => lowest_pitch(
+    let written: Option<(i8, Pitch)> = written_tonic(target.section, target.track.name(), role);
+    let has_pitches: bool = match &bars {
+        LineBars::Rhythm(bars) => plays_pitches(
             bars.iter()
                 .flat_map(|bar: &WrittenBar| bar.elements.iter())
                 .filter_map(|element: &WrittenElement| match &element.sound {
@@ -255,14 +298,14 @@ fn write_line(
                     WrittenSound::Rest | WrittenSound::FromSource => None,
                 }),
         ),
-        LineBars::Source(bars) => lowest_pitch(bars.iter().flatten()),
+        LineBars::Source(bars) => plays_pitches(bars.iter().flatten()),
     };
     let (spelling, tonic_octave): (NoteSpelling, Option<i8>) = spelling_for(
         target.track,
         target.section.key(),
         target.section.own_key(),
         written,
-        lowest,
+        has_pitches,
     )?;
     let choice: LineChoice = LineChoice {
         track_name: target.track.name(),
@@ -563,11 +606,17 @@ fn rhythm_of_changes(harmony: &[BarHarmony], meters: &[TimeSignature]) -> Rhythm
 
 /// What the line plays for its kind of voice: the chords on a poly voice,
 /// the roots on a mono voice.
-fn target_for(track: &Track) -> Result<ApplyTarget, String> {
-    match voice_of(track) {
+/// A mono voice's roots are placed from the tonic of its line with `role`.
+fn target_for(target: &Target<'_>, role: LineRole) -> Result<ApplyTarget, String> {
+    match voice_of(target.track) {
         Some((VoiceKind::Poly, _)) => Ok(ApplyTarget::Chords),
-        Some((VoiceKind::Mono, home_octave)) => Ok(ApplyTarget::Roots { home_octave }),
-        None => Err(format!("track \"{}\" is not a voice track", track.name())),
+        Some((VoiceKind::Mono, _)) => Ok(ApplyTarget::Roots {
+            tonic: line_tonic(target, role)?,
+        }),
+        None => Err(format!(
+            "track \"{}\" is not a voice track",
+            target.track.name()
+        )),
     }
 }
 
@@ -577,9 +626,16 @@ fn write_harmony(target: &Target<'_>, harmony: &[BarHarmony]) -> Result<String, 
     let section: &Section = target.section;
     let key: Option<Key> = section.key();
     let standard: Option<NumeralStandard> = target.song.numeral_standard();
-    let apply_target: ApplyTarget = target_for(target.track)?;
     let existing_source: Option<Vec<Vec<ElementContents>>> =
         source_bars(section, target.track.name());
+    let apply_target: ApplyTarget = target_for(
+        target,
+        if existing_source.is_some() {
+            FIRST_SOURCE
+        } else {
+            FIRST_LAYER
+        },
+    )?;
     if let Some(source_now) = existing_source {
         let new_bars: Vec<Vec<ElementContents>> =
             crate::apply::source_bars(harmony, apply_target, key, standard);
@@ -680,7 +736,7 @@ pub fn apply_rhythm(target: &Target<'_>, rhythm: &RhythmBars) -> Result<String, 
             LineBars::Rhythm(bars),
         );
     }
-    let apply_target: ApplyTarget = target_for(target.track)?;
+    let apply_target: ApplyTarget = target_for(target, FIRST_LAYER)?;
     // The line's own chords or notes play the new rhythm (Song Notation,
     // section 7: the harmony from the line), so nothing composed is lost.
     // Only a track with no line yet takes the lead's harmony: chords on a
@@ -731,7 +787,7 @@ pub fn apply_rhythm(target: &Target<'_>, rhythm: &RhythmBars) -> Result<String, 
 ///
 /// When the track is not a mono voice, or the bars have no chords.
 pub fn bass_from_roots(target: &Target<'_>) -> Result<String, String> {
-    let Some((VoiceKind::Mono, home_octave)) = voice_of(target.track) else {
+    let Some((VoiceKind::Mono, _)) = voice_of(target.track) else {
         return Err(format!(
             "\"{}\" is not a mono voice: roots go to a bass line",
             target.track.name()
@@ -761,7 +817,9 @@ pub fn bass_from_roots(target: &Target<'_>) -> Result<String, String> {
         &harmony,
         section.bar_meters(),
         target.first_bar,
-        ApplyTarget::Roots { home_octave },
+        ApplyTarget::Roots {
+            tonic: line_tonic(target, FIRST_LAYER)?,
+        },
         section.key(),
         target.song.numeral_standard(),
     )
@@ -947,13 +1005,18 @@ fn chord_tones_at(
             ));
         }
     };
-    let pitches: Vec<Pitch> =
-        chord_pitches(chord, key, standard, ANY_OCTAVE_FOR_NAMES).map_err(|error| {
-            format!(
-                "cannot spell the lead's chord in bar {}: {error}",
-                bar_index + 1
-            )
-        })?;
+    let pitches: Vec<Pitch> = chord_pitches(
+        chord,
+        key,
+        standard,
+        Pitch::new(key.tonic(), ANY_OCTAVE_FOR_NAMES),
+    )
+    .map_err(|error| {
+        format!(
+            "cannot spell the lead's chord in bar {}: {error}",
+            bar_index + 1
+        )
+    })?;
     Ok(pitches.iter().map(|pitch: &Pitch| pitch.name()).collect())
 }
 
@@ -1093,7 +1156,7 @@ pub fn toggle_rest(target: &Target<'_>, element: usize) -> Result<(String, bool)
                 })?;
             let sound: ElementContents = played(
                 contents,
-                target_for(target.track)?,
+                target_for(target, FIRST_LAYER)?,
                 section.key(),
                 target.song.numeral_standard(),
                 bar_index + 1,
@@ -1279,7 +1342,7 @@ pub fn new_section_from_progression(
         block.push(format!("  key {key}"));
     }
     for track in song.tracks() {
-        let Some((voice, home_octave)) = voice_of(track) else {
+        let Some((voice, clef)) = voice_of(track) else {
             continue;
         };
         let is_lead: bool = matches!(track.kind(), TrackKind::Voice { lead: true, .. });
@@ -1294,7 +1357,18 @@ pub fn new_section_from_progression(
                     }
                 ) =>
             {
-                ApplyTarget::Roots { home_octave }
+                // A new line: its tonic is the key's nearest the middle of
+                // the clef's staff, as `spelling_for` writes it.
+                let key: Key = key.ok_or_else(|| {
+                    format!(
+                        "\"{}\" plays roots, and the new section has no key to place them \
+                         from. Give the song composition a key first",
+                        track.name()
+                    )
+                })?;
+                ApplyTarget::Roots {
+                    tonic: clef.default_tonic(key.tonic()),
+                }
             }
             _ => continue,
         };
@@ -1310,7 +1384,7 @@ pub fn new_section_from_progression(
             song.numeral_standard(),
         )
         .map_err(|error| error.to_string())?;
-        let lowest: Option<Pitch> = lowest_pitch(
+        let has_pitches: bool = plays_pitches(
             applied
                 .bars
                 .iter()
@@ -1322,7 +1396,7 @@ pub fn new_section_from_progression(
         );
         let (spelling, tonic_octave): (NoteSpelling, Option<i8>) =
             // The new section writes `key` as its own and plays in it.
-            spelling_for(track, key, key, None, lowest)?;
+            spelling_for(track, key, key, None, has_pitches)?;
         let header: String = LineChoice {
             track_name: track.name(),
             layer: 1,

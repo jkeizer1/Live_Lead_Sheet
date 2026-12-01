@@ -17,6 +17,7 @@ use crate::composition_edits::{
 };
 use crate::key_signature::KeySignature;
 use crate::session::MessageKind;
+use crate::song_source::SectionSource;
 use crate::text_field::TextField;
 use crate::timeline::{EntryView, Timeline};
 
@@ -50,8 +51,13 @@ pub enum ArrangeKey {
     Duplicate,
     /// The selected entry left out (repeat 0) or played once again (M).
     ToggleMute,
-    /// In an entry's key picker: play its section's own key (S).
-    SectionKey,
+    /// In an entry's key picker: `use_section_key_default`, play the Section Key (S).
+    UseSectionKeyDefault,
+    /// The section settings form for the selected entry's section (S).
+    SectionSettings,
+    /// Delete the selected entry's section and every entry that plays it,
+    /// asking first (Shift+Delete).
+    DeleteSection,
 }
 
 /// What a click in F1 lands on.
@@ -68,8 +74,8 @@ pub enum ArrangeTarget {
     },
     /// The "the composition's key" choice: no key of its own.
     NoKey,
-    /// An entry's "its section's own key" choice (`key section`).
-    SectionKey,
+    /// An entry's "Use Section Key Default" choice (`use_section_key_default`).
+    UseSectionKeyDefault,
     MeterPreset {
         pulses_per_bar: u8,
         pulses_per_whole_note: u8,
@@ -284,6 +290,18 @@ pub struct NewSectionForm {
     pub after_row: usize,
     /// The composition's key at that row, where a key choice starts.
     pub key_there: Option<Key>,
+    /// The section whose settings the form edits; `None` for a new section.
+    pub editing: Option<EditedSection>,
+}
+
+/// An existing section shown in the settings form: its name, and its tempo
+/// as written, kept when the tempo field is left as it opened (a tempo in
+/// beats/s is not rewritten in beats/min).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EditedSection {
+    pub name: String,
+    pub tempo_words: Option<String>,
+    pub tempo_text: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -311,8 +329,8 @@ pub enum ArrangeDialog {
         place: DialogPlace,
         choice: KeyChoice,
         can_clear: bool,
-        /// An entry's picker: it may play its section's own key.
-        can_take_section_key: bool,
+        /// An entry's picker: it may write `use_section_key_default`.
+        can_use_section_key_default: bool,
     },
     Meter {
         place: DialogPlace,
@@ -324,6 +342,11 @@ pub enum ArrangeDialog {
         chosen: usize,
     },
     NewSection(NewSectionForm),
+    /// Delete a section and the entries that play it: Enter does it.
+    ConfirmDeleteSection {
+        section_name: String,
+        entry_count: usize,
+    },
 }
 
 /// A change F1 asks the session to write into the song.
@@ -344,9 +367,9 @@ pub enum ArrangeEdit {
         entry: usize,
         key: Option<Key>,
     },
-    /// `key section` on an entry: its section's own key, whatever key line
+    /// `use_section_key_default` on an entry: the Section Key, whatever key line
     /// is above it.
-    EntrySectionKey {
+    EntryUseSectionKeyDefault {
         entry: usize,
     },
     /// A copy of the entry's section in `key`, the other mode, named
@@ -391,6 +414,15 @@ pub enum ArrangeEdit {
         after_row: usize,
         section: NewSection,
     },
+    /// An existing section's own settings, from the section settings form.
+    SectionSettings {
+        section_name: String,
+        section: NewSection,
+    },
+    /// A section and every entry that plays it.
+    DeleteSection {
+        section_name: String,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -421,6 +453,8 @@ pub struct ArrangeContext<'a> {
     pub rows: &'a [ArrangeRow],
     pub timeline: &'a Timeline,
     pub section_names: Vec<String>,
+    /// Each section's own settings as written, for the settings form.
+    pub sections: &'a [SectionSource],
 }
 
 impl ArrangeContext<'_> {
@@ -536,6 +570,8 @@ impl ArrangeEditor {
                 );
             }
             ArrangeKey::NewSection => self.open_new_section(context),
+            ArrangeKey::SectionSettings => return self.open_section_settings(context),
+            ArrangeKey::DeleteSection => return self.ask_delete_section(context),
             ArrangeKey::AddEntry => {
                 if context.section_names.is_empty() {
                     return say_problem("The song has no sections yet. Press N to make one.");
@@ -591,8 +627,84 @@ impl ArrangeEditor {
             | ArrangeKey::Home
             | ArrangeKey::End
             | ArrangeKey::NextField
-            | ArrangeKey::SectionKey => {}
+            | ArrangeKey::UseSectionKeyDefault => {}
         }
+        None
+    }
+
+    /// Asks whether to delete the selected entry's section, saying how many
+    /// entries go with it.
+    fn ask_delete_section(&mut self, context: &ArrangeContext<'_>) -> Option<ArrangeRequest> {
+        let Some(entry) = self.selected_entry(context.rows) else {
+            return say_problem("Select an entry to delete its section.");
+        };
+        let section_name: String = context.entry_view(entry)?.section_name.clone();
+        let entry_count: usize = context
+            .rows
+            .iter()
+            .filter(|row: &&ArrangeRow| {
+                matches!(row, ArrangeRow::Entry(entry) if entry.section_name == section_name)
+            })
+            .count();
+        self.dialog = Some(ArrangeDialog::ConfirmDeleteSection {
+            section_name,
+            entry_count,
+        });
+        None
+    }
+
+    /// The settings form, filled with the selected entry's section as it is
+    /// written: its name, meter, own key, own tempo and count-in.
+    fn open_section_settings(&mut self, context: &ArrangeContext<'_>) -> Option<ArrangeRequest> {
+        let Some(entry) = self.selected_entry(context.rows) else {
+            return say_problem("Select an entry to change its section's settings.");
+        };
+        let name: String = context.entry_view(entry)?.section_name.clone();
+        let Some(section) = context
+            .sections
+            .iter()
+            .find(|section: &&SectionSource| section.name == name)
+        else {
+            return say_problem(&format!("The song has no section \"{name}\"."));
+        };
+        let Some(meter) = section.meter_words.as_deref().and_then(meter_from_words) else {
+            return say_problem(&format!(
+                "\"{name}\" takes its meters from a meter_control line. Change them in the \
+                 Section Editor."
+            ));
+        };
+        // The number alone when it is in beats/min, as it is typed.
+        let tempo_text: String = section
+            .tempo_words
+            .as_deref()
+            .map_or_else(String::new, |words| {
+                words
+                    .strip_suffix(" beats/min")
+                    .unwrap_or(words)
+                    .to_string()
+            });
+        self.dialog = Some(ArrangeDialog::NewSection(NewSectionForm {
+            name: TextField::new(&name),
+            meter: MeterChoice {
+                pulses_per_bar: meter.pulses_per_bar(),
+                pulses_per_whole_note: meter.pulses_per_whole_note(),
+            },
+            key: section
+                .key_words
+                .as_deref()
+                .and_then(key_from_words)
+                .map(KeyChoice::of),
+            tempo: TextField::new(&tempo_text),
+            count_in: section.count_in,
+            field: FormField::Name,
+            after_row: self.row,
+            key_there: context.key_at(self.row),
+            editing: Some(EditedSection {
+                name,
+                tempo_words: section.tempo_words.clone(),
+                tempo_text,
+            }),
+        }));
         None
     }
 
@@ -609,6 +721,7 @@ impl ArrangeEditor {
             field: FormField::Name,
             after_row: self.row,
             key_there: context.key_at(self.row),
+            editing: None,
         }));
     }
 
@@ -680,7 +793,7 @@ impl ArrangeEditor {
                     place,
                     choice,
                     can_clear: !matches!(row, ArrangeRow::Start(_)),
-                    can_take_section_key: matches!(row, ArrangeRow::Entry(_)),
+                    can_use_section_key_default: matches!(row, ArrangeRow::Entry(_)),
                 });
                 None
             }
@@ -814,10 +927,13 @@ impl ArrangeEditor {
         }
     }
 
-    /// A click on an entry's "the section's own key" choice.
-    fn click_section_key(&mut self, context: &ArrangeContext<'_>) -> Option<ArrangeRequest> {
+    /// A click on an entry's "Use Section Key Default" choice.
+    fn click_use_section_key_default(
+        &mut self,
+        context: &ArrangeContext<'_>,
+    ) -> Option<ArrangeRequest> {
         let ArrangeDialog::Key {
-            can_take_section_key: true,
+            can_use_section_key_default: true,
             place: DialogPlace::Cell { row, column },
             ..
         } = self.dialog.as_ref()?
@@ -828,20 +944,20 @@ impl ArrangeEditor {
         self.dialog = None;
         self.row = row;
         self.column = column;
-        Self::write_section_key(context.rows.get(row)?)
+        Self::write_use_section_key_default(context.rows.get(row)?)
     }
 
-    /// `key section` on an entry's row.
-    fn write_section_key(row: &ArrangeRow) -> Option<ArrangeRequest> {
+    /// `use_section_key_default` on an entry's row.
+    fn write_use_section_key_default(row: &ArrangeRow) -> Option<ArrangeRequest> {
         match row {
             ArrangeRow::Entry(entry) => edit(
-                ArrangeEdit::EntrySectionKey {
+                ArrangeEdit::EntryUseSectionKeyDefault {
                     entry: entry.entry_index,
                 },
                 None,
             ),
             ArrangeRow::Start(_) | ArrangeRow::Change(_) => {
-                say_problem("Only an entry can play its section's own key.")
+                say_problem("Use Section Key Default is for an entry only.")
             }
         }
     }
@@ -939,7 +1055,7 @@ impl ArrangeEditor {
                     choice.toggle_mode();
                 }
             }
-            ArrangeDialog::AddEntry { .. } => {}
+            ArrangeDialog::AddEntry { .. } | ArrangeDialog::ConfirmDeleteSection { .. } => {}
             ArrangeDialog::NewSection(form) => match form.field {
                 FormField::Name => form.name.insert(typed),
                 FormField::Tempo => type_tempo(&mut form.tempo, typed),
@@ -987,15 +1103,15 @@ impl ArrangeEditor {
             ArrangeDialog::Key {
                 choice,
                 can_clear,
-                can_take_section_key,
+                can_use_section_key_default,
                 place,
             } => match key {
-                ArrangeKey::SectionKey if *can_take_section_key => {
+                ArrangeKey::UseSectionKeyDefault if *can_use_section_key_default => {
                     let DialogPlace::Cell { row, column } = *place;
                     self.dialog = None;
                     self.row = row;
                     self.column = column;
-                    return Self::write_section_key(context.rows.get(row)?);
+                    return Self::write_use_section_key_default(context.rows.get(row)?);
                 }
                 ArrangeKey::Left => choice.step(-1),
                 ArrangeKey::Right => choice.step(1),
@@ -1020,14 +1136,87 @@ impl ArrangeEditor {
                 _ => {}
             },
             ArrangeDialog::NewSection(form) => form_key(form, key),
+            ArrangeDialog::ConfirmDeleteSection { .. } => {}
         }
         None
+    }
+
+    /// Enter in the section form: a new section, or an existing one's
+    /// settings.
+    fn confirm_section_form(&mut self, form: NewSectionForm) -> Option<ArrangeRequest> {
+        let meter: Result<TimeSignature, String> = form.meter.meter();
+        let tempo: Result<Option<String>, String> = match &form.editing {
+            // Left as it opened: the tempo as written.
+            Some(edited) if form.tempo.text() == edited.tempo_text => {
+                Ok(edited.tempo_words.clone())
+            }
+            _ if form.tempo.text().trim().is_empty() => Ok(None),
+            _ => tempo_words_from_typed(form.tempo.text()).map(Some),
+        };
+        match (meter, tempo) {
+            (Ok(meter), Ok(tempo_words)) if form.editing.is_some() => {
+                let section_name: String = form
+                    .editing
+                    .as_ref()
+                    .map_or_else(String::new, |edited| edited.name.clone());
+                let section: NewSection = NewSection {
+                    name: form.name.text().to_string(),
+                    meter,
+                    // `None`: the section writes no key of its own.
+                    key: form.key.map(KeyChoice::key),
+                    tempo_words,
+                    count_in: form.count_in,
+                };
+                // Kept open until the song takes it, so a refused
+                // value can be corrected.
+                self.dialog = Some(ArrangeDialog::NewSection(form));
+                edit(
+                    ArrangeEdit::SectionSettings {
+                        section_name,
+                        section,
+                    },
+                    None,
+                )
+            }
+            (Ok(meter), Ok(tempo_words)) => {
+                let after_row: usize = form.after_row;
+                let section: NewSection = NewSection {
+                    name: form.name.text().to_string(),
+                    meter,
+                    // A section with a pitched line writes its own
+                    // key (Song Notation, section 5): left as the
+                    // composition's, it is written as the key in force
+                    // there. A count-in needs none.
+                    key: form.key.map(KeyChoice::key).or(if form.count_in {
+                        None
+                    } else {
+                        form.key_there
+                    }),
+                    tempo_words,
+                    count_in: form.count_in,
+                };
+                // Kept open until the song takes it, so a refused
+                // name can be corrected.
+                self.dialog = Some(ArrangeDialog::NewSection(form));
+                edit(
+                    ArrangeEdit::NewSection { after_row, section },
+                    Some(after_row + 1),
+                )
+            }
+            (Err(problem), _) | (_, Err(problem)) => {
+                self.dialog = Some(ArrangeDialog::NewSection(form));
+                say_problem(&format!("{problem}."))
+            }
+        }
     }
 
     /// Enter in a dialog, or its OK button.
     fn confirm(&mut self, context: &ArrangeContext<'_>) -> Option<ArrangeRequest> {
         let dialog: ArrangeDialog = self.dialog.take()?;
         match dialog {
+            ArrangeDialog::ConfirmDeleteSection { section_name, .. } => {
+                edit(ArrangeEdit::DeleteSection { section_name }, None)
+            }
             ArrangeDialog::Rename {
                 section_name,
                 field,
@@ -1079,45 +1268,7 @@ impl ArrangeEditor {
                     Some(after_row + 1),
                 )
             }
-            ArrangeDialog::NewSection(form) => {
-                let meter: Result<TimeSignature, String> = form.meter.meter();
-                let tempo: Result<Option<String>, String> = if form.tempo.text().trim().is_empty() {
-                    Ok(None)
-                } else {
-                    tempo_words_from_typed(form.tempo.text()).map(Some)
-                };
-                match (meter, tempo) {
-                    (Ok(meter), Ok(tempo_words)) => {
-                        let after_row: usize = form.after_row;
-                        let section: NewSection = NewSection {
-                            name: form.name.text().to_string(),
-                            meter,
-                            // A section with a pitched line writes its own
-                            // key (Song Notation, section 5): left as the
-                            // composition's, it is written as the key in force
-                            // there. A count-in needs none.
-                            key: form.key.map(KeyChoice::key).or(if form.count_in {
-                                None
-                            } else {
-                                form.key_there
-                            }),
-                            tempo_words,
-                            count_in: form.count_in,
-                        };
-                        // Kept open until the song takes it, so a refused
-                        // name can be corrected.
-                        self.dialog = Some(ArrangeDialog::NewSection(form));
-                        edit(
-                            ArrangeEdit::NewSection { after_row, section },
-                            Some(after_row + 1),
-                        )
-                    }
-                    (Err(problem), _) | (_, Err(problem)) => {
-                        self.dialog = Some(ArrangeDialog::NewSection(form));
-                        say_problem(&format!("{problem}."))
-                    }
-                }
-            }
+            ArrangeDialog::NewSection(form) => self.confirm_section_form(form),
         }
     }
 
@@ -1212,7 +1363,7 @@ impl ArrangeEditor {
                     _ => None,
                 }
             }
-            ArrangeTarget::SectionKey => self.click_section_key(context),
+            ArrangeTarget::UseSectionKeyDefault => self.click_use_section_key_default(context),
             ArrangeTarget::NoKey => match self.dialog.as_mut()? {
                 ArrangeDialog::Key {
                     can_clear: true,

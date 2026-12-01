@@ -194,6 +194,7 @@ fn shell_key(code: KeyCode, control: bool) -> Option<ShellKey> {
         KeyCode::Delete => Some(ShellKey::Delete),
         KeyCode::KeyT => Some(ShellKey::Type),
         KeyCode::KeyC => Some(ShellKey::Clef),
+        KeyCode::KeyP => Some(ShellKey::Notes),
         KeyCode::KeyL => Some(ShellKey::Lead),
         KeyCode::KeyN => Some(ShellKey::New),
         KeyCode::KeyV => Some(ShellKey::Layer),

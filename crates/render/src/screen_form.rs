@@ -544,6 +544,8 @@ pub fn draw_dialog(
         colors::text_soft(),
     )?;
     let ok_label: &str = match dialog {
+        ArrangeDialog::NewSection(form) if form.editing.is_some() => "Set it",
+        ArrangeDialog::ConfirmDeleteSection { .. } => "Delete",
         ArrangeDialog::NewSection(_) | ArrangeDialog::OtherModeSection { .. } => "Make it",
         ArrangeDialog::AddEntry { .. } => "Add",
         _ => "OK",
@@ -602,7 +604,7 @@ fn draw_dialog_body(
         ArrangeDialog::Key {
             choice,
             can_clear,
-            can_take_section_key,
+            can_use_section_key_default,
             ..
         } => {
             draw_key_grid(canvas, left, body_top, inner_width, unit, Some(*choice))?;
@@ -617,7 +619,7 @@ fn draw_dialog_body(
                 )?;
             }
             // Beside it, on the same row: an entry may play its section's key.
-            if *can_take_section_key {
+            if *can_use_section_key_default {
                 dialog_button(
                     canvas,
                     rect(
@@ -626,10 +628,10 @@ fn draw_dialog_body(
                         24.0 * unit,
                         2.4 * unit,
                     ),
-                    "The section's own key",
+                    "Use Section Key Default",
                     unit,
                     false,
-                    HitTarget::Arrange(ArrangeTarget::SectionKey),
+                    HitTarget::Arrange(ArrangeTarget::UseSectionKeyDefault),
                 )?;
             }
         }
@@ -665,7 +667,50 @@ fn draw_dialog_body(
         ArrangeDialog::NewSection(form) => {
             draw_new_section(canvas, left, body_top, inner_width, unit, form)?;
         }
+        ArrangeDialog::ConfirmDeleteSection {
+            section_name,
+            entry_count,
+        } => draw_delete_question(
+            canvas,
+            (left, body_top, inner_width),
+            unit,
+            section_name,
+            *entry_count,
+        )?,
     }
+    Ok(())
+}
+
+/// The question before a section is deleted: what goes with it.
+fn draw_delete_question(
+    canvas: &mut Canvas<'_>,
+    (left, body_top, inner_width): (f32, f32, f32),
+    unit: f32,
+    section_name: &str,
+    entry_count: usize,
+) -> Result<(), RenderError> {
+    let entries: String = match entry_count {
+        0 => String::from("No entry plays it."),
+        1 => String::from("The one entry that plays it goes too."),
+        many => format!("The {many} entries that play it go too."),
+    };
+    // Two lines, a full line apart, so neither crowds the other.
+    canvas.text_fitted(
+        &format!("Delete section \"{section_name}\" and its music?"),
+        left,
+        body_top + 1.9 * unit,
+        1.2 * unit,
+        inner_width,
+        colors::text(),
+    )?;
+    canvas.text_fitted(
+        &entries,
+        left,
+        body_top + 4.6 * unit,
+        1.2 * unit,
+        inner_width,
+        colors::text_soft(),
+    )?;
     Ok(())
 }
 
@@ -726,12 +771,12 @@ fn dialog_words(dialog: &ArrangeDialog) -> (String, &'static str, f32) {
         ),
         ArrangeDialog::Key {
             can_clear,
-            can_take_section_key,
+            can_use_section_key_default,
             ..
         } => (
             String::from("Key"),
-            if *can_take_section_key {
-                "Left/Right round the circle of fifths   Up/Down major or minor   Enter picks   Delete inherits   S section's own key   Esc cancels"
+            if *can_use_section_key_default {
+                "Left/Right round the circle of fifths   Up/Down major or minor   Enter picks   Delete inherits   S use Section Key default   Esc cancels"
             } else if *can_clear {
                 "Left/Right round the circle of fifths   Up/Down major or minor   Enter picks   Delete: no key of its own   Esc cancels"
             } else {
@@ -750,6 +795,21 @@ fn dialog_words(dialog: &ArrangeDialog) -> (String, &'static str, f32) {
             String::from("Add an entry for the section"),
             "Up/Down choose   Enter adds   Esc cancels",
             8.0 + 2.2 * count_as_f32(names.len().min(12)),
+        ),
+        ArrangeDialog::ConfirmDeleteSection { .. } => (
+            String::from("Delete section"),
+            "Enter deletes   Esc keeps it   Ctrl+Z undoes",
+            16.0,
+        ),
+        ArrangeDialog::NewSection(form) if form.editing.is_some() => (
+            format!(
+                "Section settings: \"{}\"",
+                form.editing
+                    .as_ref()
+                    .map_or("", |edited| edited.name.as_str())
+            ),
+            "Up/Down or Tab field   Enter sets it   Esc cancels   (the meter changes only while the section holds rests)",
+            27.0,
         ),
         ArrangeDialog::NewSection(_) => (
             String::from("New section"),
@@ -1018,8 +1078,14 @@ fn draw_new_section(
                         colors::border()
                     },
                 );
+                // An existing section with no key of its own writes none.
+                let none: &str = if form.editing.is_some() {
+                    "no key of its own"
+                } else {
+                    "the composition's key"
+                };
                 let text: String = form.key.map_or_else(
-                    || String::from("the composition's key"),
+                    || String::from(none),
                     |choice: KeyChoice| key_label_of(choice.key()),
                 );
                 canvas.text(
@@ -1031,7 +1097,11 @@ fn draw_new_section(
                     colors::text(),
                 )?;
                 canvas.text(
-                    "Left/Right fifths   M major/minor   Delete: composition's key",
+                    if form.editing.is_some() {
+                        "Left/Right fifths   M major/minor   Delete: no key of its own"
+                    } else {
+                        "Left/Right fifths   M major/minor   Delete: composition's key"
+                    },
                     area.right_x_pixels + unit,
                     row_top + 1.9 * unit,
                     1.0 * unit,

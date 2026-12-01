@@ -25,22 +25,22 @@ track "Bass"
 section "Four and five"
   key C major  tempo 100 beats/min
   line "Meter"  | mp [4_4 5_4] |
-  line "Keys"  | I:w | IV:w IV:q | V:w | I:w I:q |
+  line "Keys"  tonic_octave 4  | I:w | IV:w IV:q | V:w | I:w I:q |
   line "Bass"  tonic_octave 2  | P1:q / / / | P4:q / / / / | P5:q / / / | P1:q / / / / |
 
 section "Carried"  key C major
   line "Meter"  | mp [4_4 5_4] |
-  line "Keys"  | I:w | IV:w IV:q |
+  line "Keys"  tonic_octave 4  | I:w | IV:w IV:q |
   line "Bass"  tonic_octave 2  | P1:q / / / | P4:q / / / / |
 
 section "Waltz"  key C major
   meter 3/4
-  line "Keys"  | I:h. | V:h. |
+  line "Keys"  tonic_octave 4  | I:h. | V:h. |
   line "Bass"  tonic_octave 2  | P1:q / / | P5:q / / |
 
 section "Six and nine"  key C major
   line "Meter"  | mp [6_8 9_8] |
-  line "Keys"  | I:h. | IV:h. IV:q. |
+  line "Keys"  tonic_octave 4  | I:h. | IV:h. IV:q. |
   line "Bass"  tonic_octave 2  | P1:q. / | P4:q. / / |
 
 song_composition

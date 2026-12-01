@@ -1,6 +1,6 @@
 # Live Lead Sheet — Editor, first draft
 
-Revision 5 — 29 Nov 2026
+Revision 6 — 1 Dec 2026
 
 A first working editor and player screen, built as a fast sprint to be tried,
 not a specification. It is the basis for writing the authoring view's
@@ -28,14 +28,17 @@ and carries its key; the header always says what an edit changes now
 
 | Key | Mode | Works on | View | Library |
 |---|---|---|---|---|
-| F1 | Arrange Song Sections | the song_composition block, and nothing else edits it: the song's starting key, meter and tempo, key and tempo change lines, the entries (section, plays, the entry's own key and tempo); new sections are made and named here, not composed | one row per line of the block; each entry's bars and harmony to the right, in green, as derived values | Progressions |
+| F1 | Arrange Song Sections | the song_composition block, and nothing else edits it: the song's starting key, meter and tempo, key and tempo change lines, the entries (section, plays, the entry's own key and tempo); new sections are made and named here, not composed, and a section's own settings are changed (S) or the section deleted (Shift+Delete) | one row per line of the block; each entry's bars and harmony to the right, in green, as derived values | Progressions |
 | F2 | Compose Sections | one section: its key and tempo, its lines' forms (coupled or sampled) | the section's lines as lanes | Progressions, onto the selected line as in F5 (to revisit) |
 | F3 | Section Editor | the music on a section's lines, note by note, and its bars | the staff | Rhythms |
 | F4 | Song Harmony | the lead line's chords | every entry's bars with chord symbols and numerals | Progressions |
 | F5 | Track Harmony | one track's own harmony: a sampled line's source, or a chord track's chords | the staff, the selected bars shaded | Progressions |
 
-A section is made and named in F1, with one bar of rest; F1 also changes its
-meter while it holds nothing but rests. Its bars, adding and removing lines,
+A section is made and named in F1, with one bar of rest. F1's section
+settings form (S) changes an existing section's name, meter, own key, own
+tempo and count-in; each value that changed is written where it stands, and
+the meter changes only while the section holds nothing but rests. Shift+Delete
+deletes a section and every entry that plays it, asking first. Its bars, adding and removing lines,
 and voice part layers belong to the Section Editor (F3) and are not built yet.
 
 **Coupled and sampled are the composed line's form, not a mode.** A coupled
@@ -126,17 +129,37 @@ program names the new section in the song composition entry and leaves the
 original section unchanged. The musician then views and edits the new
 section in F3.
 
-An entry's key picker also offers *the section's own key* (S, or its
-button), which writes `key section` on the entry, so the entry plays its
-section's own key whatever key line stands above it; Delete takes the
-entry's key off, and the entry then follows the key line above it, or its
-section's own key when there is none (Song Notation, section 5).
+An entry's key picker also offers *Use Section Key Default* (S, or its
+button), which writes `use_section_key_default` on the entry, so the entry
+plays its Section Key whatever Song Composition Key stands above it; Delete
+takes the entry's Section Key Override or `use_section_key_default` off,
+and the entry then follows the Song Composition Key of the key line above
+it, or its Section Key when there is none (Song Notation, section 5).
 
 **Apply** (Song Notation, section 7) is built as specified, rules 1 to 4: the
 rhythm and the harmony can each come from the library or from what the line
 already holds, so either can be swapped while the other stays. A bass line
 takes the roots of the lead's chords only when asked (B), or when its track
 has no line yet.
+
+**Song and studio settings (F6).** One dialog in two panes. The song pane
+edits the title, the chord numeral standard, and each track's name, type,
+notes (`pitched` or `midi_note`), clef, lead, voice layer names and order;
+tracks are added and deleted here. A track the song uses (it has lines, or a
+cue sends to it) keeps its type and notes and cannot be deleted; the dialog
+says to remove the song's use of it first. The studio pane edits the studio
+file: its name, its ports, each track's output (port, channel, velocity,
+accent and marcato velocity, octave offset, retrigger gap, delay trigger) and
+the cue destinations. A red mark beside a track says what the studio lacks
+for it. Both files are written by Ctrl+S.
+
+**Files.** File, New song makes a song in a folder of its own, with a studio
+and a MIDI router configuration beside it; Copy song copies a song folder
+under a new name; Open song uses a folder browser drawn by the program. A song
+or studio with mistakes opens the **Repair** view: each mistake with its file,
+line and text, which can be edited, inserted after or tossed (a tossed line is
+noted at the top of its file), with playing and editing off until the list is
+empty.
 
 ## Where the code is
 
@@ -158,11 +181,23 @@ has no line yet.
 ## Left out of this draft
 
 Beams (flags are drawn), slurs and proper ties, collision handling in chords,
-cautionary key signatures, voice layers above 1, dynamics and cue lines, the
-tempo slider, the cues panel, the warnings region, the text pane (the song
-file can be edited in any editor and is reloaded), MusicXML, and the second
-advance method (the strip uses the half shift). The window's hide/show staff
-control of the spike is not carried over.
+cautionary key signatures, the tempo slider, the cues panel, the warnings
+region, the text pane (the song file can be edited in any editor and is
+reloaded), MusicXML, and the second advance method (the strip uses the half
+shift). The window's hide/show staff control of the spike is not carried over.
+
+Attributes of the Data Model that the editor cannot yet change (each is
+written by hand in the song file):
+
+- A track's cue definitions (name, destination, message), and a track's
+  notes once it has lines.
+- A section's lines: adding and removing a line, voice layers above 1,
+  dynamics lines, cue placement lines and the meter control pattern; adding
+  and removing bars; the meter of a section that has music; beat grouping.
+- An entry's section, changed in place (remove the entry and add another);
+  a tempo in beats/s (tempos are composed in beats/min).
+- A section no entry plays is not listed, except in E's add-entry list, so it
+  cannot be opened in the section settings form or deleted from F1.
 
 ## Open questions
 

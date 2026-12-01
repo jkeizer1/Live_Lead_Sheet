@@ -17,6 +17,7 @@ use vocabulary::numeral_standard::NumeralStandard;
 use vocabulary::phrase_cue::{
     ChannelMessage, ControlCueMessage, OutputPortName, PhraseCue, PhraseCueError, TransportMessage,
 };
+use vocabulary::pitch::Pitch;
 use vocabulary::rhythm_pattern::ElementKind;
 use vocabulary::score_length::ScoreLength;
 use vocabulary::score_position::ScorePosition;
@@ -357,7 +358,7 @@ fn voice_track(
     numeral_standard: Option<NumeralStandard>,
     passes: &[Pass],
 ) -> Result<NoteTrack, PlanError> {
-    let TrackKind::Voice { clef, .. } = track.kind() else {
+    let TrackKind::Voice { .. } = track.kind() else {
         return Err(PlanError::NoClockTrack);
     };
     let output: &TrackOutput = output_of(studio, track)?;
@@ -368,8 +369,6 @@ fn voice_track(
             }],
         });
     };
-    // The clef sets the octave; `+8va` and `-8va` move a passage.
-    let home_octave: i8 = clef.default_home_octave();
     let mut layer_notes: Vec<LayerNote> = Vec::new();
     for pass in passes {
         for line in pass.section.lines() {
@@ -401,7 +400,6 @@ fn voice_track(
             let around: LineSurroundings = LineSurroundings {
                 source,
                 dynamics: &dynamics,
-                home_octave,
                 key: pass.section.key(),
                 numeral_standard,
             };
@@ -429,13 +427,12 @@ fn voice_track(
 }
 
 /// What a line is planned against besides the track and the pass: the
-/// `sample_source` of its voice layer, the section's dynamics for the track,
-/// the clef's home octave and the section's key.
+/// `sample_source` of its voice layer, the section's dynamics for the track
+/// and the section's key.
 #[derive(Clone, Copy)]
 struct LineSurroundings<'a> {
     source: Option<&'a Line>,
     dynamics: &'a DynamicsTimeline,
-    home_octave: i8,
     key: Option<Key>,
     /// What the song declared for the roots of numerals in a minor key.
     numeral_standard: Option<NumeralStandard>,
@@ -455,7 +452,6 @@ fn line_notes(
     let LineSurroundings {
         source,
         dynamics,
-        home_octave,
         key,
         numeral_standard,
     } = *around;
@@ -484,9 +480,12 @@ fn line_notes(
             dynamics.velocity_at(line_start_ticks),
             element.marks().accent(),
         );
-        let stretches: Vec<(u64, u64, &ElementContents)> =
+        // Each stretch carries the tonic of the line that wrote its contents,
+        // which places a chord numeral (`tonic_octave`, Song Notation,
+        // section 4): this line's own, or its sample source's.
+        let stretches: Vec<(u64, u64, &ElementContents, Option<Pitch>)> =
             if let Some(contents) = line_element.contents() {
-                vec![(line_start_ticks, sounding_ticks, contents)]
+                vec![(line_start_ticks, sounding_ticks, contents, line.tonic())]
             } else {
                 let source: &Line = source.ok_or_else(|| PlanError::NoSampleSource {
                     track_name: track.name().to_string(),
@@ -495,18 +494,25 @@ fn line_notes(
                 })?;
                 held_stretches(source, line_start_ticks, sounding_ticks)
                     .into_iter()
-                    .map(|stretch| (stretch.start_ticks, stretch.length_ticks, stretch.contents))
+                    .map(|stretch| {
+                        (
+                            stretch.start_ticks,
+                            stretch.length_ticks,
+                            stretch.contents,
+                            source.tonic(),
+                        )
+                    })
                     .collect()
             };
         // Indexes in `notes` of the notes sounding in the stretch before.
         let mut sounding: Vec<usize> = Vec::new();
-        for (stretch_start_ticks, stretch_length_ticks, contents) in stretches {
+        for (stretch_start_ticks, stretch_length_ticks, contents, tonic) in stretches {
             let mut now_sounding: Vec<usize> = Vec::new();
             for note in note_numbers(
                 contents,
                 key,
                 numeral_standard,
-                home_octave,
+                tonic,
                 line_element.octave_shift_octaves(),
                 output,
                 track,
@@ -579,7 +585,7 @@ fn note_numbers(
     contents: &ElementContents,
     key: Option<Key>,
     numeral_standard: Option<NumeralStandard>,
-    home_octave: i8,
+    tonic: Option<Pitch>,
     annotation_octaves: i8,
     output: &TrackOutput,
     track: &Track,
@@ -589,13 +595,19 @@ fn note_numbers(
             let key: Key = key.ok_or_else(|| PlanError::NoKey {
                 track_name: track.name().to_string(),
             })?;
-            plain_voicing(*chord, key, numeral_standard, home_octave).map_err(PlanError::Voicing)?
+            let tonic: Pitch = tonic.ok_or_else(|| PlanError::NoTonic {
+                track_name: track.name().to_string(),
+            })?;
+            plain_voicing(*chord, key, numeral_standard, tonic).map_err(PlanError::Voicing)?
         }
         ElementContents::InvertedChord { chord, inversion } => {
             let key: Key = key.ok_or_else(|| PlanError::NoKey {
                 track_name: track.name().to_string(),
             })?;
-            inverted_voicing(*chord, key, numeral_standard, home_octave, *inversion)
+            let tonic: Pitch = tonic.ok_or_else(|| PlanError::NoTonic {
+                track_name: track.name().to_string(),
+            })?;
+            inverted_voicing(*chord, key, numeral_standard, tonic, *inversion)
                 .map_err(PlanError::Voicing)?
         }
         ElementContents::Notes(pitches)
@@ -752,6 +764,11 @@ pub enum PlanError {
     NoKey {
         track_name: String,
     },
+    /// A chord numeral on a line with no `tonic_octave`. A song refuses
+    /// this when it is read, so it is reported and not guessed.
+    NoTonic {
+        track_name: String,
+    },
     TieIntoOtherContents {
         track_name: String,
         section_name: String,
@@ -796,6 +813,11 @@ impl fmt::Display for PlanError {
             PlanError::NoKey { track_name } => write!(
                 f,
                 "track \"{track_name}\" has a chord in a section with no key. Add a key"
+            ),
+            PlanError::NoTonic { track_name } => write!(
+                f,
+                "track \"{track_name}\" has a chord on a line with no tonic_octave. Write it \
+                 after the track's name, e.g. tonic_octave 4"
             ),
             PlanError::TieIntoOtherContents {
                 track_name,

@@ -9,7 +9,7 @@
 use vocabulary::song::{Section, Song};
 
 use crate::composition_edits::holds_only_rests;
-use crate::song_source::{CompositionRowSource, SongSource};
+use crate::song_source::{CompositionRowSource, EntryKeyChoice, SongSource};
 use crate::timeline::Timeline;
 
 /// A cell of a row, left to right.
@@ -96,9 +96,6 @@ impl ArrangeRow {
     }
 }
 
-/// `key section` on a song composition entry: play the section's own key.
-pub const SECTION_KEY_WORD: &str = "section";
-
 /// The rows of the composition as written in `source`, for `song` (as
 /// read from the same text) and its `timeline`.
 #[must_use]
@@ -146,13 +143,14 @@ pub fn arrangement_rows(source: &SongSource, song: &Song, timeline: &Timeline) -
                 Some(ArrangeRow::Entry(EntryRow {
                     entry_index: *entry_index,
                     section_name: written.section_name.clone(),
-                    // `key section` plays the section's own key; else the
-                    // entry's own, else a key line above, else the section's.
-                    key_origin: match written.key_words.as_deref() {
-                        Some(SECTION_KEY_WORD) => Origin::Section,
-                        Some(_) => Origin::Entry,
-                        None if key_line_above => Origin::Composition,
-                        None => origin(
+                    // The entry's Section Key Override; else, with
+                    // `use_section_key_default`, the Section Key; else a key
+                    // line above, else the Section Key.
+                    key_origin: match &written.key_choice {
+                        EntryKeyChoice::SectionKeyOverride(_) => Origin::Entry,
+                        EntryKeyChoice::UseSectionKeyDefault => Origin::Section,
+                        EntryKeyChoice::Inherited if key_line_above => Origin::Composition,
+                        EntryKeyChoice::Inherited => origin(
                             false,
                             section.is_some_and(|section| section.key_words.is_some()),
                         ),

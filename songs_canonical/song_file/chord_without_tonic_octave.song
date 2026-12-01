@@ -1,0 +1,23 @@
+# Canonical test song (deliberately wrong): crates/song_text/src/song_file.rs, test `a_chord_line_needs_a_tonic_octave`.
+# The pitched Keys line writes chord numerals and no tonic_octave. The loader must refuse it at the line (line 17) and say to write tonic_octave.
+song "Chord without tonic_octave"
+track "Clock"
+  type clock_and_transport
+track "Keys"
+  type poly_voice
+  notes pitched
+  clef grand
+  lead
+track "Bass"
+  type mono_voice
+  notes pitched
+  clef bass
+section "A"
+  key C major  meter 4/4  tempo 120 beats/min
+  line "Keys"  | I:q / / V7 |
+  line "Bass"  tonic_octave 2  | P1:q / / P5 |
+
+song_composition
+  key C major  meter 4/4  tempo 100 beats/min
+  "A"
+song_composition_close

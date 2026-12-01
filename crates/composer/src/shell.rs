@@ -148,9 +148,12 @@ pub enum ShellKey {
     Left,
     Right,
     Delete,
-    /// The letters the song settings dialog reads as commands (T, C, L, N).
+    /// The letters the song settings dialog reads as commands (T, C, P, L,
+    /// N).
     Type,
     Clef,
+    /// P: choose a voice's notes, pitched or MIDI note.
+    Notes,
     Lead,
     New,
     /// U: use the folder the browser shows.
@@ -554,6 +557,7 @@ impl Shell {
                     | ShellKey::Right
                     | ShellKey::Delete
                     | ShellKey::Type
+                    | ShellKey::Notes
                     | ShellKey::Lead
                     | ShellKey::MoveUp
                     | ShellKey::MoveDown
@@ -586,6 +590,7 @@ impl Shell {
                     ShellKey::Delete => Some(SettingsKey::Delete),
                     ShellKey::Type => Some(SettingsKey::Type),
                     ShellKey::Clef => Some(SettingsKey::Clef),
+                    ShellKey::Notes => Some(SettingsKey::Notes),
                     ShellKey::Lead => Some(SettingsKey::Lead),
                     ShellKey::New => Some(SettingsKey::New),
                     ShellKey::Tab => Some(SettingsKey::Tab),
@@ -741,6 +746,7 @@ impl Shell {
             | ShellKey::Delete
             | ShellKey::Type
             | ShellKey::Clef
+            | ShellKey::Notes
             | ShellKey::Lead
             | ShellKey::New
             | ShellKey::Use

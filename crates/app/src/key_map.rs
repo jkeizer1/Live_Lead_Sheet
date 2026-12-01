@@ -72,6 +72,9 @@ pub fn action_for(code: KeyCode, modifiers: ModifiersState, session: &Session) -
             KeyCode::ArrowDown if shift => command(Command::ChordTone(-1)),
             KeyCode::ArrowUp => command(Command::Move(Step::Diatonic(1))),
             KeyCode::ArrowDown => command(Command::Move(Step::Diatonic(-1))),
+            // The previous or next section, in every mode.
+            KeyCode::ArrowLeft => command(Command::StepSection(-1)),
+            KeyCode::ArrowRight => command(Command::StepSection(1)),
             _ => None,
         };
     }
@@ -117,7 +120,9 @@ pub fn action_for(code: KeyCode, modifiers: ModifiersState, session: &Session) -
         KeyCode::BracketRight => command(Command::Repeat(1)),
         KeyCode::KeyM => command(Command::ToggleMute),
         KeyCode::KeyD => command(Command::DuplicateEntry),
-        KeyCode::Delete => command(Command::RemoveEntry),
+        // Removing an entry is F1's (Delete on its name). Shift+Delete asks,
+        // in F1, whether to delete the selected entry's section.
+        KeyCode::Delete if shift => command(Command::AskDeleteSection),
         KeyCode::KeyK => command(Command::KeyBySemitones(if shift { -1 } else { 1 })),
         KeyCode::KeyF => command(Command::KeyByFifths(if shift { -1 } else { 1 })),
         KeyCode::KeyT => command(Command::Tempo(if shift { -5 } else { 5 })),
@@ -160,8 +165,8 @@ fn arrange_key(code: KeyCode, shift: bool, alt: bool, dialog: bool) -> Option<Ar
         KeyCode::Home => Some(ArrangeKey::Home),
         KeyCode::End => Some(ArrangeKey::End),
         KeyCode::Tab => Some(ArrangeKey::NextField),
-        // In an entry's key picker: its section's own key.
-        KeyCode::KeyS if dialog => Some(ArrangeKey::SectionKey),
+        // In an entry's key picker: use_section_key_default.
+        KeyCode::KeyS if dialog => Some(ArrangeKey::UseSectionKeyDefault),
         _ => None,
     };
     if dialog {
@@ -178,6 +183,8 @@ fn arrange_key(code: KeyCode, shift: bool, alt: bool, dialog: bool) -> Option<Ar
         KeyCode::KeyK => Some(ArrangeKey::AddChange),
         KeyCode::KeyD => Some(ArrangeKey::Duplicate),
         KeyCode::KeyM => Some(ArrangeKey::ToggleMute),
+        KeyCode::KeyS => Some(ArrangeKey::SectionSettings),
+        KeyCode::Delete if shift => Some(ArrangeKey::DeleteSection),
         // Tab still switches to the library; Esc still drops a preview.
         KeyCode::Tab | KeyCode::Escape => None,
         _ if shift => None,

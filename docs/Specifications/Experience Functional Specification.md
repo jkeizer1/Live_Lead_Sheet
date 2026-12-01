@@ -1,6 +1,6 @@
 # Live Lead Sheet — Experience Functional Specification
 
-Revision 22 — 29 Nov 2026
+Revision 23 — 1 Dec 2026
 
 Builds on the Concept Brief, Revision 13, Architecture D-10 and D-11, and
 Song Notation, Revision 24. Covers
@@ -270,8 +270,8 @@ written in the song. A bass line is free: it may play the chord's root,
 another chord note, or any other note. The song does not accept
 overlapping notes on a mono track, in a hand-written file as well as in
 the editor. When the musician starts a bass line from a progression
-(EFS-5.4), the roots of the chords are offered as its notes, in the
-track's home octave, and any note can be changed.
+(EFS-5.4), the roots of the chords are offered as its notes, placed
+from the line's tonic octave, and any note can be changed.
 
 **EFS-3.4 Voice tracks play what is written.** Nothing is looked up when
 the song plays. A sounding element sends the notes written on it: note on
@@ -409,12 +409,14 @@ roots; the musician can move or change any of them. The song keeps the
 result, not a link to the library entry.
 
 **EFS-5.5 Voicings.** Each chord starts with a plain voicing — close
-position, root position, with the root in the track's home octave — which
+position, root position, with the root at its scale step above the line's
+tonic, in the line's tonic octave — which
 the musician can change note by note, or write without the root.
 Nothing else is chosen automatically.
 
 **EFS-5.6 Tracks.** Add, name and remove tracks. For a voice track: its
-type (poly or mono), clef, lead marker and home octave. Output port,
+type (poly or mono), notes (pitched or MIDI note), clef and lead marker.
+Output port,
 channel and the other device settings are not part of the song: they are
 set in the studio configuration (EFS-6.6), in the same authoring view.
 

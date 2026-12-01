@@ -3,8 +3,8 @@
 //! reads the result back before it accepts it (`SongDocument::replace`).
 
 use crate::song_source::{
-    CompositionSource, EntrySource, LineSource, SectionSource, SongSource, entry_text, indentation,
-    replace_setting,
+    CompositionSource, EntryKeyChoice, EntrySource, LineSource, SectionSource, SongSource,
+    entry_text, indentation, replace_setting,
 };
 
 /// The text as text lines, edited, and joined again with the file's
@@ -90,7 +90,8 @@ pub fn set_entry_repeat(
     })
 }
 
-/// The entry's own key (`None` takes the section's or the composition's).
+/// What the entry writes about its key: a Section Key Override,
+/// `use_section_key_default`, or nothing.
 ///
 /// # Errors
 ///
@@ -99,14 +100,14 @@ pub fn set_entry_key(
     text: &str,
     source: &SongSource,
     entry_index: usize,
-    key_words: Option<String>,
+    key_choice: EntryKeyChoice,
 ) -> Result<String, String> {
     rewrite_entry(text, source, entry_index, |entry: &mut EntrySource| {
-        entry.key_words = key_words;
+        entry.key_choice = key_choice;
     })
 }
 
-/// The entry plays `section_name`, with `key_words` as its own key.
+/// The entry plays `section_name`, with `key_choice` for its key.
 ///
 /// # Errors
 ///
@@ -116,11 +117,11 @@ pub fn set_entry_section(
     source: &SongSource,
     entry_index: usize,
     section_name: &str,
-    key_words: Option<String>,
+    key_choice: EntryKeyChoice,
 ) -> Result<String, String> {
     rewrite_entry(text, source, entry_index, |entry: &mut EntrySource| {
         entry.section_name = section_name.to_string();
-        entry.key_words = key_words;
+        entry.key_choice = key_choice;
     })
 }
 
@@ -199,7 +200,7 @@ pub fn remove_entry(text: &str, source: &SongSource, entry_index: usize) -> Resu
 /// Sets a section's own `key` or `tempo` setting, writing it on the first
 /// setting line when the section has none yet. `word_count` is how many
 /// words the old value has (`C major` 2, the tempo's number 1).
-fn set_section_setting(
+pub(crate) fn set_section_setting(
     text: &str,
     source: &SongSource,
     section_name: &str,
@@ -491,8 +492,13 @@ mod tests {
         reads(&repeated);
         let moved: String = move_entry(DEMO, &source, 2, 1).unwrap();
         reads(&moved);
-        let keyed: String =
-            set_entry_key(DEMO, &source, 3, Some(String::from("Eb major"))).unwrap();
+        let keyed: String = set_entry_key(
+            DEMO,
+            &source,
+            3,
+            EntryKeyChoice::SectionKeyOverride(String::from("Eb major")),
+        )
+        .unwrap();
         assert!(keyed.contains("\"Bridge\"  key Eb major"));
         reads(&keyed);
         reads(&duplicate_entry(DEMO, &source, 2).unwrap());

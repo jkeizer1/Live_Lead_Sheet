@@ -14,7 +14,7 @@ track "Keys"
 
 section "A"
   key C major  meter 4/4  tempo 120 beats/min
-  line "Keys" sample_source | I:q |
+  line "Keys"  tonic_octave 4 sample_source | I:q |
   line "Keys" | :w |
 
 song_composition

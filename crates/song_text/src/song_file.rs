@@ -75,9 +75,9 @@ struct OpenSection {
     count_in: bool,
     repeat_count: Option<u32>,
     key: Option<Key>,
-    /// `key section`: on a song composition entry, play the section's own
-    /// key whatever key line stands above it. Refused anywhere else.
-    plays_section_key: bool,
+    /// `use_section_key_default`: on a song composition entry, play the
+    /// Section Key whatever key line stands above it. Refused anywhere else.
+    uses_section_key_default: bool,
     time_signature: Option<TimeSignature>,
     /// `grouping 2+2+3` written after the meter, as written: the pulses of
     /// each group.
@@ -99,7 +99,7 @@ impl OpenSection {
             count_in: false,
             repeat_count: None,
             key: None,
-            plays_section_key: false,
+            uses_section_key_default: false,
             time_signature: None,
             beat_grouping: None,
             tempo: None,
@@ -117,8 +117,9 @@ struct CompositionEntry {
     line_number: usize,
     repeat_count: u32,
     key: Option<Key>,
-    /// `key section`: the section's own key, whatever key line is above.
-    plays_section_key: bool,
+    /// `use_section_key_default`: the Section Key, whatever key line is
+    /// above.
+    uses_section_key_default: bool,
     tempo: Option<WrittenTempo>,
     /// True for a `key` or `tempo` line standing between entries: it plays
     /// nothing, and every entry after it takes its values as the base.
@@ -247,9 +248,16 @@ fn milli_beats_text(milli_beats: u64) -> String {
     }
 }
 
-/// `key section` is only for a song composition entry.
-const SECTION_KEY_ON_ENTRY_ONLY: &str = "key section belongs on a song composition entry, where it \
-     plays the section's own key. Here write a key, e.g. key C major";
+/// `use_section_key_default` is only for a song composition entry.
+const SECTION_KEY_DEFAULT_ON_ENTRY_ONLY: &str = "use_section_key_default belongs on a song \
+     composition entry, where it plays the section's own key. Here write a key, e.g. key C major";
+
+/// The entry command that plays the Section Key (Song Notation, section 5).
+const USE_SECTION_KEY_DEFAULT: &str = "use_section_key_default";
+
+/// An entry plays either a key override or its Section Key, not both.
+const KEY_AND_SECTION_KEY_DEFAULT: &str = "an entry writes either a key or \
+     use_section_key_default, not both. Keep the one it should play";
 
 struct SongReader<'a> {
     file_name: &'a str,
@@ -609,9 +617,12 @@ impl SongReader<'_> {
             self.failed_section_names.push(open.name);
             return;
         }
-        if open.plays_section_key {
+        if open.uses_section_key_default {
             self.failed_section_names.push(open.name.clone());
-            self.report(open.line_number, String::from(SECTION_KEY_ON_ENTRY_ONLY));
+            self.report(
+                open.line_number,
+                String::from(SECTION_KEY_DEFAULT_ON_ENTRY_ONLY),
+            );
             return;
         }
         if open.repeat_count.is_some() {
@@ -759,7 +770,7 @@ impl SongReader<'_> {
             let message: String = if overrides.key_from_key_line {
                 format!(
                     "\"{}\" is in {own}, and the key line above it overrides it with {over}. An \
-                     override keeps major or minor: write key section on this entry to play \
+                     override keeps major or minor: write use_section_key_default on this entry to play \
                      {own}, or give it a {} key, e.g. \"{}\"  key {} {}",
                     open.name,
                     own.mode().text(),
@@ -855,8 +866,8 @@ impl SongReader<'_> {
         if !line.starts_with('"') {
             if composition.entries.is_empty() {
                 read_composition_start(&mut composition.start, line)?;
-                if composition.start.plays_section_key {
-                    return Err(String::from(SECTION_KEY_ON_ENTRY_ONLY));
+                if composition.start.uses_section_key_default {
+                    return Err(String::from(SECTION_KEY_DEFAULT_ON_ENTRY_ONLY));
                 }
                 return Ok(());
             }
@@ -869,15 +880,15 @@ impl SongReader<'_> {
                     "the meter cannot change in song_composition. Write the meter on a section",
                 ));
             }
-            if written.plays_section_key {
-                return Err(String::from(SECTION_KEY_ON_ENTRY_ONLY));
+            if written.uses_section_key_default {
+                return Err(String::from(SECTION_KEY_DEFAULT_ON_ENTRY_ONLY));
             }
             composition.entries.push(CompositionEntry {
                 name: String::new(),
                 line_number,
                 repeat_count: 1,
                 key: written.key,
-                plays_section_key: false,
+                uses_section_key_default: false,
                 tempo: written.tempo,
                 rebase: true,
             });
@@ -906,7 +917,7 @@ impl SongReader<'_> {
             line_number,
             repeat_count: written.repeat_count.unwrap_or(1),
             key: written.key,
-            plays_section_key: written.plays_section_key,
+            uses_section_key_default: written.uses_section_key_default,
             tempo: written.tempo,
             rebase: false,
         });
@@ -1019,9 +1030,9 @@ impl SongReader<'_> {
             // The entry's own override, else (unless it plays its section's
             // key) the key line above it.
             let key_from_key_line: bool =
-                entry.key.is_none() && !entry.plays_section_key && base.key_line.is_some();
+                entry.key.is_none() && !entry.uses_section_key_default && base.key_line.is_some();
             let overrides: EntryOverrides = EntryOverrides {
-                key: if entry.plays_section_key {
+                key: if entry.uses_section_key_default {
                     None
                 } else {
                     entry.key.or(base.key_line)
@@ -1195,8 +1206,8 @@ impl SongReader<'_> {
                 None,
             ) => NoteReading::Intervals {
                 tonic: None,
-                missing: "this line writes intervals and has no tonic_octave. Write the \
-                          octave of the tonic they are measured from after the track's \
+                missing: "this line writes notes or chords and has no tonic_octave. Write \
+                          the octave of the tonic they are measured from after the track's \
                           name, e.g. tonic_octave 2",
             },
             (_, Some(_)) => {
@@ -1622,6 +1633,13 @@ fn read_settings(section: &mut OpenSection, text: &str) -> Result<(), String> {
             }
             "repeat" => read_repeat(section, after)?,
             "key" => read_key(section, after)?,
+            USE_SECTION_KEY_DEFAULT => {
+                if section.key.is_some() || section.uses_section_key_default {
+                    return Err(String::from(KEY_AND_SECTION_KEY_DEFAULT));
+                }
+                section.uses_section_key_default = true;
+                after
+            }
             "meter" => read_meter(section, after)?,
             "tempo" => read_tempo(section, after)?,
             other => {
@@ -1652,14 +1670,14 @@ fn read_repeat<'a>(section: &mut OpenSection, after: &'a [Word]) -> Result<&'a [
 }
 
 fn read_key<'a>(section: &mut OpenSection, after: &'a [Word]) -> Result<&'a [Word], String> {
-    if let [word, rest @ ..] = after
+    // The spelling before `use_section_key_default`, refused with the new one.
+    if let [word, ..] = after
         && word.text == "section"
     {
-        if section.key.is_some() || section.plays_section_key {
-            return Err(String::from("key is written twice here"));
-        }
-        section.plays_section_key = true;
-        return Ok(rest);
+        return Err(String::from(
+            "key section is now written use_section_key_default, e.g. \"Bridge\"  \
+             use_section_key_default",
+        ));
     }
     let [tonic, mode, rest @ ..] = after else {
         return Err(String::from(
@@ -1667,7 +1685,10 @@ fn read_key<'a>(section: &mut OpenSection, after: &'a [Word]) -> Result<&'a [Wor
         ));
     };
     let key: Key = parse_key(&tonic.text, &mode.text)?;
-    if section.plays_section_key || section.key.replace(key).is_some() {
+    if section.uses_section_key_default {
+        return Err(String::from(KEY_AND_SECTION_KEY_DEFAULT));
+    }
+    if section.key.replace(key).is_some() {
         return Err(String::from("key is written twice in this section"));
     }
     Ok(rest)
@@ -2179,17 +2200,59 @@ mod tests {
         ));
         assert_eq!(errors.len(), 1, "{errors:?}");
         assert!(errors[0].starts_with("test.song line 21:"), "{errors:?}");
-        assert!(errors[0].contains("write key section"), "{errors:?}");
+        assert!(
+            errors[0].contains("write use_section_key_default"),
+            "{errors:?}"
+        );
     }
 
     #[test]
-    fn key_section_is_only_for_an_entry() {
+    fn use_section_key_default_is_only_for_an_entry() {
         let errors: Vec<String> = errors_of(include_str!(
-            "../../../songs_canonical/song_file/key_section_on_a_section.song"
+            "../../../songs_canonical/song_file/section_key_default_on_a_section.song"
         ));
         assert_eq!(errors.len(), 1, "{errors:?}");
         assert!(errors[0].starts_with("test.song line 14:"), "{errors:?}");
-        assert!(errors[0].contains("key section belongs on a song composition entry"));
+        assert!(errors[0].contains("use_section_key_default belongs on a song composition entry"));
+    }
+
+    #[test]
+    fn a_chord_line_needs_a_tonic_octave() {
+        let errors: Vec<String> = errors_of(include_str!(
+            "../../../songs_canonical/song_file/chord_without_tonic_octave.song"
+        ));
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert!(errors[0].starts_with("test.song line 17:"), "{errors:?}");
+        assert!(
+            errors[0].contains("writes notes or chords and has no tonic_octave"),
+            "{errors:?}"
+        );
+    }
+
+    #[test]
+    fn key_section_is_refused_with_the_new_spelling() {
+        let errors: Vec<String> = errors_of(include_str!(
+            "../../../songs_canonical/song_file/key_section_old_spelling.song"
+        ));
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert!(errors[0].starts_with("test.song line 19:"), "{errors:?}");
+        assert!(
+            errors[0].contains("key section is now written use_section_key_default"),
+            "{errors:?}"
+        );
+    }
+
+    #[test]
+    fn an_entry_writes_a_key_or_the_section_key_default_not_both() {
+        let errors: Vec<String> = errors_of(include_str!(
+            "../../../songs_canonical/song_file/section_key_override_and_default.song"
+        ));
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert!(errors[0].starts_with("test.song line 19:"), "{errors:?}");
+        assert!(
+            errors[0].contains("an entry writes either a key or use_section_key_default"),
+            "{errors:?}"
+        );
     }
 
     #[test]

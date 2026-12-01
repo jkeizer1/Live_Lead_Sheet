@@ -329,6 +329,7 @@ pub fn parse_voice_contents(
             ));
         }
         let chord: RomanChord = parse_chord(&text[..bracket])?;
+        needs_tonic(reading)?;
         if let Some(number) = inversion_number(&text[bracket..]) {
             let inversion: Inversion = Inversion::new(number?, chord.kind())
                 .map_err(|error: InversionError| format!("{}: {error}", &text[..bracket]))?;
@@ -339,7 +340,23 @@ pub fn parse_voice_contents(
             notes: parse_notes(&text[bracket..], reading)?,
         });
     }
-    Ok(ElementContents::Chord(parse_chord(text)?))
+    let chord: RomanChord = parse_chord(text)?;
+    needs_tonic(reading)?;
+    Ok(ElementContents::Chord(chord))
+}
+
+/// A chord numeral is placed from the line's tonic in its `tonic_octave`
+/// (Song Notation, section 4), so a pitched line with no tonic refuses it as
+/// it refuses an interval. Note names (a MIDI note track) are not checked
+/// here: the song refuses a numeral there with its own message.
+fn needs_tonic(reading: NoteReading) -> Result<(), String> {
+    match reading {
+        NoteReading::Intervals {
+            tonic: None,
+            missing,
+        } => Err(String::from(missing)),
+        NoteReading::Intervals { tonic: Some(_), .. } | NoteReading::NoteNames => Ok(()),
+    }
 }
 
 #[cfg(test)]

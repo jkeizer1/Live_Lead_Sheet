@@ -32,13 +32,13 @@ song_composition
   key C major  meter 4/4  tempo 140 beats/min
   "Count-in"
   "Verse TWO"
-  "Verse ONE"  key section
+  "Verse ONE"  use_section_key_default
   "Verse THREE"  tempo 140 beats/min
   "Verse CLOSE"  repeat 2  tempo 145 beats/min
   "Verse TWO"  key C major  tempo 145 beats/min
   "Verse ONE"  key C major  tempo 145 beats/min
-  "Verse CLOSE"  repeat 2  key C major  tempo 120 beats/min
-  "Verse CLOSE"  key C# major  tempo 69 beats/min
+  "Verse CLOSE"  repeat 2  use_section_key_default  tempo 120 beats/min
+  "Verse CLOSE"
 song_composition_close
 
 section "Count-in"  count-in
@@ -48,7 +48,7 @@ section "Count-in"  count-in
 # C – G – Am – F
 section "Verse ONE"
   key C major  meter 4/4  tempo 140 beats/min
-  line "Keys"  sample_source  | ii7 | V7 | i7 | i7 |
+  line "Keys"  tonic_octave 4  sample_source  | ii7 | V7 | i7 | i7 |
   line "Keys"  | :h :q :q | :h> :h | :q :e :e :q :e :e | :q> :q :q :q |
   line "Bass"  tonic_octave 2  | M9:q.> /:e r:h | P12:q / M7 / | M3 / /:h | P1:q> / /> /:e / |
   line "Beat"  | D4:q> / /> / | C4 E4 C4 / | / E4 A4 C5 | C4 / / / |
@@ -58,7 +58,7 @@ section "Verse TWO"
   key C major  meter 4/4  tempo 140 beats/min
 
 #                G                        Am
-  line "Keys"  sample_source  | V V V V V V V V | vi vi |
+  line "Keys"  tonic_octave 4  sample_source  | V V V V V V V V | vi vi |
   line "Keys"                  | :q.> :e r:h | :h>> :h |
   line "Bass"  tonic_octave 3  | -P4:h  -m2               | -m3  /               |
   line "Beat"  | C4:q> / C5> / | C4:e> C5 F5 C5 / A4 F4 C4 |
@@ -66,14 +66,14 @@ section "Verse TWO"
 section "Verse THREE"
   key C major  meter 4/4  tempo 140 beats/min
 #                Baug                    Dm                 
-  line "Keys"  | vii°:h /               | ii  /               | 
+  line "Keys"  tonic_octave 4  | vii°:h /               | ii  /               | 
   line "Bass"  tonic_octave 3  | -m2:q.> /:e r:h | M2 M9 |
   line "Beat"  | C4:q> / /> /           | / / / /             |
 
 section "Verse CLOSE"
   key F major  meter 4/4  tempo 140 beats/min
 #                Baug                    Dm                 
-  line "Keys"  | iii:h / | ii / |
-  line "Bass"  tonic_octave 2  | -m2:q.> /:e r:h | -M2:q> / / / |
+  line "Keys"  tonic_octave 4  | iii:h / | I ii |
+  line "Bass"  tonic_octave 2  | M3:q.> /:e r:h | P1:q> / M2 / |
   line "Beat"  | E4:q> / /> / | C4 / / / |
 

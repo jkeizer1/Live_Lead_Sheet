@@ -19,7 +19,7 @@ use vocabulary::time_signature::TimeSignature;
 
 use crate::chord_symbol::{chord_symbol, inverted_chord_symbol, note_name_text, numeral_text};
 use crate::line_bars::{BarHarmony, harmony_of_line};
-use crate::song_source::{EntrySource, SongSource};
+use crate::song_source::{EntryKeyChoice, EntrySource, SongSource};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TrackView {
@@ -213,10 +213,10 @@ impl Timeline {
                     count_in: false,
                     key: None,
                     section_key: None,
-                    key_written_on_entry: written
-                        .key_words
-                        .as_deref()
-                        .is_some_and(|words: &str| words != crate::arrangement::SECTION_KEY_WORD),
+                    key_written_on_entry: matches!(
+                        written.key_choice,
+                        EntryKeyChoice::SectionKeyOverride(_)
+                    ),
                     meter: None,
                     milli_beats_per_minute: 0,
                     tempo_written_on_entry: written.tempo_words.is_some(),
@@ -319,8 +319,7 @@ fn entry_view(
             tracks: vec![TrackBarView::default(); tracks.len()],
         })
         .collect();
-    for (track_index, (track, view)) in tracks.iter().enumerate() {
-        let home_octave: i8 = view.clef.default_home_octave();
+    for (track_index, (track, _)) in tracks.iter().enumerate() {
         let source: Option<&Line> = section.lines().iter().find(|line: &&Line| {
             line.track_name() == track.name()
                 && line.role() == LineRole::SampleSource(VoiceLayerNumber::FIRST)
@@ -333,10 +332,17 @@ fn entry_view(
         }) else {
             continue;
         };
+        // A chord numeral is placed from the tonic of the line that wrote
+        // it: the line's own, or its sample source's.
         let speller: Speller = Speller {
             key,
             numeral_standard,
-            home_octave,
+            tonic: line.tonic(),
+        };
+        let source_speller: Speller = Speller {
+            key,
+            numeral_standard,
+            tonic: source.and_then(Line::tonic),
         };
         for (line_element_index, line_element) in line.elements().iter().enumerate() {
             let (bar_index, offset_ticks): (usize, u64) =
@@ -353,6 +359,7 @@ fn entry_view(
                 offset_ticks,
                 from_source_contents,
                 &speller,
+                &source_speller,
             );
             if let Some(track_bar) = bar.tracks.get_mut(track_index) {
                 track_bar.has_line = true;
@@ -363,7 +370,8 @@ fn entry_view(
             for (bar_index, bar) in bars.iter_mut().enumerate() {
                 if let Some(track_bar) = bar.tracks.get_mut(track_index) {
                     track_bar.sampled = true;
-                    track_bar.source = source_views(source_line, bar_meters, bar_index, &speller);
+                    track_bar.source =
+                        source_views(source_line, bar_meters, bar_index, &source_speller);
                 }
             }
         }
@@ -375,10 +383,7 @@ fn entry_view(
         count_in: section.count_in(),
         key,
         section_key: section.own_key(),
-        key_written_on_entry: written
-            .key_words
-            .as_deref()
-            .is_some_and(|words: &str| words != crate::arrangement::SECTION_KEY_WORD),
+        key_written_on_entry: matches!(written.key_choice, EntryKeyChoice::SectionKeyOverride(_)),
         meter: Some(section.time_signature()),
         milli_beats_per_minute: milli_beats_per_minute(section),
         tempo_written_on_entry: written.tempo_words.is_some(),
@@ -437,7 +442,9 @@ fn chord_views(
 struct Speller {
     key: Option<Key>,
     numeral_standard: Option<NumeralStandard>,
-    home_octave: i8,
+    /// The tonic of the line in its `tonic_octave`; a pitched line with
+    /// chords always has one (the song file refuses it otherwise).
+    tonic: Option<Pitch>,
 }
 
 impl Speller {
@@ -451,20 +458,27 @@ impl Speller {
         };
         match (contents, self.key) {
             (ElementContents::Chord(chord), Some(key)) => (
-                chord_pitches(*chord, key, self.numeral_standard, self.home_octave)
+                self.tonic
+                    .and_then(|tonic: Pitch| {
+                        chord_pitches(*chord, key, self.numeral_standard, tonic).ok()
+                    })
                     .unwrap_or_default(),
                 chord_symbol(*chord, key, self.numeral_standard)
                     .unwrap_or_else(|_| chord.to_string()),
             ),
             (ElementContents::InvertedChord { chord, inversion }, Some(key)) => (
-                inverted_chord_pitches(
-                    *chord,
-                    key,
-                    self.numeral_standard,
-                    self.home_octave,
-                    *inversion,
-                )
-                .unwrap_or_default(),
+                self.tonic
+                    .and_then(|tonic: Pitch| {
+                        inverted_chord_pitches(
+                            *chord,
+                            key,
+                            self.numeral_standard,
+                            tonic,
+                            *inversion,
+                        )
+                        .ok()
+                    })
+                    .unwrap_or_default(),
                 inverted_chord_symbol(*chord, *inversion, key, self.numeral_standard)
                     .unwrap_or_else(|_| chord.to_string()),
             ),
@@ -491,17 +505,22 @@ fn element_view(
     offset_ticks: u64,
     from_source: Option<&ElementContents>,
     speller: &Speller,
+    source_speller: &Speller,
 ) -> ElementView {
     let element = line_element.element();
     let rest: bool = element.kind() == ElementKind::Rest;
-    let contents: Option<&ElementContents> = if rest {
+    // What it plays, and the speller of the line that wrote it.
+    let contents: Option<(&ElementContents, &Speller)> = if rest {
         None
     } else {
-        line_element.contents().or(from_source)
+        line_element
+            .contents()
+            .map(|contents: &ElementContents| (contents, speller))
+            .or(from_source.map(|contents: &ElementContents| (contents, source_speller)))
     };
     let (pitches, label): (Vec<Pitch>, String) = contents.map_or_else(
         || (Vec::new(), String::new()),
-        |contents| speller.pitches_and_label(contents),
+        |(contents, by): (&ElementContents, &Speller)| by.pitches_and_label(contents),
     );
     let shift: i8 = line_element.octave_shift_octaves();
     let pitches: Vec<Pitch> = pitches

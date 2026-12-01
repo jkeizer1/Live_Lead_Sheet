@@ -17,7 +17,7 @@ track "Cues"
   cue "Go" destination "X" start
 section "A"
   key C major  meter 3/8  tempo 60 beats/min
-  line "Manual"  | I:q. | / |
+  line "Manual"  tonic_octave 4  | I:q. | / |
 
 song_composition
   key C major  meter 4/4  tempo 100 beats/min

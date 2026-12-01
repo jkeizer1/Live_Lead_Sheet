@@ -23,7 +23,8 @@ const LETTERS: [NoteLetter; LETTERS_PER_OCTAVE] = [
     NoteLetter::B,
 ];
 
-/// The chord's notes, lowest first, as written pitches.
+/// The chord's notes, lowest first, as written pitches; the root at its
+/// step above `tonic`, the line's tonic in its `tonic_octave`.
 ///
 /// # Errors
 ///
@@ -32,9 +33,9 @@ pub fn chord_pitches(
     chord: RomanChord,
     key: Key,
     numeral_standard: Option<NumeralStandard>,
-    home_octave: i8,
+    tonic: Pitch,
 ) -> Result<Vec<Pitch>, VoicingError> {
-    let notes: Vec<NoteNumber> = plain_voicing(chord, key, numeral_standard, home_octave)?;
+    let notes: Vec<NoteNumber> = plain_voicing(chord, key, numeral_standard, tonic)?;
     let tonic_index: usize = letter_index(key.tonic().letter());
     let root_index: usize = tonic_index + usize::from(chord.degree().number()) - 1;
     let prefers_flats: bool = key_prefers_flats(key);
@@ -58,10 +59,10 @@ pub fn inverted_chord_pitches(
     chord: RomanChord,
     key: Key,
     numeral_standard: Option<NumeralStandard>,
-    home_octave: i8,
+    tonic: Pitch,
     inversion: Inversion,
 ) -> Result<Vec<Pitch>, VoicingError> {
-    let pitches: Vec<Pitch> = chord_pitches(chord, key, numeral_standard, home_octave)?;
+    let pitches: Vec<Pitch> = chord_pitches(chord, key, numeral_standard, tonic)?;
     let (below, rest): (&[Pitch], &[Pitch]) = pitches.split_at(usize::from(inversion.number()));
     let mut inverted: Vec<Pitch> = rest.to_vec();
     inverted.extend(
@@ -219,6 +220,12 @@ mod tests {
         Key::new(NoteName::new(letter, accidental), Mode::Major)
     }
 
+    /// The line's tonic: `letter` and `accidental` in `octave`, its
+    /// `tonic_octave`.
+    fn tonic(letter: NoteLetter, accidental: Accidental, octave: i8) -> Pitch {
+        Pitch::new(NoteName::new(letter, accidental), octave)
+    }
+
     fn names(pitches: &[Pitch]) -> Vec<String> {
         pitches.iter().map(ToString::to_string).collect()
     }
@@ -226,7 +233,15 @@ mod tests {
     /// The tonic chord of C major of `kind`, spelled from C4.
     fn on_c(kind: ChordKind) -> Vec<String> {
         let chord: RomanChord = RomanChord::new(Accidental::Natural, ScaleDegree::First, kind);
-        names(&chord_pitches(chord, key(NoteLetter::C, Accidental::Natural), None, 4).unwrap())
+        names(
+            &chord_pitches(
+                chord,
+                key(NoteLetter::C, Accidental::Natural),
+                None,
+                tonic(NoteLetter::C, Accidental::Natural, 4),
+            )
+            .unwrap(),
+        )
     }
 
     #[test]
@@ -278,8 +293,13 @@ mod tests {
             ScaleDegree::Second,
             ChordKind::MinorSeventh,
         );
-        let pitches: Vec<Pitch> =
-            chord_pitches(chord, key(NoteLetter::C, Accidental::Natural), None, 4).unwrap();
+        let pitches: Vec<Pitch> = chord_pitches(
+            chord,
+            key(NoteLetter::C, Accidental::Natural),
+            None,
+            tonic(NoteLetter::C, Accidental::Natural, 4),
+        )
+        .unwrap();
         assert_eq!(names(&pitches), vec!["D4", "F4", "A4", "C5"]);
     }
 
@@ -290,8 +310,13 @@ mod tests {
             ScaleDegree::Fifth,
             ChordKind::DominantSeventh,
         );
-        let pitches: Vec<Pitch> =
-            chord_pitches(chord, key(NoteLetter::E, Accidental::Flat), None, 3).unwrap();
+        let pitches: Vec<Pitch> = chord_pitches(
+            chord,
+            key(NoteLetter::E, Accidental::Flat),
+            None,
+            tonic(NoteLetter::E, Accidental::Flat, 3),
+        )
+        .unwrap();
         assert_eq!(names(&pitches), vec!["Bb3", "D4", "F4", "Ab4"]);
     }
 
@@ -303,13 +328,14 @@ mod tests {
             ChordKind::Diminished,
         );
         let c_major: Key = key(NoteLetter::C, Accidental::Natural);
-        let pitches: Vec<Pitch> = chord_pitches(chord, c_major, None, 4).unwrap();
+        let c4: Pitch = tonic(NoteLetter::C, Accidental::Natural, 4);
+        let pitches: Vec<Pitch> = chord_pitches(chord, c_major, None, c4).unwrap();
         assert_eq!(names(&pitches), vec!["B4", "D5", "F5"]);
         let sounding: Vec<u8> = pitches
             .iter()
             .map(|pitch: &Pitch| pitch.note_number().unwrap().value())
             .collect();
-        let voiced: Vec<u8> = plain_voicing(chord, c_major, None, 4)
+        let voiced: Vec<u8> = plain_voicing(chord, c_major, None, c4)
             .unwrap()
             .iter()
             .map(|note: &NoteNumber| note.value())
@@ -321,8 +347,13 @@ mod tests {
     fn a_flat_seven_chord_takes_its_flat() {
         let chord: RomanChord =
             RomanChord::new(Accidental::Flat, ScaleDegree::Seventh, ChordKind::Major);
-        let pitches: Vec<Pitch> =
-            chord_pitches(chord, key(NoteLetter::C, Accidental::Natural), None, 3).unwrap();
+        let pitches: Vec<Pitch> = chord_pitches(
+            chord,
+            key(NoteLetter::C, Accidental::Natural),
+            None,
+            tonic(NoteLetter::C, Accidental::Natural, 3),
+        )
+        .unwrap();
         assert_eq!(names(&pitches), vec!["Bb3", "D4", "F4"]);
     }
 
@@ -354,7 +385,7 @@ mod tests {
             chord,
             minor(NoteLetter::C, Accidental::Natural),
             Some(NumeralStandard::KeyDependent),
-            4,
+            tonic(NoteLetter::C, Accidental::Natural, 4),
         )
         .unwrap();
         assert_eq!(names(&pitches), vec!["Eb4", "G4", "Bb4"]);
@@ -371,7 +402,8 @@ mod tests {
             chord,
             minor(NoteLetter::A, Accidental::Natural),
             Some(NumeralStandard::KeyDependent),
-            4,
+            // Tonic A3: the leading tone is a major seventh above it.
+            tonic(NoteLetter::A, Accidental::Natural, 3),
         )
         .unwrap();
         assert_eq!(names(&pitches), vec!["G#4", "B4", "D5"]);

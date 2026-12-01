@@ -6,7 +6,7 @@
 //! leaves as a [`SettingsCommand`] for the app to apply.
 
 use player::studio_configuration::StudioConfiguration;
-use vocabulary::song::Clef;
+use vocabulary::song::{Clef, TrackNotes};
 
 use crate::scroll_list::ScrollList;
 use crate::session::MessageKind;
@@ -29,6 +29,8 @@ pub struct SettingsSnapshot {
     pub track_types: Vec<TrackType>,
     /// Each track's clef, for a voice.
     pub track_clefs: Vec<Option<Clef>>,
+    /// Each track's `notes`, for a voice.
+    pub track_notes: Vec<Option<TrackNotes>>,
     /// For each track, every type and whether the track can change to it.
     pub type_options: Vec<Vec<(TrackType, Result<(), String>)>>,
     /// Absent when the song has no studio file.
@@ -64,6 +66,10 @@ pub enum SettingsCommand {
     SetClef {
         track_index: usize,
         clef: Clef,
+    },
+    SetNotes {
+        track_index: usize,
+        notes: TrackNotes,
     },
     /// One place up or down among the song's tracks.
     MoveTrack {
@@ -111,6 +117,8 @@ pub enum SettingsKey {
     Delete,
     Type,
     Clef,
+    /// Choose a voice's `notes`: pitched or MIDI note.
+    Notes,
     Lead,
     New,
     DeleteTrack,
@@ -129,6 +137,7 @@ pub enum SettingsButton {
     Edit,
     Type,
     Clef,
+    Notes,
     Lead,
     New,
     DeleteTrack,
@@ -143,7 +152,7 @@ pub enum SettingsButton {
 /// A choice among a few words, shown along the bottom of the dialog.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Picker {
-    /// "Type" or "Clef".
+    /// "Type", "Clef" or "Notes".
     pub what: &'static str,
     pub track_index: usize,
     pub options: Vec<PickerOption>,
@@ -162,6 +171,7 @@ pub struct PickerOption {
 pub enum PickerValue {
     Type(TrackType),
     Clef(Clef),
+    Notes(TrackNotes),
 }
 
 /// What is being typed.
@@ -199,6 +209,7 @@ pub struct SettingsView {
     /// The chosen track is about to be deleted: Enter does it, Esc keeps it.
     confirming_delete: Option<usize>,
     track_clefs: Vec<Option<Clef>>,
+    track_notes: Vec<Option<TrackNotes>>,
     type_options: Vec<Vec<(TrackType, Result<(), String>)>>,
     /// A choice among a few words (a type, a clef) being made along the
     /// bottom of the dialog.
@@ -232,6 +243,7 @@ impl SettingsView {
             typing: None,
             confirming_delete: None,
             track_clefs: Vec::new(),
+            track_notes: Vec::new(),
             type_options: Vec::new(),
             picker: None,
             following: None,
@@ -269,6 +281,7 @@ impl SettingsView {
         self.track_names = snapshot.track_names;
         self.track_types = snapshot.track_types;
         self.track_clefs = snapshot.track_clefs;
+        self.track_notes = snapshot.track_notes;
         self.type_options = snapshot.type_options;
         self.studio = snapshot.studio;
         self.needs = snapshot.needs;
@@ -432,6 +445,36 @@ impl SettingsView {
         });
     }
 
+    /// Opens the choice of `notes` for a voice track.
+    fn open_notes_picker(&mut self, track_index: usize) {
+        let Some(Some(current)) = self.track_notes.get(track_index).copied() else {
+            self.message = Some((
+                MessageKind::Problem,
+                String::from("Only a voice has notes to choose."),
+            ));
+            return;
+        };
+        let choices: [TrackNotes; 2] = [TrackNotes::Pitched, TrackNotes::MidiNote];
+        let options: Vec<PickerOption> = choices
+            .iter()
+            .map(|notes: &TrackNotes| PickerOption {
+                label: notes.text().to_string(),
+                refusal: None,
+                value: PickerValue::Notes(*notes),
+            })
+            .collect();
+        let selected: usize = choices
+            .iter()
+            .position(|notes: &TrackNotes| *notes == current)
+            .unwrap_or(0);
+        self.picker = Some(Picker {
+            what: "Notes",
+            track_index,
+            options,
+            selected,
+        });
+    }
+
     /// A key while a choice is open: Left and Right move among the
     /// options, Enter takes the one shown (or says why it cannot be), Esc
     /// puts it away.
@@ -463,6 +506,7 @@ impl SettingsView {
                         new_type,
                     },
                     PickerValue::Clef(clef) => SettingsCommand::SetClef { track_index, clef },
+                    PickerValue::Notes(notes) => SettingsCommand::SetNotes { track_index, notes },
                 });
             }
             _ => {}
@@ -567,6 +611,7 @@ impl SettingsView {
             SettingsButton::Edit | SettingsButton::Accept => SettingsKey::Enter,
             SettingsButton::Type => SettingsKey::Type,
             SettingsButton::Clef => SettingsKey::Clef,
+            SettingsButton::Notes => SettingsKey::Notes,
             SettingsButton::Lead => SettingsKey::Lead,
             SettingsButton::MoveUp => SettingsKey::MoveUp,
             SettingsButton::MoveDown => SettingsKey::MoveDown,
@@ -637,6 +682,11 @@ impl SettingsView {
             SettingsKey::Clef => {
                 if let Some(track_index) = track {
                     self.open_clef_picker(track_index);
+                }
+            }
+            SettingsKey::Notes => {
+                if let Some(track_index) = track {
+                    self.open_notes_picker(track_index);
                 }
             }
             SettingsKey::MoveUp | SettingsKey::MoveDown => {
@@ -710,6 +760,7 @@ impl SettingsView {
             | SettingsKey::Backspace
             | SettingsKey::Type
             | SettingsKey::Clef
+            | SettingsKey::Notes
             | SettingsKey::Lead
             | SettingsKey::New
             | SettingsKey::MoveUp
@@ -979,7 +1030,7 @@ mod tests {
     use super::{SettingsCommand, SettingsKey, SettingsOutcome, SettingsSnapshot, SettingsView};
     use crate::song_settings::TrackType;
     use crate::studio_settings::StudioNeeds;
-    use vocabulary::song::Clef;
+    use vocabulary::song::{Clef, TrackNotes};
 
     /// Every type, each allowed except those named.
     fn options_except(refused: &[TrackType]) -> Vec<(TrackType, Result<(), String>)> {
@@ -1016,6 +1067,7 @@ mod tests {
                 TrackType::PolyVoice,
             ],
             track_clefs: vec![None, Some(Clef::Treble), Some(Clef::Treble)],
+            track_notes: vec![None, Some(TrackNotes::Pitched), Some(TrackNotes::Pitched)],
             type_options: vec![
                 options_except(&[TrackType::PolyVoice, TrackType::MonoVoice]),
                 options_except(&[]),
@@ -1166,6 +1218,7 @@ mod tests {
                 TrackType::PolyVoice,
             ],
             track_clefs: vec![None, Some(Clef::Treble), Some(Clef::Treble)],
+            track_notes: vec![None, Some(TrackNotes::Pitched), Some(TrackNotes::Pitched)],
             type_options: vec![
                 options_except(&[]),
                 options_except(&[]),
@@ -1226,6 +1279,12 @@ mod tests {
                 Some(Clef::Treble),
                 Some(Clef::Treble),
             ],
+            track_notes: vec![
+                None,
+                Some(TrackNotes::Pitched),
+                Some(TrackNotes::Pitched),
+                Some(TrackNotes::Pitched),
+            ],
             type_options: vec![
                 options_except(&[]),
                 options_except(&[]),
@@ -1276,6 +1335,7 @@ mod tests {
             track_names: vec![String::from("Clock"), String::from("Keys")],
             track_types: vec![TrackType::PolyVoice, TrackType::PolyVoice],
             track_clefs: vec![Some(Clef::Treble), Some(Clef::Treble)],
+            track_notes: vec![Some(TrackNotes::Pitched), Some(TrackNotes::Pitched)],
             type_options: vec![options_except(&[]), options_except(&[])],
             studio: None,
             needs: StudioNeeds::default(),
@@ -1301,6 +1361,7 @@ mod tests {
                 TrackType::PolyVoice,
             ],
             track_clefs: vec![None, Some(Clef::Treble), Some(Clef::Treble)],
+            track_notes: vec![None, Some(TrackNotes::Pitched), Some(TrackNotes::Pitched)],
             type_options: vec![
                 options_except(&[]),
                 options_except(&[]),

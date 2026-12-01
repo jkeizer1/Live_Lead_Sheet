@@ -1,6 +1,6 @@
 # Live Lead Sheet — Editor Cheat Sheet
 
-Revision 4 — 26 Nov 2026
+Revision 5 — 1 Dec 2026
 
 The keys and buttons of the editor draft as built today
 (`cargo run --release -p app`). Each one either **only changes what you
@@ -50,7 +50,8 @@ always named in red at the bottom right of the view: "Hidden for room: …".
 | Key | Does |
 |---|---|
 | F1 to F5 | The mode |
-| Left / Right | Next cell (F1), bar (F2, F4, F5), note (F3) |
+| Left / Right | Next cell (F1), bar (F2, F4, F5), note (F3: round the section, last to first and back) |
+| Ctrl+Left / Ctrl+Right | Previous / next section, in every mode |
 | Up / Down | Next row (F1), entry (F4), line or track (F2, F3, F5) |
 | Shift+Left / Right | Widen / narrow the selected bars |
 | Ctrl+`-` / Ctrl+`=`, or Ctrl+wheel | Staff: more / fewer bars across |
@@ -94,9 +95,10 @@ Sections and lines:
 | Key | Does |
 |---|---|
 | C, then C again | Change the track's line in this section between coupled and sampled; the first press only asks. Every note sounds as before. |
-| K / Shift+K | Section key up / down a semitone, its notes moving with it (F1: K adds a key change line; Shift+K moves the entry's own key down, notes do not move) |
+| K / Shift+K | Section key up / down a semitone; its notes are intervals, so they sound on the new tonic (F1: K adds a key change line; Shift+K moves the entry's own key down, and the section plays on that tonic) |
 | F / Shift+F | The same, round the circle of fifths |
 | T / Shift+T | Tempo up / down 5 beats/min (F1: the entry's own tempo) |
+| Shift+Delete | Any mode: go to F1 on the selected entry and ask whether to delete its section and its entries; Esc goes back to the mode it was asked from. Delete alone does nothing outside F1 |
 
 The composition (F1). The rows are the lines of `song_composition` in the
 order written: "Song starts in", "From here on" (a key or tempo change for
@@ -115,10 +117,23 @@ section holds nothing but rests.
 | Delete | On an entry's key or tempo: take off its own value so it inherits. On a change line's value: take it off (with neither left, the line goes). On a name: remove the row; the section is kept |
 | Alt+Up / Down | Move the row up / down |
 | N | The new-section form: name, meter, its own key and tempo (or the composition's), count-in. The section gets one bar of rest on the lead track and an entry after the selected row; its bars are composed in the Section Editor (F3) |
+| S | The section settings form for the selected entry's section, as written: name, meter, its own key, its own tempo, count-in. Enter writes what changed; the meter changes only while the section holds rests |
+| Shift+Delete | Delete the selected entry's section and every entry that plays it (asks first) |
 | E | Add an entry for a section the song already has |
 | K | Add a key change line after the selected entry |
 | D | Write the entry again after itself |
 | M | Leave the entry out (repeat 0), or put it back |
+
+The settings dialog (F6, or File, Settings...): the song on the left, the
+studio on the right, Tab between them.
+
+| Key | Does |
+|---|---|
+| Up / Down, Enter | Choose a row; edit it (type, Enter accepts, Esc cancels) |
+| T, C, P | The choice of type, clef or notes (`pitched` or `midi_note`) for the chosen track; a track with lines keeps its notes |
+| L, V | Make the track the lead; name one of its voice layers (`2 Inner`) |
+| Ctrl+Up / Down, N, Delete | Move the track; add a track; delete it (asks first) |
+| In the studio pane | Enter edits the chosen setting (the studio's name, a port, the chosen track's output, a destination); Delete removes it (asks first) |
 
 Undo and save:
 
@@ -133,10 +148,11 @@ Undo and save:
   is its purpose.
 - **Applying a progression** replaces the chords of the selected bars: the
   lead's in F4, the selected track's in F2 and F5.
-- **K and F** (and the interval keys in F2) move every composed note of the
-  section. In F1, Shift+K, F, Shift+F and the key picker change only a key
-  written in the composition and do not move notes, so a section played in
-  another key keeps its bass notes.
+- **K and F** (and the interval keys in F2) change the section's own key.
+  Its notes are written as intervals, so every pitched line sounds on the new
+  tonic; MIDI note tracks do not move. In F1, a key picked for an entry or a
+  key change line plays the section on that tonic the same way, without
+  changing the section.
 - **Any edit rewrites the whole line in the song text.** Comments between
   that line's text lines are lost, and repeat signs and `euclid` come back
   written out. Other lines are left as composed.

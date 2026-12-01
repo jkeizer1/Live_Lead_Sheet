@@ -2,18 +2,20 @@
 //! it was done. The session keeps the new text only when the song file's
 //! reader accepts it.
 
+use vocabulary::key::Key;
 use vocabulary::song::Song;
 
 use crate::arrange_editor::ArrangeEdit;
 use crate::composition_edits::{
-    add_change_after, add_entry_after, add_new_section, meter_words, move_row, remove_change,
-    rename_section, set_change, set_section_meter, set_start_setting,
+    add_change_after, add_entry_after, add_new_section, delete_section, meter_words, move_row,
+    remove_change, rename_section, set_change, set_section_meter, set_section_settings,
+    set_start_setting,
 };
 use crate::edits::{
     duplicate_entry, remove_entry, set_entry_key, set_entry_repeat, set_entry_tempo,
 };
 use crate::key_signature::key_text;
-use crate::song_source::{CompositionRowSource, SongSource};
+use crate::song_source::{CompositionRowSource, EntryKeyChoice, SongSource};
 
 /// The change line at `line_index`, as written.
 fn change_at(source: &SongSource, line_index: usize) -> Option<(Option<String>, Option<String>)> {
@@ -117,7 +119,14 @@ pub fn write_arrange_edit(
                 None => format!("Entry \"{name}\" plays in the key it inherits"),
             };
             Ok((
-                set_entry_key(text, source, *entry, key.map(key_text))?,
+                set_entry_key(
+                    text,
+                    source,
+                    *entry,
+                    key.map_or(EntryKeyChoice::Inherited, |key: Key| {
+                        EntryKeyChoice::SectionKeyOverride(key_text(key))
+                    }),
+                )?,
                 what,
             ))
         }
@@ -132,16 +141,11 @@ pub fn write_arrange_edit(
                  plays it. Look it over in F3"
             ),
         )),
-        ArrangeEdit::EntrySectionKey { entry } => {
+        ArrangeEdit::EntryUseSectionKeyDefault { entry } => {
             let name: String = entry_name(source, *entry);
             Ok((
-                set_entry_key(
-                    text,
-                    source,
-                    *entry,
-                    Some(String::from(crate::arrangement::SECTION_KEY_WORD)),
-                )?,
-                format!("Entry \"{name}\" plays its section's own key"),
+                set_entry_key(text, source, *entry, EntryKeyChoice::UseSectionKeyDefault)?,
+                format!("Entry \"{name}\" plays its Section Key (use_section_key_default)"),
             ))
         }
         ArrangeEdit::EntryTempo { entry, tempo_words } => {
@@ -220,6 +224,17 @@ pub fn write_arrange_edit(
                 "Section \"{}\" made, with one bar of rest. Compose it in the Section Editor (F3)",
                 section.name
             ),
+        )),
+        ArrangeEdit::SectionSettings {
+            section_name,
+            section,
+        } => Ok((
+            set_section_settings(text, source, song, section_name, section)?,
+            format!("Section \"{}\" settings changed", section.name),
+        )),
+        ArrangeEdit::DeleteSection { section_name } => Ok((
+            delete_section(text, source, section_name)?,
+            format!("Section \"{section_name}\" and its entries deleted"),
         )),
     }
 }

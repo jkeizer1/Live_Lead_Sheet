@@ -8,7 +8,7 @@ use vocabulary::numeral_standard::NumeralStandard;
 use vocabulary::pitch::Pitch;
 use vocabulary::rhythm_pattern::{ElementKind, ElementMarks, RhythmElement};
 use vocabulary::roman_chord::RomanChord;
-use vocabulary::song::{ElementContents, Line, LineElement, Section, Track, TrackKind};
+use vocabulary::song::{ElementContents, Line, LineElement, Section, Track};
 
 use crate::chord_pitches::{chord_pitches, inverted_chord_pitches};
 use crate::note_value::{BaseValue, NoteValue};
@@ -65,12 +65,8 @@ pub fn spell_line(
     line: &Line,
 ) -> Result<Vec<SpelledBar>, SpellingError> {
     let bar_meters = section.bar_meters();
-    let home_octave: Option<i8> = match track.kind() {
-        TrackKind::Voice { clef, .. } => Some(clef.default_home_octave()),
-        TrackKind::ClockAndTransport | TrackKind::CueControl { .. } | TrackKind::MeterControl => {
-            None
-        }
-    };
+    // A chord numeral is placed from the line's tonic in its `tonic_octave`.
+    let tonic: Option<Pitch> = line.tonic();
     let error_at = |bar_index: usize, problem: SpellingProblem| SpellingError {
         section_name: section.name().to_string(),
         track_name: track.name().to_string(),
@@ -105,7 +101,7 @@ pub fn spell_line(
         }
         let length_ticks: u64 = element.length().ticks();
         let (sound, chord): (Sound, Option<RomanChord>) =
-            sound_of(line_element, section.key(), numeral_standard, home_octave)
+            sound_of(line_element, section.key(), numeral_standard, tonic)
                 .map_err(|problem| error_at(bar_index, problem))?;
         // The staff shows the sounding pitch, so `+8va` or `-8va` moves the
         // notes. (Drawing the ottava sign is not built.)
@@ -192,7 +188,7 @@ fn sound_of(
     line_element: &LineElement,
     key: Option<Key>,
     numeral_standard: Option<NumeralStandard>,
-    home_octave: Option<i8>,
+    tonic: Option<Pitch>,
 ) -> Result<(Sound, Option<RomanChord>), SpellingProblem> {
     if line_element.element().kind() == ElementKind::Rest {
         return Ok((Sound::Rest, None));
@@ -207,18 +203,16 @@ fn sound_of(
         Some(ElementContents::Cue(name)) => Ok((Sound::Cue(name.clone()), None)),
         Some(ElementContents::InvertedChord { chord, inversion }) => {
             let key: Key = key.ok_or(SpellingProblem::ChordWithoutKey)?;
-            let home_octave: i8 = home_octave.ok_or(SpellingProblem::NothingWritten)?;
+            let tonic: Pitch = tonic.ok_or(SpellingProblem::ChordWithoutTonic)?;
             let pitches: Vec<Pitch> =
-                inverted_chord_pitches(*chord, key, numeral_standard, home_octave, *inversion)
+                inverted_chord_pitches(*chord, key, numeral_standard, tonic, *inversion)
                     .map_err(SpellingProblem::Voicing)?;
             Ok((Sound::Pitches(pitches), Some(*chord)))
         }
         Some(ElementContents::Chord(chord)) => {
             let key: Key = key.ok_or(SpellingProblem::ChordWithoutKey)?;
-            // A chord on a track with no home octave: the song file only
-            // lets voice tracks carry chords, so this is reported, not guessed.
-            let home_octave: i8 = home_octave.ok_or(SpellingProblem::NothingWritten)?;
-            let pitches: Vec<Pitch> = chord_pitches(*chord, key, numeral_standard, home_octave)
+            let tonic: Pitch = tonic.ok_or(SpellingProblem::ChordWithoutTonic)?;
+            let pitches: Vec<Pitch> = chord_pitches(*chord, key, numeral_standard, tonic)
                 .map_err(SpellingProblem::Voicing)?;
             Ok((Sound::Pitches(pitches), Some(*chord)))
         }

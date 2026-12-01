@@ -43,7 +43,7 @@ section "Count-in"  count-in
 
 section "Bass 1"  meter 4/4
   key C major
-  line "Keys"                   | ii:w                  | IV:w                  |  r:w                | ii:w                     | I:w                   | r:w                   | I:w                   |
+  line "Keys"  tonic_octave 4                   | ii:w                  | IV:w                  |  r:w                | ii:w                     | I:w                   | r:w                   | I:w                   |
   line "Bass"  tonic_octave 2 sample_source     | M2 M3 P4 P5           |  M2 M3 P4 P5 M6       |  M2 M3 P4 P5        | M2 M3 P4 P5 M6 M14        | P8 M3 P5 M2 M3        | P8 M3 P5 M2 M3        | P8 M3 P5 M2 M10 M9 P19  |                  
   line "Bass"                   | :q :q :q :q           | :q :q :q :q           | :q :q :q :q         | :q :q :q :q              | :h :h                 | :h :h                 | :h :h                 |  
   line "Beat"                   | B3:q G2:q G2:q G2:q   | B3:q G2:q G2:q G2:q   | B3:q G2:q G2:q G2:q | B3:q G2:q G2:q G2:q      |  B3:q G2:q G2:q G2:q  | B3:q G2:q G2:q G2:q   | B3:q G2:q G2:q r:q    |

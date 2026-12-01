@@ -102,8 +102,9 @@ impl RhythmBars {
 pub enum ApplyTarget {
     /// The chords themselves: a harmony track.
     Chords,
-    /// The root of each chord in the home octave: a bass line.
-    Roots { home_octave: i8 },
+    /// The root of each chord, placed from the bass line's tonic in its
+    /// `tonic_octave`: a bass line.
+    Roots { tonic: Pitch },
     /// Nothing before the colon: a rhythm line that takes its chords from
     /// the track's sample source.
     FromSource,
@@ -271,7 +272,7 @@ pub(crate) fn played(
     numeral_standard: Option<NumeralStandard>,
     bar_number: usize,
 ) -> Result<ElementContents, ApplyError> {
-    let ApplyTarget::Roots { home_octave } = target else {
+    let ApplyTarget::Roots { tonic } = target else {
         return Ok(contents.clone());
     };
     let no_key = || ApplyError::NoRoot {
@@ -281,7 +282,7 @@ pub(crate) fn played(
     let root: Option<Pitch> = match contents {
         ElementContents::Chord(chord) | ElementContents::ChordWithNotes { chord, .. } => {
             let key: Key = key.ok_or_else(no_key)?;
-            chord_pitches(*chord, key, numeral_standard, home_octave)
+            chord_pitches(*chord, key, numeral_standard, tonic)
                 .map_err(|error| ApplyError::NoRoot {
                     bar_number,
                     why: error.to_string(),
@@ -293,7 +294,7 @@ pub(crate) fn played(
             // The bass of an inversion is its lowest note, as a bass player
             // reads C/E.
             let key: Key = key.ok_or_else(no_key)?;
-            inverted_chord_pitches(*chord, key, numeral_standard, home_octave, *inversion)
+            inverted_chord_pitches(*chord, key, numeral_standard, tonic, *inversion)
                 .map_err(|error| ApplyError::NoRoot {
                     bar_number,
                     why: error.to_string(),
@@ -397,7 +398,12 @@ mod tests {
             "line \"X\"  | r:q ii7:h V7:q |"
         );
         assert_eq!(
-            written(ApplyTarget::Roots { home_octave: 2 }, "Rest, half, quarter"),
+            written(
+                ApplyTarget::Roots {
+                    tonic: Pitch::new(NoteName::new(NoteLetter::C, Accidental::Natural), 2)
+                },
+                "Rest, half, quarter"
+            ),
             "line \"X\"  | r:q D2:h G2:q |"
         );
         assert_eq!(

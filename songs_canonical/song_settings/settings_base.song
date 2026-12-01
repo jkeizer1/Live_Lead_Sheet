@@ -29,14 +29,14 @@ track "Cues"
 section "Verse"
   key C major  meter 4/4  tempo 120 beats/min
   line "Beat"  | C4:q> / / / |
-  line "Keys"  | I:w |
+  line "Keys"  tonic_octave 4  | I:w |
   line "Bass"  tonic_octave 2  | P1:w |
   line "Cues"  | "Start SQ-1":w |
 
 section "Chorus"
   key C major  meter 4/4  tempo 120 beats/min
   line "Beat"  | C4:q> / / / |
-  line "Keys"  | V:w |
+  line "Keys"  tonic_octave 4  | V:w |
   line "Bass"  tonic_octave 3  | -P4:w |
   line "Cues"  | r:w |
 

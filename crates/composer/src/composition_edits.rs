@@ -15,7 +15,8 @@ use crate::edits::TextLines;
 use crate::line_bars::rest_bar;
 use crate::line_text::{NoteSpelling, WrittenBar, line_text};
 use crate::song_source::{
-    CompositionRowSource, CompositionSource, SongSource, indentation, replace_setting,
+    CompositionRowSource, CompositionSource, SectionSource, SongSource, indentation,
+    replace_setting,
 };
 
 fn composition(source: &SongSource) -> Result<&CompositionSource, String> {
@@ -451,6 +452,222 @@ pub fn add_new_section(
     Ok(lines.joined())
 }
 
+/// The text line without `keyword` and the `word_count` words after it,
+/// and the space before them; the rest of the line stays as written.
+/// `None` when the keyword is not on the line.
+fn without_setting(line: &str, keyword: &str, word_count: usize) -> Option<String> {
+    // Each word with its byte offset.
+    let mut spans: Vec<(usize, &str)> = Vec::new();
+    let mut start: Option<usize> = None;
+    for (offset, character) in line.char_indices() {
+        match (character.is_whitespace(), start) {
+            (true, Some(begin)) => {
+                spans.push((begin, &line[begin..offset]));
+                start = None;
+            }
+            (false, None) => start = Some(offset),
+            _ => {}
+        }
+    }
+    if let Some(begin) = start {
+        spans.push((begin, &line[begin..]));
+    }
+    let position: usize = spans.iter().position(|(_, word)| *word == keyword)?;
+    let (last_start, last_word): (usize, &str) = *spans.get(position + word_count)?;
+    let cut_end: usize = last_start + last_word.len();
+    let cut_start: usize = match position.checked_sub(1) {
+        // From the end of the word before, so its spaces go too.
+        Some(before) => spans[before].0 + spans[before].1.len(),
+        None => spans[position].0,
+    };
+    let rest: &str = if position == 0 {
+        line[cut_end..].trim_start()
+    } else {
+        &line[cut_end..]
+    };
+    Some(format!("{}{rest}", &line[..cut_start]))
+}
+
+/// Takes `keyword` and its words off the section's setting lines; a setting
+/// line left with nothing on it goes.
+fn remove_section_setting(
+    text: &str,
+    source: &SongSource,
+    section_name: &str,
+    keyword: &str,
+    word_count: usize,
+) -> Result<String, String> {
+    let section: &SectionSource = source
+        .section(section_name)
+        .ok_or_else(|| format!("the song has no section \"{section_name}\""))?;
+    let mut lines: TextLines = TextLines::of(text);
+    for index in &section.setting_indices {
+        let Some(line) = lines.lines.get(*index) else {
+            continue;
+        };
+        if let Some(changed) = without_setting(line, keyword, word_count) {
+            if changed.trim().is_empty() && *index != section.header_index {
+                lines.lines.remove(*index);
+            } else {
+                lines.lines[*index] = changed;
+            }
+            return Ok(lines.joined());
+        }
+    }
+    Err(format!(
+        "could not find the {keyword} of \"{section_name}\" in the text"
+    ))
+}
+
+/// Writes `count-in` after the section's name on its header line.
+fn add_count_in(text: &str, source: &SongSource, section_name: &str) -> Result<String, String> {
+    let section: &SectionSource = source
+        .section(section_name)
+        .ok_or_else(|| format!("the song has no section \"{section_name}\""))?;
+    let mut lines: TextLines = TextLines::of(text);
+    let header: &str = lines
+        .lines
+        .get(section.header_index)
+        .ok_or_else(|| format!("the song's text has no line {}", section.header_index + 1))?;
+    let name_words: String = format!("section \"{section_name}\"");
+    let at: usize = header
+        .find(&name_words)
+        .map(|start: usize| start + name_words.len())
+        .ok_or_else(|| format!("could not find the header of \"{section_name}\" in the text"))?;
+    let changed: String = format!("{}  count-in{}", &header[..at], &header[at..]);
+    lines.lines[section.header_index] = changed;
+    Ok(lines.joined())
+}
+
+/// Sets an existing section's own settings to `new`, as the section
+/// settings form gives them (F1): each value that differs is written, taken
+/// off, or changed where it stands, and the rest of the section is left as
+/// composed. The name is changed last, with every entry that plays it. The
+/// meter changes only while the section holds nothing but rests.
+///
+/// # Errors
+///
+/// When the section does not exist, a value cannot be found in the text,
+/// the meter cannot change, or the new name cannot be used.
+pub fn set_section_settings(
+    text: &str,
+    source: &SongSource,
+    song: &Song,
+    section_name: &str,
+    new: &NewSection,
+) -> Result<String, String> {
+    let now: &SectionSource = source
+        .section(section_name)
+        .ok_or_else(|| format!("the song has no section \"{section_name}\""))?;
+    let (count_in, key_words, tempo_words, meter_words_now): (
+        bool,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+    ) = (
+        now.count_in,
+        now.key_words.clone(),
+        now.tempo_words.clone(),
+        now.meter_words.clone(),
+    );
+    let mut text: String = text.to_string();
+    // Each step reads the outline again: the one before moved the lines.
+    if new.count_in != count_in {
+        text = if new.count_in {
+            add_count_in(&text, &SongSource::read(&text), section_name)?
+        } else {
+            remove_section_setting(&text, &SongSource::read(&text), section_name, "count-in", 0)?
+        };
+    }
+    let new_key_words: Option<String> = new.key.map(|key: Key| key.to_string());
+    if new_key_words != key_words {
+        text = match &new_key_words {
+            Some(words) => crate::edits::set_section_setting(
+                &text,
+                &SongSource::read(&text),
+                section_name,
+                "key",
+                2,
+                words,
+            )?,
+            None => {
+                remove_section_setting(&text, &SongSource::read(&text), section_name, "key", 2)?
+            }
+        };
+    }
+    if new.tempo_words != tempo_words {
+        text = match &new.tempo_words {
+            Some(words) => crate::edits::set_section_setting(
+                &text,
+                &SongSource::read(&text),
+                section_name,
+                "tempo",
+                2,
+                words,
+            )?,
+            None => {
+                remove_section_setting(&text, &SongSource::read(&text), section_name, "tempo", 2)?
+            }
+        };
+    }
+    if meter_words_now.as_deref() != Some(meter_words(new.meter).as_str()) {
+        text = set_section_meter(
+            &text,
+            &SongSource::read(&text),
+            song,
+            section_name,
+            new.meter,
+        )?;
+    }
+    if new.name != section_name {
+        text = rename_section(&text, &SongSource::read(&text), section_name, &new.name)?;
+    }
+    Ok(text)
+}
+
+/// Removes a section: its block, and every entry of the composition that
+/// plays it. The reader refuses the result when no entry is left to play.
+///
+/// # Errors
+///
+/// When the section does not exist.
+pub fn delete_section(
+    text: &str,
+    source: &SongSource,
+    section_name: &str,
+) -> Result<String, String> {
+    let section: &SectionSource = source
+        .section(section_name)
+        .ok_or_else(|| format!("the song has no section \"{section_name}\""))?;
+    let mut doomed: Vec<usize> = (section.header_index..=section.last_index).collect();
+    if let Some(composition) = source.composition.as_ref() {
+        doomed.extend(
+            composition
+                .entries
+                .iter()
+                .filter(|entry| entry.section_name == section_name)
+                .map(|entry| entry.index),
+        );
+    }
+    let mut lines: TextLines = TextLines::of(text);
+    // A blank line after the block goes with it, so no gap of two is left.
+    if lines
+        .lines
+        .get(section.last_index + 1)
+        .is_some_and(|line: &String| line.trim().is_empty())
+    {
+        doomed.push(section.last_index + 1);
+    }
+    doomed.sort_unstable();
+    doomed.dedup();
+    for index in doomed.into_iter().rev() {
+        if index < lines.lines.len() {
+            lines.lines.remove(index);
+        }
+    }
+    Ok(lines.joined())
+}
+
 /// Whether a section's lines hold only rests: nothing composed yet, so its
 /// meter can change without changing music.
 #[must_use]
@@ -569,6 +786,119 @@ mod tests {
         assert_eq!(milli_beats_per_minute_of("112.5 beats/min"), Some(112_500));
         assert_eq!(milli_beats_per_minute_of("2 beats/s"), None);
         assert_eq!(beats_per_minute_text(112_500), "112.5");
+    }
+
+    /// The Bridge's settings as the form opens on them, changed by `change`.
+    fn bridge_settings(change: impl FnOnce(&mut NewSection)) -> NewSection {
+        let mut settings: NewSection = NewSection {
+            name: String::from("Bridge"),
+            meter: TimeSignature::new(3, 4).unwrap(),
+            key: Some(key(NoteLetter::C, Accidental::Natural, Mode::Major)),
+            tempo_words: Some(String::from("90 beats/min")),
+            count_in: false,
+        };
+        change(&mut settings);
+        settings
+    }
+
+    #[test]
+    fn a_sections_settings_are_changed_where_they_stand() {
+        let source: SongSource = SongSource::read(ARRANGE);
+        let song: Song = reads(ARRANGE);
+        // Key, tempo and name together; the entry follows the name.
+        let changed: String = set_section_settings(
+            ARRANGE,
+            &source,
+            &song,
+            "Bridge",
+            &bridge_settings(|settings| {
+                settings.name = String::from("Middle");
+                settings.key = Some(key(NoteLetter::D, Accidental::Natural, Mode::Major));
+                settings.tempo_words = Some(String::from("72.5 beats/min"));
+            }),
+        )
+        .unwrap();
+        assert!(
+            changed
+                .contains("section \"Middle\"\n  meter 3/4  key D major  tempo 72.5 beats/min\n"),
+            "{changed}"
+        );
+        assert!(
+            changed.contains("  \"Middle\"\nsong_composition_close"),
+            "{changed}"
+        );
+        reads(&changed);
+        // No tempo of its own: the composition's.
+        let inherits: String = set_section_settings(
+            ARRANGE,
+            &source,
+            &song,
+            "Bridge",
+            &bridge_settings(|settings| settings.tempo_words = None),
+        )
+        .unwrap();
+        assert!(
+            inherits.contains("section \"Bridge\"\n  meter 3/4  key C major\n"),
+            "{inherits}"
+        );
+        reads(&inherits);
+        // Nothing changed: the text is as it was.
+        assert_eq!(
+            set_section_settings(ARRANGE, &source, &song, "Bridge", &bridge_settings(|_| {}))
+                .unwrap(),
+            ARRANGE
+        );
+        // A section with music keeps its meter.
+        let refused: String = set_section_settings(
+            ARRANGE,
+            &source,
+            &song,
+            "Bridge",
+            &bridge_settings(|settings| settings.meter = TimeSignature::new(4, 4).unwrap()),
+        )
+        .unwrap_err();
+        assert!(refused.contains("Section Editor"), "{refused}");
+    }
+
+    #[test]
+    fn count_in_is_set_and_taken_off_the_header() {
+        let source: SongSource = SongSource::read(ARRANGE);
+        let song: Song = reads(ARRANGE);
+        let intro = |count_in: bool| NewSection {
+            name: String::from("Intro"),
+            meter: TimeSignature::new(4, 4).unwrap(),
+            key: Some(key(NoteLetter::G, Accidental::Natural, Mode::Major)),
+            tempo_words: None,
+            count_in,
+        };
+        let counted: String =
+            set_section_settings(ARRANGE, &source, &song, "Intro", &intro(true)).unwrap();
+        assert!(
+            counted.contains("section \"Intro\"  count-in  key G major\n"),
+            "{counted}"
+        );
+        let counted_song: Song = reads(&counted);
+        let back: String = set_section_settings(
+            &counted,
+            &SongSource::read(&counted),
+            &counted_song,
+            "Intro",
+            &intro(false),
+        )
+        .unwrap();
+        assert_eq!(back, ARRANGE);
+    }
+
+    #[test]
+    fn a_section_is_deleted_with_its_entries() {
+        let source: SongSource = SongSource::read(ARRANGE);
+        let deleted: String = delete_section(ARRANGE, &source, "Riff").unwrap();
+        assert!(!deleted.contains("Riff"), "{deleted}");
+        assert!(
+            deleted.contains("  key E major  tempo 120 beats/min\n  \"Bridge\"\n"),
+            "{deleted}"
+        );
+        reads(&deleted);
     }
 
     #[test]
