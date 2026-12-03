@@ -6,19 +6,22 @@
 use note_spelling::chord_pitches::{chord_pitches, inverted_chord_pitches};
 use note_spelling::note_value::NoteValue;
 use vocabulary::bar_meters::BarMeters;
+use vocabulary::interval::Interval;
 use vocabulary::key::Key;
 use vocabulary::numeral_standard::NumeralStandard;
 use vocabulary::pitch::Pitch;
 use vocabulary::rhythm_pattern::{ElementKind, ElementMarks};
 use vocabulary::song::{
-    Clef, ElementContents, Line, LineElement, LineRole, Section, Song, Track, TrackKind, VoiceKind,
-    VoiceLayerNumber,
+    Clef, ElementContents, Line, LineElement, LineRole, Section, Song, Track, TrackKind,
+    TrackNotes, VoiceKind, VoiceLayerNumber,
 };
 use vocabulary::ticks::TICKS_PER_QUARTER_NOTE;
 use vocabulary::time_signature::TimeSignature;
 
 use crate::chord_symbol::{chord_symbol, inverted_chord_symbol, note_name_text, numeral_text};
 use crate::line_bars::{BarHarmony, harmony_of_line};
+use crate::line_edit::{WorkElement, WorkLine};
+use crate::line_text::{WrittenElement, WrittenSound};
 use crate::song_source::{EntryKeyChoice, EntrySource, SongSource};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -62,6 +65,13 @@ pub struct ElementView {
     pub tied_to_next: bool,
     /// The element's place in its line (for editing).
     pub line_element_index: usize,
+    /// Past the bar's end: a bar held over full in the editor, not yet
+    /// written (Editor Cheat Sheet, "What the bar does").
+    pub over: bool,
+    /// For each of `pitches`, whether it is outside the scale of the key
+    /// signature (EFS-1.9a; natural minor in a minor key). All false on a
+    /// `notes midi_note` track, whose notes are not music.
+    pub non_diatonic: Vec<bool>,
 }
 
 /// A chord or note of a sample source, with the share of the bar it holds.
@@ -332,6 +342,13 @@ fn entry_view(
         }) else {
             continue;
         };
+        let pitched: bool = matches!(
+            track.kind(),
+            TrackKind::Voice {
+                notes: TrackNotes::Pitched,
+                ..
+            }
+        );
         // A chord numeral is placed from the tonic of the line that wrote
         // it: the line's own, or its sample source's.
         let speller: Speller = Speller {
@@ -353,7 +370,7 @@ fn entry_view(
             let from_source_contents: Option<&ElementContents> = source_harmony
                 .get(bar_index)
                 .and_then(|harmony: &BarHarmony| harmony.at(offset_ticks));
-            let element: ElementView = element_view(
+            let mut element: ElementView = element_view(
                 line_element,
                 line_element_index,
                 offset_ticks,
@@ -361,6 +378,7 @@ fn entry_view(
                 &speller,
                 &source_speller,
             );
+            element.non_diatonic = non_diatonic_flags(&element.pitches, key, pitched);
             if let Some(track_bar) = bar.tracks.get_mut(track_index) {
                 track_bar.has_line = true;
                 track_bar.elements.push(element);
@@ -548,7 +566,100 @@ fn element_view(
         marks: element.marks(),
         tied_to_next: element.tied_to_next(),
         line_element_index,
+        over: false,
+        non_diatonic: Vec::new(),
     }
+}
+
+/// Whether each pitch is outside the scale of `key`, on a pitched track.
+fn non_diatonic_flags(pitches: &[Pitch], key: Option<Key>, pitched: bool) -> Vec<bool> {
+    pitches
+        .iter()
+        .map(|pitch: &Pitch| {
+            let Some(key) = key.filter(|_| pitched) else {
+                return false;
+            };
+            // Any octave of the tonic will do: the scale repeats each octave.
+            Interval::between(Pitch::new(key.tonic(), pitch.octave()), *pitch)
+                .is_ok_and(|interval: Interval| !interval.is_diatonic(key.mode()))
+        })
+        .collect()
+}
+
+/// Views of a work copy of `track`'s line in `section` (a line held in the
+/// editor while a bar is over full), bar by bar: what the staff shows in
+/// place of the line as read. Elements past a bar's end are marked `over`.
+#[must_use]
+pub fn work_views(
+    section: &Section,
+    track: &Track,
+    numeral_standard: Option<NumeralStandard>,
+    work: &WorkLine,
+) -> Vec<Vec<ElementView>> {
+    let line: Option<&Line> = section.lines().iter().find(|line: &&Line| {
+        line.track_name() == track.name()
+            && line.role() == LineRole::VoiceLayer(VoiceLayerNumber::FIRST)
+    });
+    let speller: Speller = Speller {
+        key: section.key(),
+        numeral_standard,
+        tonic: line.and_then(Line::tonic),
+    };
+    let pitched: bool = matches!(
+        track.kind(),
+        TrackKind::Voice {
+            notes: TrackNotes::Pitched,
+            ..
+        }
+    );
+    let mut index: usize = 0;
+    work.bars
+        .iter()
+        .enumerate()
+        .map(|(bar_index, bar)| {
+            let length_ticks: u64 = work.bar_lengths_ticks.get(bar_index).copied().unwrap_or(0);
+            let mut offset_ticks: u64 = 0;
+            bar.iter()
+                .map(|element: &WorkElement| {
+                    let written: &WrittenElement = &element.written;
+                    let rest: bool = written.sound == WrittenSound::Rest;
+                    let (pitches, label): (Vec<Pitch>, String) = match &written.sound {
+                        WrittenSound::Plays(contents) => speller.pitches_and_label(contents),
+                        WrittenSound::Rest | WrittenSound::FromSource => {
+                            (Vec::new(), String::new())
+                        }
+                    };
+                    let pitches: Vec<Pitch> = pitches
+                        .into_iter()
+                        .map(|pitch: Pitch| {
+                            Pitch::new(
+                                pitch.name(),
+                                pitch.octave().saturating_add(written.octave_shift_octaves),
+                            )
+                        })
+                        .collect();
+                    let view: ElementView = ElementView {
+                        offset_ticks,
+                        length_ticks: written.length_ticks,
+                        rest,
+                        from_source: written.sound == WrittenSound::FromSource,
+                        non_diatonic: non_diatonic_flags(&pitches, section.key(), pitched),
+                        pitches,
+                        label,
+                        value: NoteValue::from_ticks(written.length_ticks),
+                        triplet: false,
+                        marks: written.marks,
+                        tied_to_next: written.tied_to_next,
+                        line_element_index: index,
+                        over: offset_ticks + written.length_ticks > length_ticks,
+                    };
+                    offset_ticks += written.length_ticks;
+                    index += 1;
+                    view
+                })
+                .collect()
+        })
+        .collect()
 }
 
 fn source_views(

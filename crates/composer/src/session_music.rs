@@ -83,22 +83,26 @@ pub struct Target<'a> {
 }
 
 /// What a track's line holds, as the editor rewrites it.
-enum LineBars {
+pub(crate) enum LineBars {
     Rhythm(Vec<WrittenBar>),
     Source(Vec<Vec<ElementContents>>),
 }
 
-fn line_of<'a>(section: &'a Section, track_name: &str, role: LineRole) -> Option<&'a Line> {
+pub(crate) fn line_of<'a>(
+    section: &'a Section,
+    track_name: &str,
+    role: LineRole,
+) -> Option<&'a Line> {
     section
         .lines()
         .iter()
         .find(|line: &&Line| line.track_name() == track_name && line.role() == role)
 }
 
-const FIRST_LAYER: LineRole = LineRole::VoiceLayer(VoiceLayerNumber::FIRST);
-const FIRST_SOURCE: LineRole = LineRole::SampleSource(VoiceLayerNumber::FIRST);
+pub(crate) const FIRST_LAYER: LineRole = LineRole::VoiceLayer(VoiceLayerNumber::FIRST);
+pub(crate) const FIRST_SOURCE: LineRole = LineRole::SampleSource(VoiceLayerNumber::FIRST);
 
-fn voice_of(track: &Track) -> Option<(VoiceKind, Clef)> {
+pub(crate) fn voice_of(track: &Track) -> Option<(VoiceKind, Clef)> {
     match track.kind() {
         TrackKind::Voice { voice, clef, .. } => Some((*voice, *clef)),
         _ => None,
@@ -113,7 +117,7 @@ fn voice_of(track: &Track) -> Option<(VoiceKind, Clef)> {
 /// # Errors
 ///
 /// When the track is not a voice, or a new line's section has no key.
-fn line_tonic(target: &Target<'_>, role: LineRole) -> Result<Pitch, String> {
+pub(crate) fn line_tonic(target: &Target<'_>, role: LineRole) -> Result<Pitch, String> {
     if let Some((_, tonic)) = written_tonic(target.section, target.track.name(), role) {
         return Ok(tonic);
     }
@@ -133,7 +137,7 @@ fn line_tonic(target: &Target<'_>, role: LineRole) -> Result<Pitch, String> {
     Ok(clef.default_tonic(key.tonic()))
 }
 
-fn lead_track(song: &Song) -> Option<&Track> {
+pub(crate) fn lead_track(song: &Song) -> Option<&Track> {
     song.tracks()
         .iter()
         .find(|track: &&Track| matches!(track.kind(), TrackKind::Voice { lead: true, .. }))
@@ -176,7 +180,11 @@ fn source_bars(section: &Section, track_name: &str) -> Option<Vec<Vec<ElementCon
 /// line not yet written, those of the track's other line of voice layer 1
 /// (its sample source, or the rhythm line of one), so converting a line
 /// between coupled and sampled keeps its register.
-fn written_tonic(section: &Section, track_name: &str, role: LineRole) -> Option<(i8, Pitch)> {
+pub(crate) fn written_tonic(
+    section: &Section,
+    track_name: &str,
+    role: LineRole,
+) -> Option<(i8, Pitch)> {
     let other: LineRole = if role == FIRST_SOURCE {
         FIRST_LAYER
     } else {
@@ -190,7 +198,7 @@ fn written_tonic(section: &Section, track_name: &str, role: LineRole) -> Option<
 
 /// Whether `contents` hold notes or chord numerals: a pitched line that
 /// does needs a `tonic_octave`.
-fn plays_pitches<'a>(mut contents: impl Iterator<Item = &'a ElementContents>) -> bool {
+pub(crate) fn plays_pitches<'a>(mut contents: impl Iterator<Item = &'a ElementContents>) -> bool {
     contents.any(|contents: &ElementContents| {
         matches!(
             contents,
@@ -216,7 +224,7 @@ fn plays_pitches<'a>(mut contents: impl Iterator<Item = &'a ElementContents>) ->
 /// # Errors
 ///
 /// When a pitched line has notes and the section no key.
-fn spelling_for(
+pub(crate) fn spelling_for(
     track: &Track,
     played: Option<Key>,
     own: Option<Key>,
@@ -276,7 +284,7 @@ fn source_words(
 }
 
 /// Writes `bars` as the chosen line of the section, giving the new text.
-fn write_line(
+pub(crate) fn write_line(
     target: &Target<'_>,
     text: &str,
     source: &SongSource,
@@ -325,7 +333,7 @@ fn write_line(
 }
 
 /// The harmony a section's lead holds, bar by bar.
-fn lead_harmony(song: &Song, section: &Section) -> Vec<BarHarmony> {
+pub(crate) fn lead_harmony(song: &Song, section: &Section) -> Vec<BarHarmony> {
     lead_track(song)
         .and_then(|lead: &Track| harmony_line(section, lead.name()))
         .map_or_else(Vec::new, |line: &Line| {
@@ -607,7 +615,7 @@ fn rhythm_of_changes(harmony: &[BarHarmony], meters: &[TimeSignature]) -> Rhythm
 /// What the line plays for its kind of voice: the chords on a poly voice,
 /// the roots on a mono voice.
 /// A mono voice's roots are placed from the tonic of its line with `role`.
-fn target_for(target: &Target<'_>, role: LineRole) -> Result<ApplyTarget, String> {
+pub(crate) fn target_for(target: &Target<'_>, role: LineRole) -> Result<ApplyTarget, String> {
     match voice_of(target.track) {
         Some((VoiceKind::Poly, _)) => Ok(ApplyTarget::Chords),
         Some((VoiceKind::Mono, _)) => Ok(ApplyTarget::Roots {
@@ -837,7 +845,7 @@ pub fn bass_from_roots(target: &Target<'_>) -> Result<String, String> {
 /// Contents moved by an interval in `key`. Returns the new contents and
 /// the octave shift change a chord needs (a chord is voiced by its track,
 /// so an octave move is written as `+8va` or `-8va`).
-fn moved(
+pub(crate) fn moved(
     contents: &ElementContents,
     step: Step,
     key: Key,
@@ -985,7 +993,7 @@ pub fn move_to_chord_tones(
 const ANY_OCTAVE_FOR_NAMES: i8 = 4;
 
 /// The note names of the lead's chord in effect `offset_ticks` into the bar.
-fn chord_tones_at(
+pub(crate) fn chord_tones_at(
     harmony: &[BarHarmony],
     bar_index: usize,
     offset_ticks: u64,

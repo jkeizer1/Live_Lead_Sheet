@@ -1013,18 +1013,19 @@ fn draw_bar_music(
             )?;
         }
     }
+    // A bar held over full spreads all its notes over the bar's width.
+    let held_ticks: u64 = held_ticks(track_bar, bar);
+    draw_held_end(canvas, layout, bar_left, bar.length_ticks, held_ticks);
     for element in &track_bar.elements {
         let x: f32 = element_x(
             bar_left,
             layout.bar_width,
             space,
             element.offset_ticks,
-            bar.length_ticks,
+            held_ticks,
         );
-        let is_selected: bool = selected_bar
-            && session.mode == Mode::SectionEditor
-            && track_index == session.selection.track
-            && element.line_element_index == session.selection.element;
+        let is_selected: bool =
+            element_selected(session, strip_bar, track_index, element, selected_bar);
         let top: f32 = layout.top_y;
         let bottom: f32 = layout
             .staves
@@ -1066,6 +1067,72 @@ fn draw_bar_music(
         }
     }
     Ok(())
+}
+
+/// Whether the Section Editor has `element` selected: one of the selected
+/// notes, in the time through the selection was made in when one note is
+/// selected, in every time through when several are.
+fn element_selected(
+    session: &Session,
+    strip_bar: &StripBar,
+    track_index: usize,
+    element: &ElementView,
+    selected_bar: bool,
+) -> bool {
+    let first: usize = session
+        .selection
+        .element
+        .min(session.selection.last_element);
+    let last: usize = session
+        .selection
+        .element
+        .max(session.selection.last_element);
+    session.mode == Mode::SectionEditor
+        && strip_bar.entry == session.selection.entry
+        && track_index == session.selection.track
+        && (first..=last).contains(&element.line_element_index)
+        && (selected_bar || first != last)
+}
+
+/// The ticks a track's bar spreads its notes over: the bar's length, or
+/// more while the bar is held over full in the editor.
+fn held_ticks(track_bar: &TrackBarView, bar: &BarView) -> u64 {
+    track_bar
+        .elements
+        .iter()
+        .map(|element: &ElementView| element.offset_ticks + element.length_ticks)
+        .max()
+        .unwrap_or(0)
+        .max(bar.length_ticks)
+}
+
+/// A red line where a bar held over full would normally end.
+fn draw_held_end(
+    canvas: &mut Canvas<'_>,
+    layout: &TrackLayout,
+    bar_left: f32,
+    bar_length_ticks: u64,
+    held_ticks: u64,
+) {
+    if held_ticks <= bar_length_ticks {
+        return;
+    }
+    let space: f32 = layout.space;
+    let end_x: f32 = element_x(
+        bar_left,
+        layout.bar_width,
+        space,
+        bar_length_ticks,
+        held_ticks,
+    ) - 0.4 * space;
+    for staff in &layout.staves {
+        canvas.line(
+            (end_x, staff.step_y(10)),
+            (end_x, staff.step_y(-2)),
+            2.0,
+            colors::problem(),
+        );
+    }
 }
 
 /// The element on the rhythm line: a slash notehead with its stem and
@@ -1267,18 +1334,34 @@ fn draw_notes(
     if pitches.is_empty() {
         return Ok(());
     }
-    let color: [f32; 4] = if element.from_source {
+    let color: [f32; 4] = if element.over {
+        colors::problem()
+    } else if element.from_source {
         colors::derived_note()
     } else {
         colors::note()
     };
+    // A note outside the key signature's scale has its own colour (EFS-1.9a);
+    // past a held bar's end, red says more.
+    let non_diatonic: Vec<bool> = element
+        .pitches
+        .iter()
+        .zip(element.non_diatonic.iter().chain(std::iter::repeat(&false)))
+        .filter(|(pitch, _)| on_this_staff(pitch))
+        .map(|(_, flag)| *flag && !element.over)
+        .collect();
     let head: char = match base {
         Some(BaseValue::Whole) => NOTEHEAD_WHOLE,
         Some(BaseValue::Half) => NOTEHEAD_HALF,
         _ => NOTEHEAD_BLACK,
     };
     let steps: Vec<i32> = pitches.iter().map(|pitch| staff.step_of(**pitch)).collect();
-    for (pitch, step) in pitches.iter().zip(&steps) {
+    for ((pitch, step), outside_scale) in pitches.iter().zip(&steps).zip(&non_diatonic) {
+        let head_color: [f32; 4] = if *outside_scale {
+            colors::non_diatonic_note()
+        } else {
+            color
+        };
         let y: f32 = staff.step_y(*step);
         // Ledger lines below and above the staff.
         let mut ledger: i32 = -2;
@@ -1303,7 +1386,7 @@ fn draw_notes(
             );
             ledger += 2;
         }
-        canvas.music(head, x, y, em, color)?;
+        canvas.music(head, x, y, em, head_color)?;
         let in_key: Accidental = signature.map_or(Accidental::Natural, |signature| {
             signature.accidental_for(pitch.name().letter())
         });
@@ -1313,7 +1396,7 @@ fn draw_notes(
                 Accidental::Natural => NATURAL,
                 Accidental::Sharp => SHARP,
             };
-            canvas.music(glyph, x - 1.15 * space, y, em * 0.85, color)?;
+            canvas.music(glyph, x - 1.15 * space, y, em * 0.85, head_color)?;
         }
         // A dot sits in a space: a note on a line puts it in the space above.
         let dot_y: f32 = if step.rem_euclid(2) == 0 {

@@ -26,6 +26,7 @@ use crate::edits::{
 };
 use crate::key_signature::{key_by_fifths, semitones_between, transposed_key};
 use crate::library::{Libraries, LibraryRow, LibraryTab};
+use crate::note_edits::{LengthKey, MarkKey};
 use crate::session_music::{
     Step, Target, apply_progression, apply_rhythm, bass_from_roots, cycle_accent, is_sampled,
     make_coupled, make_sampled, move_contents, move_to_chord_tones, new_section_from_progression,
@@ -34,6 +35,16 @@ use crate::session_music::{
 use crate::song_document::{SongDocument, read_song};
 use crate::song_source::{EntryKeyChoice, SongSource};
 use crate::timeline::{EntryView, Timeline};
+
+mod bar_editing;
+#[cfg(test)]
+mod edit_tests;
+mod note_editing;
+mod text_entry;
+
+pub use bar_editing::Clip;
+pub use note_editing::HeldLine;
+pub use text_entry::{EntryKey, TextEntry};
 
 /// What the musician works on, in the order of the song's hierarchy: the
 /// sections in the composition, a section, the lines of a section, then
@@ -137,8 +148,12 @@ pub struct Selection {
     pub first_bar: usize,
     pub last_bar: usize,
     pub track: usize,
-    /// The element's place among the track's elements in the section.
+    /// The element's place among the track's elements in the section: the
+    /// first selected, in the Section Editor.
     pub element: usize,
+    /// The last selected element, the same as `element` when one is
+    /// selected (Shift+Left and Shift+Right in the Section Editor).
+    pub last_element: usize,
     /// Which time through a repeated entry the staff shows the selection
     /// in, 1 the first. The bars are the section's, the same each time, so
     /// an edit changes every time through; this only says where to look.
@@ -198,9 +213,74 @@ pub enum Command {
     Right,
     Up,
     Down,
-    /// Grow or shrink the bar range (Shift+arrows).
+    /// Grow or shrink the selection (Shift+arrows): note by note in the
+    /// Section Editor, bar by bar elsewhere.
     ExtendLeft,
     ExtendRight,
+    /// Grow or shrink the selection bar by bar in the Section Editor
+    /// (Alt+Shift+arrows).
+    ExtendBars(i8),
+    /// The first note of the previous (-1) or next (1) bar, round the
+    /// section (Alt+Left and Alt+Right in the Section Editor).
+    StepBar(i8),
+    /// The first or last note of the bar (Home, End) or of the section
+    /// (Ctrl+Home, Ctrl+End).
+    NoteEdge {
+        end: bool,
+        section: bool,
+    },
+    /// The selected notes' length (1 2 4 8 6 3, `.`, `-`, `=`).
+    Length(LengthKey),
+    /// A copy of the selected note after it (I, Insert) or before it
+    /// (Shift+I).
+    InsertNote {
+        before: bool,
+    },
+    /// The selected notes removed (Delete, or Backspace, which then selects
+    /// the note before).
+    DeleteNotes {
+        backspace: bool,
+    },
+    /// A mark on the selected notes (`>` `<` `'` `_` `^` `~`).
+    Mark(MarkKey),
+    /// The octave annotation at the selected note: none, +8va, -8va, loco
+    /// (O).
+    OctaveAnnotation,
+    /// A bar of rests after (Alt+I) or before (Alt+Shift+I) the selected
+    /// bar, in every line of the section.
+    InsertBar {
+        before: bool,
+    },
+    /// The selected bars removed from every line of the section
+    /// (Alt+Delete).
+    DeleteBars,
+    /// The selected bars written again after themselves (Alt+D).
+    DuplicateBars,
+    /// The selected bars one bar earlier (-1) or later (1)
+    /// (Ctrl+Alt+Left/Right).
+    MoveBars(i8),
+    /// Ctrl+C, Ctrl+X, Ctrl+V.
+    CopyNotes,
+    CutNotes,
+    PasteNotes,
+    /// Wrap the selected notes in a function, chosen along the bottom of
+    /// the screen (`(`).
+    WrapFunction,
+    /// Unwrap the function the selected note is in (`)`).
+    UnwrapFunction,
+    /// Edit the selected element as text (E).
+    EditAsText,
+    /// Repeat signs round the selected bars, or off them (`%`).
+    RepeatSigns,
+    /// One play fewer (-1) or more (1) of the repeat group the selection is
+    /// in (`{`, `}`).
+    RepeatGroupPlays(i8),
+    /// The answer to "bar 3 is over full" when leaving it: cut the notes
+    /// past its end (X), or drop the changes to the bar (D).
+    HeldCut,
+    HeldDrop,
+    /// An editing key in the field at the bottom of the screen.
+    EntryKey(EntryKey),
     /// Apply the preview to the song (Enter).
     Commit,
     /// Drop the preview, or the bar range (Esc).
@@ -281,6 +361,19 @@ pub struct Session {
     mode_before_question: Option<Mode>,
     /// F1's selected row and cell, and its open dialog.
     arrange: ArrangeEditor,
+    /// The selected line held in the editor while a bar is over full.
+    held: Option<HeldLine>,
+    /// What leaving the held bar waits for, while it is asked about.
+    leave: Option<note_editing::Leave>,
+    /// The notes or bars copied last.
+    clip: Option<note_editing::Clip>,
+    /// Song text for the system clipboard, for the app to take.
+    clipboard_text: Option<String>,
+    /// A save asked for while a bar was held, to be done once it is not.
+    save_requested: bool,
+    /// The function chooser or the text of an element being edited, at the
+    /// bottom of the screen.
+    entry: Option<note_editing::TextEntry>,
 }
 
 /// Bars from about half (1.25^-3 ≈ 0.51) to 2.4 times (1.25^4 ≈ 2.44)
@@ -321,6 +414,7 @@ impl Session {
                 last_bar: 0,
                 track: 0,
                 element: 0,
+                last_element: 0,
                 pass_number: 1,
             },
             cursors: [0, 0],
@@ -330,6 +424,12 @@ impl Session {
             form_change_asked: None,
             mode_before_question: None,
             arrange: ArrangeEditor::default(),
+            held: None,
+            leave: None,
+            clip: None,
+            clipboard_text: None,
+            save_requested: false,
+            entry: None,
         };
         session.cursors[0] = session.first_item_row(LibraryTab::Progressions);
         session.cursors[1] = session.first_item_row(LibraryTab::Rhythms);
@@ -435,8 +535,18 @@ impl Session {
 
     /// Carries out one command.
     pub fn handle(&mut self, command: Command) {
+        // A bar held over full is asked about before it is left; an open
+        // chooser or text entry takes the keys first.
+        if self.held_or_entry_takes(command) {
+            return;
+        }
         if command == Command::ConvertLineForm {
             self.convert_line_form();
+            return;
+        }
+        if let Some(note_command) = self.as_note_command(command) {
+            self.form_change_asked = None;
+            self.note_command(note_command);
             return;
         }
         self.form_change_asked = None;
@@ -466,43 +576,23 @@ impl Session {
                 self.refresh_preview_if_browsing();
             }
             Command::Left | Command::Right | Command::Up | Command::Down => self.arrow(command),
+            Command::ExtendLeft if self.mode == Mode::SectionEditor => self.extend_notes(-1),
+            Command::ExtendRight if self.mode == Mode::SectionEditor => self.extend_notes(1),
             Command::ExtendLeft => self.extend(-1),
             Command::ExtendRight => self.extend(1),
+            Command::ExtendBars(delta) => self.extend_note_bars(isize::from(delta)),
+            Command::StepBar(delta) => self.step_note_bar(isize::from(delta)),
+            Command::NoteEdge { end, section } => self.note_edge(end, section),
             Command::Commit => self.commit(),
-            Command::Cancel => {
-                if self.preview.is_some() {
-                    self.drop_preview();
-                    self.say(MessageKind::Done, String::from("Preview dropped."));
-                } else {
-                    self.selection.last_bar = self.selection.first_bar;
-                    self.pane = Pane::Main;
-                }
-            }
-            Command::Undo => {
-                self.drop_preview();
-                match self.document.undo() {
-                    Some(what) => {
-                        self.after_document_change();
-                        self.say(MessageKind::Done, format!("Undone: {what}."));
-                    }
-                    None => self.say(MessageKind::Problem, String::from("Nothing to undo.")),
-                }
-            }
-            Command::Redo => {
-                self.drop_preview();
-                match self.document.redo() {
-                    Some(what) => {
-                        self.after_document_change();
-                        self.say(MessageKind::Done, format!("Redone: {what}."));
-                    }
-                    None => self.say(MessageKind::Problem, String::from("Nothing to redo.")),
-                }
-            }
+            Command::Cancel => self.cancel(),
+            Command::Undo => self.undo(),
+            Command::Redo => self.redo(),
             Command::SelectEntry(entry) => self.select(entry, 0, None, None),
             Command::SelectBar { entry, bar } => self.select(entry, bar, None, None),
             Command::SelectTrack(track) => {
                 self.selection.track = track.min(self.timeline.tracks.len().saturating_sub(1));
                 self.selection.element = self.first_element_in(self.selection.first_bar);
+                self.selection.last_element = self.selection.element;
                 self.refresh_preview_if_browsing();
             }
             Command::SelectElement {
@@ -529,7 +619,80 @@ impl Session {
                 self.drop_preview();
                 self.step_entry(isize::from(delta));
             }
+            // Only an open field takes these; it is asked before this.
+            Command::EntryKey(_) => {}
             musical => self.musical(musical),
+        }
+    }
+
+    /// The command as an edit of notes or bars, when it is one: the
+    /// Section Editor's own keys, and in it the accent, rest and interval
+    /// keys, which edit the selected notes.
+    fn as_note_command(&self, command: Command) -> Option<Command> {
+        let in_section_editor: bool = self.mode == Mode::SectionEditor;
+        match command {
+            Command::Length(_)
+            | Command::InsertNote { .. }
+            | Command::DeleteNotes { .. }
+            | Command::Mark(_)
+            | Command::OctaveAnnotation
+            | Command::InsertBar { .. }
+            | Command::DeleteBars
+            | Command::DuplicateBars
+            | Command::MoveBars(_)
+            | Command::CopyNotes
+            | Command::CutNotes
+            | Command::PasteNotes
+            | Command::WrapFunction
+            | Command::UnwrapFunction
+            | Command::EditAsText
+            | Command::RepeatSigns
+            | Command::RepeatGroupPlays(_)
+            | Command::HeldCut
+            | Command::HeldDrop => Some(command),
+            Command::CycleAccent if in_section_editor => Some(Command::Mark(MarkKey::Accent)),
+            Command::ToggleRest | Command::Move(_) | Command::ChordTone(_) if in_section_editor => {
+                Some(command)
+            }
+            _ => None,
+        }
+    }
+
+    /// Esc: the preview dropped, or the selection back to one bar and note.
+    fn cancel(&mut self) {
+        if self.preview.is_some() {
+            self.drop_preview();
+            self.say(MessageKind::Done, String::from("Preview dropped."));
+        } else {
+            self.selection.last_bar = self.selection.first_bar;
+            self.selection.last_element = self.selection.element;
+            self.pane = Pane::Main;
+        }
+    }
+
+    fn undo(&mut self) {
+        if self.held.is_some() {
+            self.undo_held();
+            return;
+        }
+        self.drop_preview();
+        match self.document.undo() {
+            Some(what) => {
+                self.after_document_change();
+                self.say(MessageKind::Done, format!("Undone: {what}."));
+            }
+            None => self.say(MessageKind::Problem, String::from("Nothing to undo.")),
+        }
+    }
+
+    fn redo(&mut self) {
+        self.drop_preview();
+        match self.document.redo() {
+            Some(what) => {
+                self.after_document_change();
+                self.say(MessageKind::Done, format!("Redone: {what}."));
+            }
+            None => self.say(MessageKind::Problem, String::from("Nothing to redo.")),
         }
     }
 
@@ -609,8 +772,12 @@ impl Session {
         self.mode == Mode::ArrangeSongSections && self.arrange.has_dialog()
     }
 
-    /// Text typed while an F1 dialog is open.
+    /// Text typed while an F1 dialog, or a field at the bottom of the
+    /// screen, is open.
     pub fn type_text(&mut self, typed: &str) {
+        if self.type_into_entry(typed) {
+            return;
+        }
         if self.arrange_has_dialog() {
             self.arrange.type_text(typed);
         }
@@ -773,8 +940,15 @@ impl Session {
     }
 
     fn after_document_change(&mut self) {
-        self.timeline = Timeline::build(self.document.song(), self.document.source());
+        self.rebuild_timeline();
         self.clamp_selection();
+    }
+
+    /// The timeline of the song as read, with the held line in place of
+    /// the one read while a bar is over full.
+    fn rebuild_timeline(&mut self) {
+        self.timeline = Timeline::build(self.document.song(), self.document.source());
+        self.show_held();
     }
 
     fn clamp_selection(&mut self) {
@@ -820,6 +994,7 @@ impl Session {
         self.clamp_selection();
         self.selection.element =
             element.unwrap_or_else(|| self.first_element_in(self.selection.first_bar));
+        self.selection.last_element = self.selection.element;
         self.refresh_preview_if_browsing();
     }
 
@@ -1047,6 +1222,7 @@ impl Session {
         self.selection.first_bar = bar;
         self.selection.last_bar = bar;
         self.selection.element = element;
+        self.selection.last_element = element;
     }
 
     // ---- Preview and commit -------------------------------------------
@@ -1156,10 +1332,19 @@ impl Session {
             Mode::ComposeSections => format!("Editing: section \"{section}\""),
             Mode::SectionEditor => {
                 let form: &str = if sampled { "sampled" } else { "coupled" };
-                format!(
-                    "Editing: {track} line ({form}), \"{section}\" {bars}, note {}",
-                    self.selection.element + 1
-                )
+                let notes: String = if self.selection.last_element == self.selection.element {
+                    format!("note {}", self.selection.element + 1)
+                } else {
+                    format!(
+                        "notes {}–{}",
+                        self.selection.element + 1,
+                        self.selection.last_element + 1
+                    )
+                };
+                let held: String = self
+                    .held_description()
+                    .map_or_else(String::new, |held: String| format!(" — {held}"));
+                format!("Editing: {track} line ({form}), \"{section}\" {bars}, {notes}{held}")
             }
             Mode::SongHarmony => {
                 format!("Editing: the song's harmony ({track}, lead), \"{section}\" {bars}")
@@ -1237,10 +1422,10 @@ impl Session {
         self.target_track().map(Track::name)
     }
 
-    fn with_target(
+    fn with_target<T>(
         &self,
-        operation: impl FnOnce(&Target<'_>) -> Result<(String, String), String>,
-    ) -> Result<(String, String), String> {
+        operation: impl FnOnce(&Target<'_>) -> Result<T, String>,
+    ) -> Result<T, String> {
         let section: &Section = self
             .selected_section()
             .ok_or_else(|| String::from("no section is selected"))?;
@@ -1813,21 +1998,20 @@ mod tests {
         session.handle(select(0, 0));
         session.handle(Command::ChordTone(1));
         expect_done(&session);
+        let text: &str = session.document().text();
         assert!(
-            session
-                .document()
-                .text()
-                .contains("line \"Bass\"  tonic_octave 2  | M3:h P5 |")
+            text.contains("line \"Bass\"  tonic_octave 2  | M3:h P5 |"),
+            "{text}"
         );
         // ... and G2 (P5) down two is C2 (P1), passing E2.
         session.handle(select(1, 0));
         session.handle(Command::ChordTone(-2));
         expect_done(&session);
+        let text: &str = session.document().text();
+        // The changed note is written in full; the others stay as composed.
         assert!(
-            session
-                .document()
-                .text()
-                .contains("line \"Bass\"  tonic_octave 2  | M3:h P1 |")
+            text.contains("line \"Bass\"  tonic_octave 2  | M3:h P1:h |"),
+            "{text}"
         );
         // Over ii7 (D F A C), D2 (M2) up one tone is F2 (P4).
         session.handle(select(6, 2));
@@ -1856,16 +2040,16 @@ mod tests {
             element,
             pass_number: 1,
         };
-        // The bass rest on beat 3 of the C bar becomes C2 (P1), a quarter note
-        // (written `/`, the same note again).
+        // The bass rest on beat 3 of the C bar becomes C2 (P1), a quarter
+        // note, written in the rest's place.
         session.handle(select(1, 0, 1));
         session.handle(Command::ToggleRest);
         expect_done(&session);
+        let text: &str = session.document().text();
+        // Written as an interval: the note took the rest's place, nothing else changed.
         assert!(
-            session
-                .document()
-                .text()
-                .contains("line \"Bass\"  tonic_octave 2  | P1:h /:q P5 |")
+            text.contains("line \"Bass\"  tonic_octave 2  | P1:h P1:q P5 |"),
+            "{text}"
         );
         // And back to a rest.
         session.handle(Command::ToggleRest);
@@ -1880,11 +2064,10 @@ mod tests {
         session.handle(select(0, 1, 2));
         session.handle(Command::ToggleRest);
         expect_done(&session);
+        let text: &str = session.document().text();
         assert!(
-            session
-                .document()
-                .text()
-                .contains("line \"Keys\"  tonic_octave 4  | I:w | V:h / |")
+            text.contains("line \"Keys\"  tonic_octave 4  | I:w | V:h V:h |"),
+            "{text}"
         );
     }
 

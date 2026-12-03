@@ -8,6 +8,7 @@
 pub mod contents_text;
 pub mod euclid_pattern;
 pub mod length_words;
+pub mod line_places;
 pub mod meter_pattern;
 pub mod parse_error;
 pub mod progression_library;

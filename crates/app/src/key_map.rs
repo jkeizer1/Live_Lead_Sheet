@@ -7,7 +7,8 @@
 //! lead's chord.
 
 use composer::arrange_editor::ArrangeKey;
-use composer::session::{Command, Mode, Pane, Session, Zoom};
+use composer::note_edits::{BaseValue, LengthKey, MarkKey};
+use composer::session::{Command, EntryKey, Mode, Pane, Session, TextEntry, Zoom};
 use composer::session_music::Step;
 use winit::keyboard::{KeyCode, ModifiersState};
 
@@ -54,6 +55,23 @@ pub fn action_for(code: KeyCode, modifiers: ModifiersState, session: &Session) -
     let control: bool = modifiers.control_key();
     let alt: bool = modifiers.alt_key();
     let command = |command: Command| Some(Action::Session(command));
+    // A chooser or field at the bottom of the screen takes the keys; a key
+    // with no action types text into a field.
+    if let Some(entry) = session.text_entry() {
+        return entry_key(code, entry).map(Action::Session);
+    }
+    // A held bar is being left: X cuts, D drops, Esc keeps editing.
+    if session.leave_question_open() {
+        match code {
+            KeyCode::KeyX => return command(Command::HeldCut),
+            KeyCode::KeyD => return command(Command::HeldDrop),
+            _ => {}
+        }
+    }
+    let in_section_editor: bool = session.mode == Mode::SectionEditor && session.pane == Pane::Main;
+    if in_section_editor && let Some(found) = section_editor_key(code, shift, control, alt) {
+        return command(found);
+    }
     if control {
         return match code {
             KeyCode::KeyZ if shift => command(Command::Redo),
@@ -132,6 +150,110 @@ pub fn action_for(code: KeyCode, modifiers: ModifiersState, session: &Session) -
         KeyCode::KeyB => command(Command::BassFromRoots),
         KeyCode::KeyN => command(Command::NewSectionFromProgression),
         KeyCode::KeyL => Some(Action::LoopEntry),
+        _ => None,
+    }
+}
+
+/// The Section Editor's own keys (Editor Cheat Sheet, "Bar editing in
+/// F3"). Plain key: the note; Alt: the bar; Ctrl: the section. The mark
+/// keys are where a US keyboard has them.
+fn section_editor_key(code: KeyCode, shift: bool, control: bool, alt: bool) -> Option<Command> {
+    if control && alt {
+        return match code {
+            KeyCode::ArrowLeft => Some(Command::MoveBars(-1)),
+            KeyCode::ArrowRight => Some(Command::MoveBars(1)),
+            _ => None,
+        };
+    }
+    if control {
+        return match code {
+            KeyCode::KeyC => Some(Command::CopyNotes),
+            KeyCode::KeyX => Some(Command::CutNotes),
+            KeyCode::KeyV => Some(Command::PasteNotes),
+            KeyCode::Home => Some(Command::NoteEdge {
+                end: false,
+                section: true,
+            }),
+            KeyCode::End => Some(Command::NoteEdge {
+                end: true,
+                section: true,
+            }),
+            _ => None,
+        };
+    }
+    if alt {
+        return match code {
+            KeyCode::ArrowLeft if shift => Some(Command::ExtendBars(-1)),
+            KeyCode::ArrowRight if shift => Some(Command::ExtendBars(1)),
+            KeyCode::ArrowLeft => Some(Command::StepBar(-1)),
+            KeyCode::ArrowRight => Some(Command::StepBar(1)),
+            KeyCode::KeyI | KeyCode::Insert => Some(Command::InsertBar { before: shift }),
+            KeyCode::Delete => Some(Command::DeleteBars),
+            KeyCode::KeyD => Some(Command::DuplicateBars),
+            _ => None,
+        };
+    }
+    let length = |base: BaseValue| Some(Command::Length(LengthKey::Value(base)));
+    let mark = |mark: MarkKey| Some(Command::Mark(mark));
+    if shift {
+        return match code {
+            KeyCode::Period => mark(MarkKey::Accent),
+            KeyCode::Comma => mark(MarkKey::Soft),
+            KeyCode::Minus => mark(MarkKey::Legato),
+            KeyCode::Digit6 => mark(MarkKey::Fermata),
+            KeyCode::Backquote => mark(MarkKey::Tie),
+            KeyCode::Digit5 => Some(Command::RepeatSigns),
+            KeyCode::Digit9 => Some(Command::WrapFunction),
+            KeyCode::Digit0 => Some(Command::UnwrapFunction),
+            KeyCode::BracketLeft => Some(Command::RepeatGroupPlays(-1)),
+            KeyCode::BracketRight => Some(Command::RepeatGroupPlays(1)),
+            KeyCode::KeyI => Some(Command::InsertNote { before: true }),
+            _ => None,
+        };
+    }
+    match code {
+        KeyCode::Digit1 => length(BaseValue::Whole),
+        KeyCode::Digit2 => length(BaseValue::Half),
+        KeyCode::Digit4 => length(BaseValue::Quarter),
+        KeyCode::Digit8 => length(BaseValue::Eighth),
+        KeyCode::Digit6 => length(BaseValue::Sixteenth),
+        KeyCode::Digit3 => length(BaseValue::ThirtySecond),
+        KeyCode::Period => Some(Command::Length(LengthKey::Dots)),
+        KeyCode::Minus => Some(Command::Length(LengthKey::Halve)),
+        KeyCode::Equal => Some(Command::Length(LengthKey::Double)),
+        KeyCode::Quote => mark(MarkKey::Staccato),
+        KeyCode::KeyI | KeyCode::Insert => Some(Command::InsertNote { before: false }),
+        KeyCode::Delete => Some(Command::DeleteNotes { backspace: false }),
+        KeyCode::Backspace => Some(Command::DeleteNotes { backspace: true }),
+        KeyCode::Home => Some(Command::NoteEdge {
+            end: false,
+            section: false,
+        }),
+        KeyCode::End => Some(Command::NoteEdge {
+            end: true,
+            section: false,
+        }),
+        KeyCode::KeyO => Some(Command::OctaveAnnotation),
+        KeyCode::KeyE => Some(Command::EditAsText),
+        _ => None,
+    }
+}
+
+/// The keys of the chooser or field at the bottom of the screen; `None`
+/// for a key that types text (or, in the chooser, does nothing).
+fn entry_key(code: KeyCode, entry: &TextEntry) -> Option<Command> {
+    let field: bool = entry.field().is_some();
+    match code {
+        KeyCode::Enter | KeyCode::NumpadEnter => Some(Command::Commit),
+        KeyCode::Escape => Some(Command::Cancel),
+        KeyCode::ArrowLeft if !field => Some(Command::Left),
+        KeyCode::ArrowRight if !field => Some(Command::Right),
+        KeyCode::ArrowLeft => Some(Command::EntryKey(EntryKey::Left)),
+        KeyCode::ArrowRight => Some(Command::EntryKey(EntryKey::Right)),
+        KeyCode::Backspace => Some(Command::EntryKey(EntryKey::Backspace)),
+        KeyCode::Delete => Some(Command::EntryKey(EntryKey::Delete)),
+        KeyCode::Home => Some(Command::EntryKey(EntryKey::Home)),
+        KeyCode::End => Some(Command::EntryKey(EntryKey::End)),
         _ => None,
     }
 }

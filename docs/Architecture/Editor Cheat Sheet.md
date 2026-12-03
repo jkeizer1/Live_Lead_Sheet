@@ -1,6 +1,6 @@
 # Live Lead Sheet — Editor Cheat Sheet
 
-Revision 6 — 1 Dec 2026
+Revision 7 — 2 Dec 2026
 
 The keys and buttons of the editor draft as built today
 (`cargo run --release -p app`). Each one either **only changes what you
@@ -53,12 +53,12 @@ always named in red at the bottom right of the view: "Hidden for room: …".
 | Left / Right | Next cell (F1), bar (F2, F4, F5), note (F3: round the section, last to first and back) |
 | Ctrl+Left / Ctrl+Right | Previous / next section, in every mode |
 | Up / Down | Next row (F1), entry (F4), line or track (F2, F3, F5) |
-| Shift+Left / Right | Widen / narrow the selected bars |
+| Shift+Left / Right | Widen / narrow the selection: note by note in F3, bar by bar in the other modes |
 | Ctrl+`-` / Ctrl+`=`, or Ctrl+wheel | Staff: more / fewer bars across |
 | Click | Select a cell (F1), entry, bar, track, note, mode, tab or library row |
 | Tab | Between the main view and the library |
 | Up / Down in the library, or the wheel over it | Browse; each row shows as a PREVIEW |
-| Esc | Drop the preview, or the bar range |
+| Esc | Drop the preview, or go back to one selected bar and note |
 | Esc in an F1 dialog | Close it; nothing changes |
 | Space | Play from the selected entry, or stop; plays the preview if one is shown |
 | Shift+Space, L | Play from the start; loop the selected entry |
@@ -153,9 +153,15 @@ Undo and save:
   tonic; MIDI note tracks do not move. In F1, a key picked for an entry or a
   key change line plays the section on that tonic the same way, without
   changing the section.
-- **Any edit rewrites the whole line in the song text.** Comments between
-  that line's text lines are lost, and repeat signs and `euclid` come back
-  written out. Other lines are left as composed.
+- **In F3 an edit changes only the notes it touches** in the song text;
+  comments, functions and repeat signs around them stay. A note that took
+  its length, or with `/` its notes, from a note that changed is written
+  out in full. An edit that would change notes around it is refused, and
+  the message says to edit the bar as text (E).
+- **Applying a library row, B and C still rewrite the whole line** in the
+  song text: comments between that line's text lines are lost, and repeat
+  signs and `euclid` come back written out. Other lines are left as
+  composed.
 
 Applying a rhythm no longer replaces composed notes: it plays the line's own
 notes or chords. Only a track with no line yet takes the lead's harmony.
@@ -173,11 +179,11 @@ notes or chords. Only a track with no line yet takes the lead's harmony.
 | Lighter blue | The selected bars |
 | Faint yellow | The bars of the selected section |
 
-## Bar editing in F3 — proposed, not built
+## Bar editing in F3
 
-**Status: accepted by Jim, to be built and tried.** None of these keys work
-yet. They are chosen to fit the keys above; where a key already does
-something in F3, the row says so. Keys are those of a US keyboard.
+**Status: built, to be tried.** Every key below works. The choices made
+where this section left something open are Q6 to Q19 under Open questions.
+Keys are those of a US keyboard.
 
 ### The pattern
 
@@ -198,17 +204,17 @@ something in F3, the row says so. Keys are those of a US keyboard.
 | Key | Does | Now |
 |---|---|---|
 | Left / Right | Previous / next note, round the section | Built |
-| Alt+Left / Right | First note of the previous / next bar, round the section | — |
+| Alt+Left / Right | First note of the previous / next bar, round the section | Built |
 | Ctrl+Left / Right | Previous / next section | Built |
-| Home / End | First / last note of the bar | — |
-| Ctrl+Home / End | First / last note of the section | — |
+| Home / End | First / last note of the bar | Built |
+| Ctrl+Home / End | First / last note of the section | Built |
 | Up / Down | Previous / next line | Built |
-| Shift+Left / Right | Widen / narrow the selection note by note | Today: by bar |
-| Alt+Shift+Left / Right | Widen / narrow the selection bar by bar | — |
+| Shift+Left / Right | Widen / narrow the selection note by note | Built |
+| Alt+Shift+Left / Right | Widen / narrow the selection bar by bar | Built |
 
 A library row applied in F3 goes to the bars the selection covers. In F2, F4
 and F5, which work bar by bar, Shift+Left / Right still widens by bars.
-| Esc | Back to one selected note | Built (drops the bar range) |
+| Esc | Back to one selected note | Built |
 
 ### Lengths
 
@@ -330,13 +336,10 @@ other notes. The staff renders the function as its text (Editor Draft, Q5).
 ### Colour, in the same round
 
 - Non-diatonic notes (outside the key signature's scale; natural minor for
-  minor keys) are drawn in their own colour on the staff (EFS-1.9a).
-- Many colours do not show as chosen (Jim, 1 Dec 2026). The cause is not
-  known yet. One case is recorded in the code (`screen_theme.rs`,
-  `section_fill`): a faint see-through yellow over the blue-grey panel came
-  out grey, and was replaced by a solid colour. This is looked into first,
-  so the red of an overfull bar and the non-diatonic colour read as
-  intended.
+  minor keys) are drawn in a soft violet on the staff, accidentals included
+  (EFS-1.9a). Notes of a `notes midi_note` track never are.
+- Many colours did not show as chosen (Jim, 1 Dec 2026). A likely cause is
+  found and fixed; see Q19.
 
 ### Not in this proposal
 
@@ -409,3 +412,143 @@ different kinds?
 - Alternative: refuse a paste between lines of different kinds, with a
   message.
 - Raised: Claude, proposing bar editing, 1 Dec 2026.
+
+The questions below record choices Claude made while building bar editing
+(2 Dec 2026), where this sheet left something open. Each is built as
+described; Jim confirms or overturns it.
+
+**OPEN_QUESTION Q6 (2026-12-02 16:34):** Where does a longer note get its
+time from?
+- Built: from the rests after it in its bar, nearest first; a rest longer
+  than needed is shortened (and written as the fewest rests). Notes between
+  move later. Only when those rests are not enough is the bar over full and
+  held. The same holds for I (insert) and for pasted notes.
+- Context: the sheet says "a longer one may overfill it". Taking the time
+  from rests makes composing left to right work: after `P1:q r:h.`, I gives
+  `P1:q P1:q r:h` and not an over full bar.
+- Option: always hold the bar over full, as the sheet's words read most
+  strictly.
+
+**OPEN_QUESTION Q7 (2026-12-02 16:34):** Do 1 2 4 8 6 3 keep a note's dots?
+- Built: no. The key sets the plain value; `.` adds dots after.
+- Option: keep the dots, so 4 on a dotted half gives a dotted quarter.
+
+**OPEN_QUESTION Q8 (2026-12-02 16:34):** Does I copy the tie?
+- Built: the copy has the selected note's pitch or chord, length and marks,
+  but no tie; the tie belongs to the note it was written on.
+
+**OPEN_QUESTION Q9 (2026-12-02 16:34):** How is a bar held over full shown?
+- Built: all its notes are spread over the bar's usual width, a red line
+  marks where the bar normally ends, and the notes past it are red. The
+  header and message say `Bar 3 is over by a quarter note`.
+- Context: the sheet says the space between the barlines widens. Bars on
+  the staff have one width each, so a wider bar would move every bar after
+  it; spreading the notes keeps the staff still.
+- Option: draw the held bar wider than the others.
+
+**OPEN_QUESTION Q10 (2026-12-02 16:34):** What counts as leaving a held bar,
+and what do Ctrl+Z, Ctrl+Y and X do then?
+- Built: Ctrl+Left/Right, another mode, another track (Up/Down or a click),
+  another section's bar or note, F1 keys, K and F, C, B, N, Enter on a
+  library row, Ctrl+Y and Ctrl+S all ask first: X cuts the notes past the
+  end, D drops the changes to the over full bar, Esc keeps editing. After X
+  or D, what was asked for is done (the save too).
+- Ctrl+Z steps back through the held changes one by one; back at the line
+  as read, nothing is held. Ctrl+Y does nothing while a bar is held.
+- X keeps the part of a note that crosses the bar's end when that part is a
+  plain or dotted value; otherwise the note goes and rests fill the bar.
+- Quitting or opening another song counts a held bar as an unsaved edit and
+  asks, as for any unsaved edit.
+- Bar keys (Alt+I, Alt+Delete, Alt+D, Ctrl+Alt+arrows, %, { }), O, ( and E
+  are refused while a bar is held: "Make it fit first".
+
+**OPEN_QUESTION Q11 (2026-12-02 16:34):** What is copied as bars, and what
+as notes?
+- Built: when the selection starts at a bar's first note and ends at a
+  bar's last note, the copy is of bars, and a paste replaces as many bars
+  from the selected bar on (a bar of another meter is refused). Otherwise
+  it is notes, of one bar only, and a paste puts them after the selected
+  note.
+- Ctrl+X turns the selected notes into rests of the same lengths (marks and
+  ties taken off).
+- The system clipboard gets the notes as the copied line writes them
+  (`P1:h M3:h`, bars joined by ` | `), through `xclip`.
+- Notes copied from a sampled line (`:q`) paste only into a sampled line.
+  Notes written as a chord (`[P1 M3 P5]`) pasted into a single-note line
+  keep their lowest note.
+- Copied notes stay copied when another song is opened.
+
+**OPEN_QUESTION Q12 (2026-12-02 16:34):** Where are bar keys refused?
+- Built: Alt+I, Alt+Delete, Alt+D and Ctrl+Alt+arrows refuse bars inside
+  repeat signs ("take them off first (%)"), a section whose bars change
+  meter or that has a `meter_control` line, and removing every bar.
+- A sample source's new bar copies the chords of the bar beside it (a
+  sample source cannot hold rests).
+- A dynamics line gets a bar `r:w`. A dynamics element after it that took
+  its length from the bar before is not written out in full, so the song
+  file may refuse the change or read that element differently. Dynamics
+  lines are not edited in F3 yet; this was accepted to keep the step
+  small.
+- `%` puts signs round bars written on one text line only. `%` (off) and
+  `{` `}` need the same repeat group in every line of the section, since a
+  line that writes the bars out would come out of step.
+
+**OPEN_QUESTION Q13 (2026-12-02 16:34):** What may be wrapped in a function?
+- Built: single notes of one bar, none tied. The function goes where the
+  notes were, each note written in full inside it; the bar's time left over
+  is filled with rests after the function. A `fit` function that would make
+  the bar longer is refused, not held. `fitBar` and `euclid` need the whole
+  bar selected; `euclid` spreads the first selected note's pitch.
+
+**OPEN_QUESTION Q14 (2026-12-02 16:34):** What does `)` give for a triplet?
+- Built: each note of `trp` comes back at its written value (two thirds
+  longer than it plays), so `trp(q q q)` gives three quarters; the bar takes
+  the time from the rests after it (Q6) or is held. A `fit` note that is no
+  plain or dotted value is refused, with the advice to edit as text.
+- Option: keep the place each note now falls on, which a triplet's notes
+  cannot do with plain values.
+
+**OPEN_QUESTION Q15 (2026-12-02 16:34):** How does an edit write a note?
+- Built: a changed note is written in full, `P5:q>`, even where it was
+  written `P5q` or with its length left off. A note inside a function keeps
+  its own text but what it plays or its marks (`trp(P1:q M3 P5)` →
+  `trp(P1:q P4 P5)`); its length cannot change there (")" first).
+- Notes given by `euclid`, or by a function played again with `/`, are not
+  edited one by one: E edits them as text, or `)` writes them out.
+
+**OPEN_QUESTION Q16 (2026-12-02 16:34):** Where does O put the octave
+annotation?
+- Built: on the word right before the selected note's text: none, `+8va`,
+  `-8va`, `loco`, none. As the notation defines, it moves every note after
+  it until the next annotation, not only the selected note.
+
+**OPEN_QUESTION Q17 (2026-12-02 16:34):** How do the marks act on several
+selected notes?
+- Built: `'` `_` `^` `~` go on every selected note, or off when every one
+  has the mark. `>` and `<` go round from the first selected note's level
+  (none, `>`, `>>`; none, `<`, `<<`) and set that level on all. Rests in the
+  selection are passed over, except for `^`.
+
+**OPEN_QUESTION Q18 (2026-12-02 16:34):** What does a new line of a track
+with no line get as its `tonic_octave`?
+- Built: as Song Notation, section 4 says for any new line: the tonic
+  nearest the middle of the clef's staff. In C major on a bass clef that is
+  C3 (`tonic_octave 3`), next to D3, the middle line. A line written with
+  rests only gets its `tonic_octave` when its first note is written.
+
+**OPEN_QUESTION Q19 (2026-12-02 16:34):** Why did colours not show as
+chosen?
+- Found: every colour is given in linear light (`screen_theme::srgb`) and
+  needs a frame drawn in an sRGB format to come out as chosen. The renderer
+  took wgpu's default surface format, which on some Vulkan drivers is a
+  plain one (`Bgra8Unorm`); then every colour shows darker and greyer, and a
+  faint see-through colour turns grey, as Jim saw.
+- Built: the renderer now always draws in an sRGB format: the surface's own
+  sRGB format when it offers one, else an sRGB view of the plain one. The
+  start-up line printed in the terminal names both (`surface format …,
+  drawn as …`).
+- Not tested on the screen: the CPU preview (`screen_preview`) always
+  encodes to sRGB, so it showed the colours right before and after. Jim to
+  check the window: if the start-up line said `Bgra8Unorm` before this
+  change, this was the cause.
+

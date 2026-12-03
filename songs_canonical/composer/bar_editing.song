@@ -1,0 +1,64 @@
+# Read by crates/composer (session/edit_tests.rs, the tests of F3 bar editing).
+# One section per case, found by its name: lengths, rests, kept text (a comment, a function, repeat signs), bars, a second key, an empty track.
+song "Bar editing"
+
+track "Clock"
+  type clock_and_transport
+
+track "Keys"
+  type poly_voice
+  notes pitched
+  clef treble
+  lead
+
+track "Bass"
+  type mono_voice
+  notes pitched
+  clef bass
+
+song_composition
+  key C major  meter 4/4  tempo 120 beats/min
+  "Lengths"
+  "Rests"
+  "Kept"
+  "Repeated"
+  "Bars"
+  "In G"
+  "Empty"
+song_composition_close
+
+section "Lengths"  key C major
+  meter 4/4
+  line "Keys"  tonic_octave 4  | I:w | V:w |
+  line "Bass"  tonic_octave 2  | P1:q P5 M3 P5 | P1:w |
+
+section "Rests"  key C major
+  meter 4/4
+  line "Keys"  tonic_octave 4  | I:w |
+  line "Bass"  tonic_octave 2  | P1:q r:q r:h |
+
+section "Kept"  key C major
+  meter 4/4
+  line "Keys"  tonic_octave 4  | I:w | IV:w |
+  line "Bass"  tonic_octave 2  | trp(P1:q M3 P5) P5:h |
+# a comment between the text lines of the bass line, which stays
+                               | P4:q / / / |
+
+section "Repeated"  key C major
+  meter 4/4
+  line "Keys"  tonic_octave 4  |% I:w | V:w %|
+  line "Bass"  tonic_octave 2  |% P1:h P5 | P5:w %|
+
+section "Bars"  key C major
+  meter 4/4
+  line "Keys"  tonic_octave 4  | I:w | IV:w | V:w |
+  line "Bass"  tonic_octave 2  | P1:w | P4:h / | P5:w |
+
+section "In G"  key G major
+  meter 4/4
+  line "Keys"  tonic_octave 4  | I:w |
+  line "Bass"  tonic_octave 2  | P1:h M3 |
+
+section "Empty"  key C major
+  meter 4/4
+  line "Keys"  tonic_octave 4  | I:w |

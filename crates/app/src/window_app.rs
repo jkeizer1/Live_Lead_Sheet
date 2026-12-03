@@ -326,11 +326,12 @@ impl OpenWindow {
             Some(workspace) => action_for(code, self.modifiers, &workspace.session),
             None => action_without_song(code, self.modifiers),
         };
-        // An F1 dialog is open: a key with no action of its own types text.
+        // An F1 dialog, or a field at the bottom of the screen, is open: a
+        // key with no action of its own types text.
         if action.is_none()
             && !self.modifiers.control_key()
             && let Some(workspace) = self.workspace.as_mut()
-            && workspace.session.arrange_has_dialog()
+            && (workspace.session.arrange_has_dialog() || workspace.session.has_text_field())
         {
             if let Some(typed) = text {
                 workspace.session.type_text(typed);
@@ -628,11 +629,17 @@ impl OpenWindow {
     fn open_song_with(&mut self, path: &Path, studio_path: Option<&Path>) {
         match load_song(path, studio_path) {
             Ok(loaded) => {
+                // Notes copied in the old song can be pasted in the new one.
+                let clip = self
+                    .workspace
+                    .as_ref()
+                    .and_then(|workspace: &Workspace| workspace.session.clip().cloned());
                 // The old workspace drops first, closing its MIDI ports and
                 // silencing its notes, so the new one can open the same names.
                 self.workspace = None;
                 self.repair = None;
                 let mut workspace: Workspace = Workspace::open(loaded);
+                workspace.session.set_clip(clip);
                 workspace
                     .session
                     .say(MessageKind::Done, format!("Opened {}.", short_name(path)));

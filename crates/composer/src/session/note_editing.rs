@@ -1,0 +1,614 @@
+//! The Section Editor's note and bar editing (Editor Cheat Sheet, "Bar
+//! editing in F3"): selecting notes, the edits of the selected line's work
+//! copy, and the bar held in the editor while it is over full.
+//!
+//! An edit is made on the work copy of the selected line. When every bar
+//! fits, the work copy is written into the song text at once, changing
+//! only what changed, and is one step for Ctrl+Z. When a bar is over full
+//! it is held: the staff shows the work copy, with the notes past the
+//! bar's end in red, and the song text keeps the bar as it was until the
+//! bar fits again. Each held step is one step for Ctrl+Z too.
+
+use super::{Command, Mode, Session};
+use crate::line_edit::WorkLine;
+use crate::note_edits::{
+    NoteRange, change_length, delete, fit_bar, insert_copy, length_words, mark_words, toggle_mark,
+};
+use crate::session::MessageKind;
+use crate::session_music::Target;
+use crate::timeline::{EntryView, work_views};
+use crate::work_music::{move_notes, move_to_chord_tones, toggle_rests, work_line_of, write_work};
+use vocabulary::song::{Section, Track};
+
+pub(super) use super::bar_editing::Clip;
+pub(super) use super::text_entry::TextEntry;
+
+/// The selected line, held in the editor while a bar is over full: the
+/// work copy shown on the staff, and the line as read that it is written
+/// against once every bar fits.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HeldLine {
+    /// The entry and the voice track (index in the timeline's tracks).
+    pub entry: usize,
+    pub track: usize,
+    pub section_name: String,
+    original: WorkLine,
+    pub work: WorkLine,
+    /// Earlier work copies, for Ctrl+Z; the first is the line as read.
+    history: Vec<WorkLine>,
+}
+
+/// What leaving a held bar waits for while it is asked about.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Leave {
+    Command(Command),
+    Save,
+}
+
+impl Session {
+    /// The line held in the editor while a bar is over full.
+    #[must_use]
+    pub fn held(&self) -> Option<&HeldLine> {
+        self.held.as_ref()
+    }
+
+    /// "Bar 3 is over by a quarter note", while a bar is held.
+    #[must_use]
+    pub fn held_description(&self) -> Option<String> {
+        let held: &HeldLine = self.held.as_ref()?;
+        let bar_index: usize = held.work.first_overfull_bar()?;
+        Some(format!(
+            "Bar {} is over by {}",
+            bar_index + 1,
+            song_text::length_words::describe_length(held.work.over_ticks(bar_index)).description
+        ))
+    }
+
+    /// Whether the question about leaving a held bar is open: then X cuts,
+    /// D drops and Esc keeps editing.
+    #[must_use]
+    pub fn leave_question_open(&self) -> bool {
+        self.leave.is_some()
+    }
+
+    /// Asks before saving while a bar is held. True when the song may be
+    /// saved now; otherwise the question is asked and the save waits for
+    /// its answer (`take_save_request`).
+    pub fn request_save(&mut self) -> bool {
+        if self.held.is_none() {
+            return true;
+        }
+        self.ask_leave(Leave::Save);
+        false
+    }
+
+    /// A save that waited for a held bar to be settled, once.
+    pub fn take_save_request(&mut self) -> bool {
+        std::mem::take(&mut self.save_requested)
+    }
+
+    /// Song text copied with Ctrl+C or Ctrl+X, for the system clipboard,
+    /// once.
+    pub fn take_clipboard_text(&mut self) -> Option<String> {
+        self.clipboard_text.take()
+    }
+
+    /// The selected notes, as a range of the line's elements.
+    pub(super) fn note_range(&self) -> NoteRange {
+        NoteRange {
+            first: self.selection.element.min(self.selection.last_element),
+            last: self.selection.element.max(self.selection.last_element),
+        }
+    }
+
+    /// Selects `range`, with the bars it covers.
+    pub(super) fn select_notes(&mut self, range: NoteRange) {
+        let elements: Vec<(usize, usize)> = self.track_elements();
+        let bar_of = |element: usize| -> Option<usize> {
+            elements
+                .iter()
+                .find(|(_, index)| *index == element)
+                .map(|(bar, _)| *bar)
+        };
+        let count: usize = elements.len();
+        let first: usize = range.first.min(count.saturating_sub(1));
+        let last: usize = range.last.clamp(first, count.saturating_sub(1));
+        self.selection.element = first;
+        self.selection.last_element = last;
+        if let Some(bar) = bar_of(first) {
+            self.selection.first_bar = bar;
+        }
+        if let Some(bar) = bar_of(last) {
+            self.selection.last_bar = bar.max(self.selection.first_bar);
+        }
+    }
+
+    // ---- Selecting -------------------------------------------------------
+
+    /// Shift+Right adds the next note to the selection; Shift+Left takes
+    /// the last one off.
+    pub(super) fn extend_notes(&mut self, delta: isize) {
+        let count: usize = self.track_elements().len();
+        let range: NoteRange = self.note_range();
+        let last: usize = if delta > 0 {
+            (range.last + 1).min(count.saturating_sub(1))
+        } else {
+            range.last.saturating_sub(1).max(range.first)
+        };
+        self.select_notes(NoteRange {
+            first: range.first,
+            last,
+        });
+    }
+
+    /// Alt+Shift+Right adds the next bar to the selection; Alt+Shift+Left
+    /// takes the last bar off.
+    pub(super) fn extend_note_bars(&mut self, delta: isize) {
+        let elements: Vec<(usize, usize)> = self.track_elements();
+        let bar_count: usize = self
+            .timeline
+            .entries
+            .get(self.selection.entry)
+            .map_or(0, EntryView::bar_count);
+        let Some(last_bar) = self
+            .selection
+            .last_bar
+            .checked_add_signed(delta)
+            .filter(|bar| *bar < bar_count && *bar >= self.selection.first_bar)
+        else {
+            return;
+        };
+        let Some(first_of_first_bar) = elements
+            .iter()
+            .find(|(bar, _)| *bar == self.selection.first_bar)
+            .map(|(_, element)| *element)
+        else {
+            return;
+        };
+        let last: usize = elements
+            .iter()
+            .filter(|(bar, _)| *bar == last_bar)
+            .map(|(_, element)| *element)
+            .max()
+            .unwrap_or(first_of_first_bar);
+        self.select_notes(NoteRange {
+            first: first_of_first_bar,
+            last,
+        });
+        self.selection.last_bar = last_bar;
+        self.refresh_preview_if_browsing();
+    }
+
+    /// Alt+Left and Alt+Right: the first note of the previous or next bar,
+    /// round the section.
+    pub(super) fn step_note_bar(&mut self, delta: isize) {
+        let elements: Vec<(usize, usize)> = self.track_elements();
+        let bar_count: usize = self
+            .timeline
+            .entries
+            .get(self.selection.entry)
+            .map_or(0, EntryView::bar_count);
+        let (Ok(count), Ok(bar)) = (
+            isize::try_from(bar_count),
+            isize::try_from(self.selection.first_bar),
+        ) else {
+            return;
+        };
+        if count == 0 {
+            return;
+        }
+        let new_bar: usize = usize::try_from((bar + delta).rem_euclid(count)).unwrap_or(0);
+        if let Some((_, element)) = elements.iter().find(|(bar, _)| *bar == new_bar) {
+            self.select_notes(NoteRange::one(*element));
+        } else {
+            self.selection.first_bar = new_bar;
+            self.selection.last_bar = new_bar;
+        }
+    }
+
+    /// Home, End: the first or last note of the bar; with Ctrl, of the
+    /// section.
+    pub(super) fn note_edge(&mut self, end: bool, section: bool) {
+        let elements: Vec<(usize, usize)> = self.track_elements();
+        let in_scope: Vec<usize> = elements
+            .iter()
+            .filter(|(bar, _)| section || *bar == self.selection.first_bar)
+            .map(|(_, element)| *element)
+            .collect();
+        let chosen: Option<&usize> = if end {
+            in_scope.last()
+        } else {
+            in_scope.first()
+        };
+        if let Some(element) = chosen {
+            self.select_notes(NoteRange::one(*element));
+        }
+    }
+
+    // ---- Editing ---------------------------------------------------------
+
+    /// The Section Editor's edits of notes and bars.
+    pub(super) fn note_command(&mut self, command: Command) {
+        self.drop_preview();
+        if self.mode != Mode::SectionEditor
+            && !matches!(command, Command::HeldCut | Command::HeldDrop)
+        {
+            self.say(
+                MessageKind::Problem,
+                String::from("Notes and bars are edited in F3 Section Editor."),
+            );
+            return;
+        }
+        match command {
+            Command::Length(key) => self.edit_notes(
+                &format!("Selected notes {}", length_words(key)),
+                |_, work, range| change_length(work, range, key).map(|()| range),
+            ),
+            Command::InsertNote { before } => self.edit_notes(
+                "Note inserted, a copy of the one selected",
+                |_, work, range| {
+                    let at: usize = if before { range.first } else { range.last };
+                    insert_copy(work, at, before).map(NoteRange::one)
+                },
+            ),
+            Command::DeleteNotes { backspace } => {
+                self.edit_notes("Selected notes removed", |_, work, range| {
+                    delete(work, range, backspace).map(NoteRange::one)
+                });
+            }
+            Command::Mark(mark) => self.edit_notes(
+                &format!("{} on the selected notes", mark_words(mark)),
+                |_, work, range| toggle_mark(work, range, mark).map(|()| range),
+            ),
+            Command::ToggleRest => {
+                self.edit_notes("Rests and notes changed over", |target, work, range| {
+                    toggle_rests(target, work, range).map(|_| range)
+                });
+            }
+            Command::Move(step) => self.edit_notes(
+                &format!("Selected notes moved {}", step.describe()),
+                |target, work, range| move_notes(target, work, range, step).map(|_| range),
+            ),
+            Command::ChordTone(steps) => {
+                let direction: &str = if steps >= 0 { "up" } else { "down" };
+                self.edit_notes(
+                    &format!(
+                        "Selected notes moved {direction} {} chord tones",
+                        steps.unsigned_abs()
+                    ),
+                    |target, work, range| {
+                        move_to_chord_tones(target, work, range, steps).map(|_| range)
+                    },
+                );
+            }
+            Command::HeldCut => self.settle_held(true),
+            Command::HeldDrop => self.settle_held(false),
+            other => self.bar_command(other),
+        }
+    }
+
+    /// Makes `edit` on the work copy of the selected line, then writes it,
+    /// or holds it while a bar is over full. `edit` returns the notes to
+    /// select after it.
+    pub(super) fn edit_notes(
+        &mut self,
+        what: &str,
+        edit: impl FnOnce(&Target<'_>, &mut WorkLine, NoteRange) -> Result<NoteRange, String>,
+    ) {
+        let range: NoteRange = self.note_range();
+        let held: Option<HeldLine> = self.held.clone();
+        let entry: usize = self.selection.entry;
+        let track: usize = self.selection.track;
+        // A track with no line yet shows no notes to select: its rests are
+        // those of the selected bar.
+        let no_line_bar: Option<usize> = self
+            .track_elements()
+            .is_empty()
+            .then_some(self.selection.first_bar);
+        let result: Result<(WorkLine, WorkLine, NoteRange), String> = self.with_target(|target| {
+            let (original, mut work): (WorkLine, WorkLine) = match held {
+                Some(held) if held.entry == entry && held.track == track => {
+                    (held.original, held.work)
+                }
+                _ => {
+                    let work: WorkLine = work_line_of(target)?;
+                    (work.clone(), work)
+                }
+            };
+            let count: usize = work.element_count();
+            if count == 0 {
+                return Err(String::from("the line has no notes or rests here"));
+            }
+            let range: NoteRange = match no_line_bar {
+                Some(bar_index) => NoteRange::one(work.index_of(bar_index, 0).min(count - 1)),
+                None => NoteRange {
+                    first: range.first.min(count - 1),
+                    last: range.last.min(count - 1),
+                },
+            };
+            let selected: NoteRange = edit(target, &mut work, range)?;
+            Ok((original, work, selected))
+        });
+        match result {
+            Ok((original, work, selected)) => self.keep_work(original, work, selected, what),
+            Err(why) => self.say(MessageKind::Problem, format!("{why}.")),
+        }
+    }
+
+    /// Writes the work copy, or holds it while a bar is over full.
+    fn keep_work(&mut self, original: WorkLine, work: WorkLine, selected: NoteRange, what: &str) {
+        if work.first_overfull_bar().is_some() {
+            let mut history: Vec<WorkLine> = self
+                .held
+                .as_ref()
+                .map_or_else(|| vec![original.clone()], |held| held.history.clone());
+            if let Some(held) = &self.held {
+                history.push(held.work.clone());
+            }
+            let section_name: String = self
+                .timeline
+                .entries
+                .get(self.selection.entry)
+                .map_or_else(String::new, |entry: &EntryView| entry.section_name.clone());
+            self.held = Some(HeldLine {
+                entry: self.selection.entry,
+                track: self.selection.track,
+                section_name,
+                original,
+                work,
+                history,
+            });
+            self.rebuild_timeline();
+            self.select_notes(selected);
+            let held: String = self.held_description().unwrap_or_default();
+            self.say(
+                MessageKind::Problem,
+                format!(
+                    "{what}. {held}: shorten or remove notes until it fits. It is not in the \
+                     song file until then."
+                ),
+            );
+            return;
+        }
+        let written: Result<String, String> =
+            self.with_target(|target| write_work(target, &original, &work));
+        match written {
+            Ok(text) => {
+                self.held = None;
+                self.take(text, what);
+                self.select_notes(selected);
+            }
+            Err(why) => self.say(MessageKind::Problem, format!("{what}: not done. {why}.")),
+        }
+    }
+
+    /// Ctrl+Z while a bar is held: the work copy before the last step.
+    pub(super) fn undo_held(&mut self) {
+        let Some(held) = self.held.as_mut() else {
+            return;
+        };
+        let Some(previous) = held.history.pop() else {
+            return;
+        };
+        let back_to_file: bool = previous == held.original;
+        held.work = previous;
+        if back_to_file {
+            self.held = None;
+        }
+        self.rebuild_timeline();
+        self.clamp_selection();
+        self.select_notes(self.note_range());
+        self.say(
+            MessageKind::Done,
+            String::from("Undone: the last change to the held bar."),
+        );
+    }
+
+    /// Puts the held line's work copy on the timeline, in place of the line
+    /// as read.
+    pub(super) fn show_held(&mut self) {
+        let Some(held) = &self.held else {
+            return;
+        };
+        let Some(section) = self.section_of_entry(held.entry) else {
+            return;
+        };
+        let Some(track) = self.voice_track(held.track) else {
+            return;
+        };
+        let views = work_views(
+            section,
+            track,
+            self.document.song().numeral_standard(),
+            &held.work,
+        );
+        let track_index: usize = held.track;
+        if let Some(entry) = self.timeline.entries.get_mut(held.entry) {
+            for (bar, elements) in entry.bars.iter_mut().zip(views) {
+                if let Some(track_bar) = bar.tracks.get_mut(track_index) {
+                    track_bar.has_line = true;
+                    track_bar.elements = elements;
+                }
+            }
+        }
+    }
+
+    /// The section as entry `entry` plays it.
+    pub(super) fn section_of_entry(&self, entry: usize) -> Option<&Section> {
+        let view: &EntryView = self.timeline.entries.get(entry)?;
+        let playing_before: usize = self.timeline.entries[..entry]
+            .iter()
+            .filter(|entry: &&EntryView| !entry.muted)
+            .count();
+        let sections: &[Section] = self.document.song().sections();
+        if view.muted {
+            sections
+                .iter()
+                .find(|section: &&Section| section.name() == view.section_name)
+        } else {
+            sections.get(playing_before)
+        }
+    }
+
+    /// The voice track at `index` among the song's voice tracks.
+    pub(super) fn voice_track(&self, index: usize) -> Option<&Track> {
+        self.document
+            .song()
+            .tracks()
+            .iter()
+            .filter(|track: &&Track| {
+                matches!(track.kind(), vocabulary::song::TrackKind::Voice { .. })
+            })
+            .nth(index)
+    }
+
+    // ---- Leaving a held bar ------------------------------------------------
+
+    /// Whether `command` leaves the held line (another section, track or
+    /// mode).
+    fn leaves_held(&self, command: Command) -> bool {
+        let Some(held) = &self.held else {
+            return false;
+        };
+        match command {
+            Command::SetMode(mode) => mode != Mode::SectionEditor,
+            Command::SelectTrack(track) => track != held.track,
+            Command::Up | Command::Down => self.pane == super::Pane::Main,
+            Command::SelectElement { entry, track, .. } => {
+                entry != held.entry || track != held.track
+            }
+            Command::SelectBar { entry, .. } => entry != held.entry,
+            Command::StepSection(_)
+            | Command::SelectEntry(_)
+            | Command::Arrange(_)
+            | Command::ArrangeClick { .. }
+            | Command::AskDeleteSection
+            | Command::KeyBySemitones(_)
+            | Command::KeyByFifths(_)
+            | Command::ConvertLineForm
+            | Command::BassFromRoots
+            | Command::Commit
+            | Command::Redo
+            | Command::NewSectionFromProgression => true,
+            _ => false,
+        }
+    }
+
+    fn ask_leave(&mut self, leave: Leave) {
+        self.leave = Some(leave);
+        let held: String = self.held_description().unwrap_or_default();
+        self.say(
+            MessageKind::Problem,
+            format!(
+                "{held}. X cuts the notes past its end, D drops the changes to the bar, Esc \
+                 keeps editing."
+            ),
+        );
+    }
+
+    /// Takes `command` first when a held bar is asked about, or would be
+    /// left, or a chooser or text entry is open. True when it was taken.
+    pub(super) fn held_or_entry_takes(&mut self, command: Command) -> bool {
+        if self.entry.is_some() {
+            return self.entry_takes(command);
+        }
+        if self.leave.is_some() {
+            match command {
+                Command::HeldCut | Command::HeldDrop => return false,
+                Command::Cancel => {
+                    self.leave = None;
+                    self.say(
+                        MessageKind::Done,
+                        String::from("Still editing the held bar."),
+                    );
+                }
+                _ => self.ask_leave(self.leave.unwrap_or(Leave::Save)),
+            }
+            return true;
+        }
+        if self.leaves_held(command) {
+            self.ask_leave(Leave::Command(command));
+            return true;
+        }
+        false
+    }
+
+    /// X or D, asked when leaving a held bar: the notes past the end of
+    /// each over full bar cut off, or each over full bar back as read. Then
+    /// what was waiting is done.
+    fn settle_held(&mut self, cut: bool) {
+        let Some(held) = self.held.clone() else {
+            self.leave = None;
+            return;
+        };
+        let mut work: WorkLine = held.work.clone();
+        for bar_index in 0..work.bars.len() {
+            if work.over_ticks(bar_index) == 0 {
+                continue;
+            }
+            if cut {
+                let length_ticks: u64 = work.bar_lengths_ticks[bar_index];
+                let mut start_ticks: u64 = 0;
+                let mut kept = Vec::new();
+                for mut element in work.bars[bar_index].drain(..) {
+                    let end_ticks: u64 = start_ticks + element.written.length_ticks;
+                    if end_ticks <= length_ticks {
+                        kept.push(element);
+                    } else if start_ticks < length_ticks
+                        && note_spelling::note_value::NoteValue::from_ticks(
+                            length_ticks - start_ticks,
+                        )
+                        .is_some()
+                    {
+                        // A note across the end keeps what fits, when that
+                        // is a value of its own.
+                        element.written.length_ticks = length_ticks - start_ticks;
+                        element.written.tied_to_next = false;
+                        kept.push(element);
+                    }
+                    start_ticks = end_ticks;
+                }
+                work.bars[bar_index] = kept;
+                if let Err(why) = fit_bar(&mut work, bar_index, 0) {
+                    self.say(MessageKind::Problem, format!("{why}."));
+                    return;
+                }
+            } else {
+                work.bars[bar_index].clone_from(&held.original.bars[bar_index]);
+            }
+        }
+        crate::note_edits::clear_broken_ties(&mut work);
+        let leave: Option<Leave> = self.leave.take();
+        let what: &str = if cut {
+            "Notes past the bar's end cut"
+        } else {
+            "Changes to the over full bar dropped"
+        };
+        if work == held.original {
+            self.held = None;
+            self.rebuild_timeline();
+            self.clamp_selection();
+            self.say(MessageKind::Done, format!("{what}."));
+        } else {
+            let written: Result<String, String> =
+                self.with_target(|target| write_work(target, &held.original, &work));
+            match written {
+                Ok(text) => {
+                    self.held = None;
+                    self.take(text, what);
+                }
+                Err(why) => {
+                    self.say(MessageKind::Problem, format!("{what}: not done. {why}."));
+                    return;
+                }
+            }
+        }
+        self.clamp_selection();
+        self.select_notes(self.note_range());
+        match leave {
+            Some(Leave::Command(command)) => self.handle(command),
+            Some(Leave::Save) => self.save_requested = true,
+            None => {}
+        }
+    }
+}

@@ -88,6 +88,13 @@ pub fn derived_note() -> [f32; 4] {
     srgb(134, 168, 146)
 }
 
+/// A note outside the key signature's scale (EFS-1.9a): a soft violet,
+/// apart from the notes' grey, the derived green and the problem red.
+#[must_use]
+pub fn non_diatonic_note() -> [f32; 4] {
+    srgb(176, 150, 214)
+}
+
 /// The keyboard's focus: which pane the arrows act in.
 #[must_use]
 pub fn focus_edge() -> [f32; 4] {

@@ -121,7 +121,8 @@ pub fn value_text(value: NoteValue) -> String {
 }
 
 /// `>`, `>>`, `'`, `_`, `^` and `~`, in the order the notation fixes.
-fn marks_text(marks: ElementMarks, tied_to_next: bool) -> String {
+#[must_use]
+pub fn marks_text(marks: ElementMarks, tied_to_next: bool) -> String {
     let mut text: String = String::new();
     text.push_str(match marks.accent() {
         AccentLevel::Normal => "",

@@ -130,6 +130,63 @@ struct WrittenElement {
     tied_to_next: bool,
     contents_text: Option<String>,
     from_source: bool,
+    /// Where the element's own text is, for an editor that changes one
+    /// element and leaves the rest of the line as written.
+    written_at: Option<WrittenAt>,
+}
+
+/// An element's own text: character positions in the text being read, and
+/// what it takes from the elements before it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct WrittenAt {
+    start: usize,
+    end: usize,
+    writes_length: bool,
+    plays_same: bool,
+}
+
+impl WrittenAt {
+    fn shifted(self, characters: usize) -> WrittenAt {
+        WrittenAt {
+            start: self.start + characters,
+            end: self.end + characters,
+            ..self
+        }
+    }
+}
+
+/// How an element stands in the text of its bar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ElementForm {
+    /// One element, written by itself: `P5:q>`.
+    Single,
+    /// One of the elements written inside a group or function:
+    /// `trp(P1:q M3 P5)`, `P1:fitQ(e e e)`.
+    InGroup,
+    /// One of the elements `euclid` spreads over its bar.
+    Euclid,
+    /// One of the elements of a function played again by an element that
+    /// writes no length (`/`, `P5`): its notes are not written here.
+    Replayed,
+}
+
+/// Where a placed element is written in its bar's text: byte ranges in the
+/// text handed to [`parse_bar_spans`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ElementSpan {
+    /// The whole element as written, or the whole group or function it
+    /// belongs to.
+    pub token: std::ops::Range<usize>,
+    /// The element's own text inside a group; the same as `token` for a
+    /// single element; `None` when it has no text of its own (euclid, or a
+    /// function played again).
+    pub own: Option<std::ops::Range<usize>>,
+    pub form: ElementForm,
+    /// Whether its own text writes its length; one that does not takes the
+    /// length written before it.
+    pub writes_length: bool,
+    /// Whether it plays what the sounding element before it played (`/`).
+    pub plays_same: bool,
 }
 
 /// What a group does to the natural length of what is inside it.
@@ -159,9 +216,46 @@ pub fn parse_bar(
     if notation == BarNotation::Dynamics {
         return parse_dynamics_bar(bar_text, bar_number, bar_meter, carry);
     }
+    parse_bar_spans(bar_text, bar_number, bar_meter, notation, carry).map(
+        |spanned: Vec<(BarElement, ElementSpan)>| {
+            spanned.into_iter().map(|(element, _)| element).collect()
+        },
+    )
+}
+
+/// [`parse_bar`] for a rhythm or song line, each element with where it is
+/// written in `bar_text`: what an editor needs to change one element and
+/// leave the rest of the bar as the musician wrote it.
+///
+/// # Errors
+///
+/// As [`parse_bar`]; a dynamics bar is refused, since its elements are read
+/// as a whole.
+pub fn parse_bar_spans(
+    bar_text: &str,
+    bar_number: usize,
+    bar_meter: TimeSignature,
+    notation: BarNotation,
+    carry: &mut LineCarry,
+) -> Result<Vec<(BarElement, ElementSpan)>, String> {
+    if notation == BarNotation::Dynamics {
+        return Err(String::from(
+            "internal error: a dynamics bar is read as a whole, with no element spans",
+        ));
+    }
     let bar_length_ticks: u64 = bar_meter.bar_length().ticks();
     let mut cursor: Cursor = Cursor::new(bar_text);
+    // The byte where each character starts, and the end: spans leave this
+    // module as byte ranges of `bar_text`.
+    let byte_of: Vec<usize> = bar_text
+        .char_indices()
+        .map(|(byte, _)| byte)
+        .chain(std::iter::once(bar_text.len()))
+        .collect();
+    let bytes =
+        |start: usize, end: usize| -> std::ops::Range<usize> { byte_of[start]..byte_of[end] };
     let mut placed: Vec<BarElement> = Vec::new();
+    let mut spans: Vec<ElementSpan> = Vec::new();
     let mut position_subticks: u64 = 0;
 
     loop {
@@ -172,6 +266,7 @@ pub fn parse_bar(
         if cursor.peek().is_none() {
             break;
         }
+        let token_start: usize = cursor.position;
         if notation == BarNotation::SongLine && cursor.element_text().contains(":euclid(") {
             if !placed.is_empty() {
                 return Err(format!(
@@ -181,49 +276,61 @@ pub fn parse_bar(
             }
             let mut euclid: Vec<BarElement> =
                 parse_euclid_bar(&mut cursor, bar_number, bar_length_ticks)?;
+            let token: std::ops::Range<usize> = bytes(token_start, cursor.position);
             for element in &mut euclid {
                 element.octave_shift_octaves = carry.octave_shift_octaves;
             }
-            return Ok(euclid);
+            return Ok(euclid_spans(euclid, &token));
         }
         let placed_before: usize = placed.len();
-        let function: Option<(GroupLength, Vec<WrittenElement>)> =
+        let function: Option<(GroupLength, Vec<WrittenElement>, ElementForm)> =
             if notation == BarNotation::SongLine {
                 parse_song_function(&mut cursor, bar_length_ticks, carry)?
             } else {
                 None
             };
-        let group: Option<(GroupLength, Vec<WrittenElement>)> = if function.is_some() {
+        let group: Option<(GroupLength, Vec<WrittenElement>, ElementForm)> = if function.is_some() {
             function
         } else if cursor.starts_with("trp") || cursor.starts_with("fit") {
-            Some(parse_standalone_group(
-                &mut cursor,
-                bar_length_ticks,
-                notation,
-                carry,
-            )?)
+            let (group_length, inner): (GroupLength, Vec<WrittenElement>) =
+                parse_standalone_group(&mut cursor, bar_length_ticks, notation, carry)?;
+            Some((group_length, inner, ElementForm::InGroup))
         } else {
             None
         };
-        if let Some((group_length, inner)) = group {
-            let group_subticks: u64 = group_length_subticks(group_length, &inner, bar_number)?;
-            placed.extend(place(
-                position_subticks,
-                group_subticks,
-                &inner,
-                bar_number,
-            )?);
-            position_subticks += group_subticks;
-        } else {
-            let element: WrittenElement = parse_element(&mut cursor, notation, carry)?;
-            let element_subticks: u64 = element.length_subticks;
-            placed.extend(place(
-                position_subticks,
-                element_subticks,
-                &[element],
-                bar_number,
-            )?);
-            position_subticks += element_subticks;
+        let (written, form): (Vec<WrittenElement>, ElementForm) =
+            if let Some((group_length, inner, form)) = group {
+                let group_subticks: u64 = group_length_subticks(group_length, &inner, bar_number)?;
+                placed.extend(place(
+                    position_subticks,
+                    group_subticks,
+                    &inner,
+                    bar_number,
+                )?);
+                position_subticks += group_subticks;
+                (inner, form)
+            } else {
+                let element: WrittenElement = parse_element(&mut cursor, notation, carry)?;
+                let element_subticks: u64 = element.length_subticks;
+                placed.extend(place(
+                    position_subticks,
+                    element_subticks,
+                    std::slice::from_ref(&element),
+                    bar_number,
+                )?);
+                position_subticks += element_subticks;
+                (vec![element], ElementForm::Single)
+            };
+        let token: std::ops::Range<usize> = bytes(token_start, cursor.position);
+        for element in &written {
+            let own: Option<WrittenAt> = element.written_at;
+            spans.push(ElementSpan {
+                token: token.clone(),
+                own: own.map(|at: WrittenAt| bytes(at.start, at.end)),
+                form,
+                writes_length: own.is_some_and(|at: WrittenAt| at.writes_length),
+                plays_same: own.is_some_and(|at: WrittenAt| at.plays_same),
+            });
         }
         // The octave annotation in force when the element was written.
         for element in &mut placed[placed_before..] {
@@ -232,7 +339,30 @@ pub fn parse_bar(
     }
 
     check_bar_is_full(&placed, position_subticks, bar_number, bar_meter, notation)?;
-    Ok(placed)
+    Ok(placed.into_iter().zip(spans).collect())
+}
+
+/// The elements `euclid` gives, each spanning the whole function: none has
+/// text of its own.
+fn euclid_spans(
+    euclid: Vec<BarElement>,
+    token: &std::ops::Range<usize>,
+) -> Vec<(BarElement, ElementSpan)> {
+    euclid
+        .into_iter()
+        .map(|element: BarElement| {
+            (
+                element,
+                ElementSpan {
+                    token: token.clone(),
+                    own: None,
+                    form: ElementForm::Euclid,
+                    writes_length: true,
+                    plays_same: false,
+                },
+            )
+        })
+        .collect()
 }
 
 /// The bar has elements and they add up exactly to the length of its meter.
@@ -725,7 +855,7 @@ fn parse_song_function(
     cursor: &mut Cursor,
     bar_length_ticks: u64,
     carry: &mut LineCarry,
-) -> Result<Option<(GroupLength, Vec<WrittenElement>)>, String> {
+) -> Result<Option<(GroupLength, Vec<WrittenElement>, ElementForm)>, String> {
     // A group standing alone (`trp(F2:q A2:q C2:q)`) is no function form:
     // the group parser reads it.
     if cursor.starts_with("trp") || cursor.starts_with("fit") {
@@ -740,6 +870,8 @@ fn parse_song_function(
     if cursor.peek() == Some(':') {
         cursor.next();
     }
+    // Where the function's text starts, for the places of its elements.
+    let function_start: usize = cursor.position;
     let mut written_here: bool = true;
     let function_text: String = if let Some(text) = take_function_text(cursor)? {
         text
@@ -795,7 +927,8 @@ fn parse_song_function(
             ));
         }
     }
-    let Some(elements) = give_function_its_contents(lengths, contents, marks)? else {
+    let outer_is_same: bool = matches!(contents, WrittenContents::Same);
+    let Some(mut elements) = give_function_its_contents(lengths, contents, marks)? else {
         if written_here {
             return Err(format!(
                 "every element of {function_text} names what it plays, so what is before the \
@@ -808,8 +941,25 @@ fn parse_song_function(
         carry.function_text = None;
         return Ok(None);
     };
+    // A function written here has its elements' text inside it, read from
+    // its own start; one played again has none here.
+    for element in &mut elements {
+        element.written_at = if written_here {
+            element.written_at.map(|at: WrittenAt| WrittenAt {
+                plays_same: at.plays_same || (outer_is_same && element.contents_text.is_none()),
+                ..at.shifted(function_start)
+            })
+        } else {
+            None
+        };
+    }
+    let form: ElementForm = if written_here {
+        ElementForm::InGroup
+    } else {
+        ElementForm::Replayed
+    };
     carry.function_text = Some(function_text);
-    Ok(Some((group_length, elements)))
+    Ok(Some((group_length, elements, form)))
 }
 
 /// What each element of a function plays. An element that names what it
@@ -975,6 +1125,7 @@ fn parse_group_elements(
                              length first, e.g. {name}(qr q q)"
                         ));
                     };
+                    let rest_start: usize = cursor.position;
                     cursor.next();
                     inner.push(WrittenElement {
                         length_subticks: previous_length_subticks,
@@ -983,6 +1134,12 @@ fn parse_group_elements(
                         tied_to_next: false,
                         contents_text: None,
                         from_source: false,
+                        written_at: Some(WrittenAt {
+                            start: rest_start,
+                            end: cursor.position,
+                            writes_length: false,
+                            plays_same: false,
+                        }),
                     });
                     continue;
                 }
@@ -1184,6 +1341,8 @@ fn parse_dynamics_bar(
                     Some(token.word.clone())
                 },
                 from_source: false,
+                // A dynamics bar is edited as a whole.
+                written_at: None,
             }
         })
         .collect();
@@ -1310,6 +1469,7 @@ fn resolve_dynamics_lengths(
 /// A rhythm library's element: value, then `r` and dots in either order
 /// (`hr.` and `h.r` are the same dotted half rest), then marks, then a tie.
 fn parse_rhythm_element(cursor: &mut Cursor) -> Result<WrittenElement, String> {
+    let start: usize = cursor.position;
     let base_ticks: u64 = parse_note_value(cursor)?;
 
     let mut is_rest: bool = false;
@@ -1369,6 +1529,12 @@ fn parse_rhythm_element(cursor: &mut Cursor) -> Result<WrittenElement, String> {
         tied_to_next,
         contents_text: None,
         from_source: false,
+        written_at: Some(WrittenAt {
+            start,
+            end: cursor.position,
+            writes_length: true,
+            plays_same: false,
+        }),
     })
 }
 
@@ -1391,6 +1557,7 @@ fn parse_song_element(
     cursor: &mut Cursor,
     carry: &mut LineCarry,
 ) -> Result<WrittenElement, String> {
+    let start: usize = cursor.position;
     let element_text: String = cursor.element_text();
     if element_text.starts_with(|character: char| "whqest".contains(character)) {
         return Err(format!(
@@ -1434,6 +1601,7 @@ fn parse_song_element(
             )
         })?,
     };
+    let plays_same: bool = matches!(contents, WrittenContents::Same);
     let (kind, contents_text, from_source): (ElementKind, Option<String>, bool) = match contents {
         WrittenContents::Rest => (ElementKind::Rest, None, false),
         WrittenContents::Same => (ElementKind::Sounding, None, false),
@@ -1448,6 +1616,12 @@ fn parse_song_element(
         tied_to_next,
         contents_text,
         from_source,
+        written_at: Some(WrittenAt {
+            start,
+            end: cursor.position,
+            writes_length: written_length.is_some(),
+            plays_same,
+        }),
     })
 }
 

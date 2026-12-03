@@ -12,8 +12,9 @@
 //! Every size is in units of 1/90 of the window's height, so the screen
 //! scales with the window (EFS-1.12).
 
+use composer::function_text::FunctionName;
 use composer::repair::Repair;
-use composer::session::{MessageKind, Mode, Pane, Session, Zoom};
+use composer::session::{MessageKind, Mode, Pane, Session, TextEntry, Zoom};
 use composer::shell::Shell;
 use composer::timeline::{EntryView, Timeline, TimelinePlace};
 
@@ -574,7 +575,40 @@ fn draw_footer(
     canvas.fill(layout.footer, colors::panel());
     let left: f32 = MARGIN_UNITS * unit;
     let width: f32 = layout.footer.right_x_pixels - 2.0 * left;
-    if let Some(message) = session.message() {
+    if let Some(entry) = session.text_entry() {
+        // The chooser or field asked at the bottom of the screen, in place
+        // of the message: the chosen function in brackets, the cursor as |.
+        let shown: String = match entry {
+            TextEntry::FunctionChooser { choice } => {
+                let names: Vec<String> = FunctionName::ALL
+                    .iter()
+                    .enumerate()
+                    .map(|(index, function)| {
+                        if index == *choice {
+                            format!("[{}]", function.word())
+                        } else {
+                            function.word().to_string()
+                        }
+                    })
+                    .collect();
+                format!("{}  {}", entry.prompt(), names.join("  "))
+            }
+            TextEntry::EuclidSteps { field } | TextEntry::ElementText { field, .. } => format!(
+                "{}  {}|{}",
+                entry.prompt(),
+                field.text_before_cursor(),
+                &field.text()[field.text_before_cursor().len()..]
+            ),
+        };
+        canvas.text_fitted(
+            &shown,
+            left,
+            layout.footer.top_y_pixels + 1.6 * unit,
+            1.2 * unit,
+            width,
+            colors::text(),
+        )?;
+    } else if let Some(message) = session.message() {
         let color: [f32; 4] = match message.kind {
             MessageKind::Done => colors::done(),
             MessageKind::Problem => colors::problem(),
@@ -637,7 +671,7 @@ pub fn help_lines(session: &Session) -> (String, String) {
                 "F2 Compose Sections:  Left/Right bar   Up/Down line   Shift+Up/Down or K/Shift+K section key by semitone   Ctrl+Up/Down or F/Shift+F section key by fifth   T/Shift+T section tempo   C coupled/sampled"
             }
             Mode::SectionEditor => {
-                "F3 Section Editor:  Left/Right note, round the section   Shift+Left/Right bars   Up/Down line   Ctrl+- / Ctrl+= more/fewer bars   Ctrl+Up/Down scale step   Ctrl+Shift+Up/Down chord tone   Shift+Up/Down semitone   Alt+Up/Down octave   A accent   R rest/note   B bass from roots"
+                "F3:  Left/Right note   Alt+Left/Right bar   Home/End   Shift+Left/Right select   1 2 4 8 6 3 length   . dots   - = half/double   I insert   Del remove   R rest   > < ' _ ^ ~ marks   O 8va   ( ) function   E text   % { } repeats   Alt+I Alt+Del Alt+D bars   Ctrl+C/X/V   Shift/Ctrl/Alt+Up/Down move"
             }
             Mode::SongHarmony => {
                 "F4 Song Harmony:  Left/Right bar   Up/Down entry   Shift+Left/Right bar range   Ctrl+Up/Down chords by scale step   Shift+Up/Down chords by semitone   Tab progressions"

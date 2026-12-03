@@ -108,9 +108,13 @@ impl Workspace {
         }
     }
 
+    /// Edits not in the files yet, a bar held over full in the editor
+    /// included, so quitting or opening another song asks first.
     #[must_use]
     pub fn has_unsaved_edits(&self) -> bool {
-        self.session.document().has_unsaved_edits() || self.studio_dirty
+        self.session.document().has_unsaved_edits()
+            || self.studio_dirty
+            || self.session.held().is_some()
     }
 
     /// Carries out a change from the song settings dialog. A track renamed
@@ -382,9 +386,23 @@ impl Workspace {
 
     pub fn handle(&mut self, command: Command) {
         self.session.handle(command);
+        // Copied notes go to the system clipboard as song text too.
+        if let Some(text) = self.session.take_clipboard_text()
+            && let Err(problem) = crate::clipboard::copy(&text)
+        {
+            self.session.say(MessageKind::Problem, problem);
+        }
+        // A save that waited for a held bar to be settled.
+        if self.session.take_save_request() {
+            self.save();
+        }
     }
 
     pub fn save(&mut self) {
+        // A bar held over full is asked about first; the save waits.
+        if !self.session.request_save() {
+            return;
+        }
         let text: String = self.session.document().text().to_string();
         match self.song_file.save(&text) {
             Ok(()) => {

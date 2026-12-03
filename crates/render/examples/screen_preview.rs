@@ -20,6 +20,11 @@
 //! | `enter` | keeps the preview |
 //! | `right=N` | moves the selection right N times (the next note on the staff) |
 //! | `tone=N` | moves the selected notes N chord tones (negative: down) |
+//! | `extend=N` | adds the next N notes to the selection (Shift+Right) |
+//! | `insert` | inserts a copy of the selected note after it (I); in a full bar, the bar is held over full |
+//! | `wrap` | opens the function chooser for the selected notes (`(`) |
+//! | `text` | opens the selected element's text to edit (E) |
+//! | `leave` | Ctrl+Right: with a bar held, asks before leaving it |
 //! | `convert` | changes the selected line between coupled and sampled (twice: ask, then do) |
 //! | `barwidth=N` | the staff's bars N steps wider (negative: narrower, more across) |
 //! | `playing=TICKS` | draws the playhead at TICKS from the song's start |
@@ -412,6 +417,16 @@ fn run() -> Result<(), String> {
                 None
             }
             "convert" => Some(Command::ConvertLineForm),
+            other if other.starts_with("extend=") => {
+                for _ in 0..number(other, "extend=")? {
+                    session.handle(Command::ExtendRight);
+                }
+                None
+            }
+            "insert" => Some(Command::InsertNote { before: false }),
+            "wrap" => Some(Command::WrapFunction),
+            "text" => Some(Command::EditAsText),
+            "leave" => Some(Command::StepSection(1)),
             other if other.starts_with("f1=") => {
                 for name in other["f1=".len()..].split(',') {
                     let key: ArrangeKey = match name {
