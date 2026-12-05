@@ -10,7 +10,7 @@ track "Keys"
   lead
 section "A"
   key C major  meter 4/4  tempo 120 beats/min
-  line "Keys"  tonic_octave 4  | fitQ(P1:e M2 M3 P4 P5) M6:q M7:h |
+  line "Keys"  | fitQ(C4:e D4:e E4:e F4:e G4:e) A4:q B4:h |
 
 song_composition
   key C major  meter 4/4  tempo 100 beats/min

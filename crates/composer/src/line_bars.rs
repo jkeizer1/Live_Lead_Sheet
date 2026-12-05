@@ -2,11 +2,13 @@
 //! holds: which chord (or note) is in effect from where in each bar. Both
 //! come from the song as read, so they hold exactly what the text says.
 
-use note_spelling::note_value::{BaseValue, NoteValue};
 use vocabulary::bar_meters::BarMeters;
 use vocabulary::rhythm_pattern::{ElementKind, ElementMarks};
+use vocabulary::roman_chord::VoicedChord;
 use vocabulary::song::{ElementContents, Line, LineElement};
+use vocabulary::time_signature::TimeSignature;
 
+use crate::bar_fill::rests_in_bar;
 use crate::line_text::{WrittenBar, WrittenElement, WrittenSound};
 
 /// The line's elements, bar by bar. Elements never cross a barline (the
@@ -40,39 +42,26 @@ fn written_element(line_element: &LineElement) -> WrittenElement {
     }
 }
 
-/// A bar of rests filling `bar_length_ticks`: one rest of the bar's value
-/// when there is one (a whole rest in 4/4, a dotted half in 3/4), else the
-/// longest values that fit, in turn (5/4 is a whole rest and a quarter).
-#[must_use]
-pub fn rest_bar(bar_length_ticks: u64) -> WrittenBar {
-    let mut elements: Vec<WrittenElement> = Vec::new();
-    let mut left_ticks: u64 = bar_length_ticks;
-    let values: [NoteValue; 7] = [
-        NoteValue::new(BaseValue::Whole, 1),
-        NoteValue::new(BaseValue::Whole, 0),
-        NoteValue::new(BaseValue::Half, 1),
-        NoteValue::new(BaseValue::Half, 0),
-        NoteValue::new(BaseValue::Quarter, 0),
-        NoteValue::new(BaseValue::Eighth, 0),
-        NoteValue::new(BaseValue::Sixteenth, 0),
-    ];
-    while left_ticks > 0 {
-        let Some(value) = values
-            .iter()
-            .find(|value: &&NoteValue| value.ticks() <= left_ticks)
-        else {
-            break;
-        };
-        elements.push(WrittenElement {
+/// An empty bar of `meter`: one rest when the bar is one value (a whole rest
+/// in 4/4, a dotted half in 3/4), else the longest values in turn
+/// (`bar_fill`; 5/4 is a whole rest and a quarter).
+///
+/// # Errors
+///
+/// When the bar cannot be written with rests on the beat, which no meter of
+/// the notation gives.
+pub fn rest_bar(meter: TimeSignature) -> Result<WrittenBar, String> {
+    let elements: Vec<WrittenElement> = rests_in_bar(meter, 0, meter.bar_length().ticks())?
+        .into_iter()
+        .map(|length_ticks: u64| WrittenElement {
             sound: WrittenSound::Rest,
-            length_ticks: value.ticks(),
+            length_ticks,
             marks: ElementMarks::NONE,
             tied_to_next: false,
             octave_shift_octaves: 0,
-        });
-        left_ticks -= value.ticks();
-    }
-    WrittenBar { elements }
+        })
+        .collect();
+    Ok(WrittenBar { elements })
 }
 
 /// What is in effect from a place in a bar: a chord, or notes.
@@ -181,7 +170,7 @@ pub fn harmony_of_progression(
             .map(|(index, chord)| PlacedContents {
                 // bar ticks × index ÷ chords: each chord's share of the bar.
                 offset_ticks: bar_length_ticks * u64::try_from(index).unwrap_or(0) / share_count,
-                contents: ElementContents::Chord(*chord),
+                contents: ElementContents::Chord(VoicedChord::plain(*chord)),
             })
             .collect();
         bars.push(BarHarmony { changes });
@@ -192,17 +181,24 @@ pub fn harmony_of_progression(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vocabulary::ticks::TICKS_PER_QUARTER_NOTE;
+
+    const QUARTER_TICKS: u64 = TICKS_PER_QUARTER_NOTE;
 
     #[test]
-    fn rest_bars_fill_the_meter() {
-        let five_four: u64 = 5 * 5040;
-        let bar: WrittenBar = rest_bar(five_four);
-        let lengths: Vec<u64> = bar
-            .elements
-            .iter()
-            .map(|element| element.length_ticks)
-            .collect();
-        assert_eq!(lengths, vec![20_160, 5040]);
-        assert_eq!(rest_bar(3 * 5040).elements.len(), 1);
+    fn rest_bars_fill_the_meter_on_its_beats() {
+        let lengths = |upper: u8, lower: u8| -> Vec<u64> {
+            rest_bar(TimeSignature::new(upper, lower).unwrap())
+                .unwrap()
+                .elements
+                .iter()
+                .map(|element| element.length_ticks)
+                .collect()
+        };
+        // 5/4 is no single value: a whole rest and a quarter.
+        assert_eq!(lengths(5, 4), vec![4 * QUARTER_TICKS, QUARTER_TICKS]);
+        // 3/4 and 4/4 are one rest each.
+        assert_eq!(lengths(3, 4), vec![3 * QUARTER_TICKS]);
+        assert_eq!(lengths(4, 4), vec![4 * QUARTER_TICKS]);
     }
 }

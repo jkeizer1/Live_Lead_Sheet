@@ -18,7 +18,7 @@ const DEMO_STUDIO: &str =
     include_str!("../../../songs_canonical/count_in_and_verse/song_test_count_in_and_verse.studio");
 
 /// Ticks in a quarter note.
-const QUARTER: u64 = 5040;
+const QUARTER: u64 = vocabulary::ticks::TICKS_PER_QUARTER_NOTE;
 const BAR: u64 = 4 * QUARTER;
 
 fn plan() -> SongPlan {
@@ -47,7 +47,9 @@ fn the_song_is_a_count_in_bar_and_two_passes_of_the_verse() {
     let plan: SongPlan = plan();
     // 1 count-in bar + 2 passes × 2 bars.
     assert_eq!(plan.stretch_length.ticks(), 5 * BAR);
-    assert_eq!(plan.tempo.milli_quarters_per_minute(), 120_000);
+    // The count-in plays the current song tempo, 100 beats/min, though its
+    // section writes 120 (Song Notation, section 5).
+    assert_eq!(plan.tempo.milli_quarters_per_minute(), 100_000);
 }
 
 #[test]

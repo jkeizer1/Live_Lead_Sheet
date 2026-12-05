@@ -23,6 +23,7 @@ use vocabulary::rhythm_pattern::AccentLevel;
 use vocabulary::song::Clef;
 use vocabulary::time_signature::TimeSignature;
 
+use crate::bar_spacing::BarSpacing;
 use crate::canvas::{Align, Canvas, HitTarget, rect};
 use crate::error::RenderError;
 use crate::screen::{PlayView, count_as_f32, key_label, key_label_of};
@@ -56,6 +57,8 @@ const DOT: char = '\u{E1E7}';
 const STAFF_SPACE_UNITS: f32 = 0.95;
 /// Notehead widths in staff spaces (Bravura: noteheadBlack 1.18).
 const NOTEHEAD_SPACES: f32 = 1.18;
+/// The width of Bravura's whole rest (restWhole), in staff spaces.
+const REST_WHOLE_SPACES: f32 = 1.128;
 const STEM_SPACES: f32 = 3.5;
 /// Steps from a staff's bottom line: the middle line is 4, the top 8.
 const MIDDLE_LINE_STEP: i32 = 4;
@@ -195,6 +198,17 @@ pub fn draw(
         .copied()
         .collect();
     let bar_width: f32 = music_width / count_as_f32(bars_across);
+    // Each bar's engraving spacing, shared by its chords and every track.
+    let spacings: Vec<BarSpacing> = shown
+        .iter()
+        .map(|strip_bar: &StripBar| {
+            timeline
+                .entries
+                .get(strip_bar.entry)
+                .and_then(|entry: &EntryView| entry.bars.get(strip_bar.bar))
+                .map_or_else(|| BarSpacing::of(&[], 1), spacing_of)
+        })
+        .collect();
 
     // Each track is rendered in the form it is composed in, bar by bar; a
     // track with a sampled bar in view needs the source and rhythm rows.
@@ -216,7 +230,8 @@ pub fn draw(
         };
         (above_staff + STAFF_HEIGHT_SPACES + BELOW_STAFF_SPACES + second) * space
     };
-    let chord_row: f32 = 3.0 * unit;
+    // The lead's chord symbol, and its numeral below, as Song Harmony shows them.
+    let chord_row: f32 = 4.6 * unit;
     // In the Section Editor, the section's key and the keys its entries
     // transpose it to, above the staves.
     let keys: Option<SectionKeys> = if session.mode == Mode::SectionEditor {
@@ -335,16 +350,24 @@ pub fn draw(
                 bar_left,
                 bar_width,
                 space,
+                &spacings[column],
                 chord.offset_ticks,
-                bar.length_ticks,
             );
             canvas.text(
                 &chord.symbol,
                 x,
-                top + chord_row,
+                top + 3.0 * unit,
                 1.5 * unit,
                 Align::Left,
                 colors::text(),
+            )?;
+            canvas.text(
+                &chord.numeral,
+                x,
+                top + 4.4 * unit,
+                1.0 * unit,
+                Align::Left,
+                colors::text_soft(),
             )?;
         }
         canvas.hit(
@@ -446,6 +469,7 @@ pub fn draw(
             &layout,
             timeline,
             &shown,
+            &spacings,
             track_index,
             session,
             play,
@@ -544,6 +568,8 @@ struct SectionKeys {
     transpositions: Vec<(Key, usize)>,
     /// The key the selected entry plays it in: the one drawn.
     drawn: Option<Key>,
+    /// The tempo the section writes itself, as written.
+    tempo_words: Option<String>,
 }
 
 /// Height of one line of the key header.
@@ -582,6 +608,7 @@ fn section_keys(timeline: &Timeline, selected_entry: usize) -> Option<SectionKey
         own_entry,
         transpositions,
         drawn: selected.key,
+        tempo_words: selected.section_tempo_words.clone(),
     })
 }
 
@@ -596,11 +623,17 @@ fn draw_section_keys(
 ) -> Result<(), RenderError> {
     let left: f32 = area.left_x_pixels + 0.5 * unit;
     let mut line_top: f32 = area.top_y_pixels + 0.3 * unit;
+    // The section's own tempo beside its key; it plays where an entry asks
+    // for it (Song Notation, section 5).
+    let tempo: String = keys.tempo_words.as_deref().map_or_else(
+        || String::from("Section Tempo: none"),
+        |words: &str| format!("Section Tempo: {words}"),
+    );
     let mut lines: Vec<(String, f32, Option<usize>, bool)> = vec![(
         match keys.own_entry {
-            Some(_) => format!("Section Key: {}", key_label_of(keys.own)),
+            Some(_) => format!("Section Key: {}     {tempo}", key_label_of(keys.own)),
             None => format!(
-                "Section Key: {}   (every entry transposes it)",
+                "Section Key: {}   (every entry transposes it)     {tempo}",
                 key_label_of(keys.own)
             ),
         },
@@ -680,18 +713,37 @@ fn staves_of(clef: Clef, first_bottom_y: f32, space: f32) -> Vec<Staff> {
     }
 }
 
+/// Where a time in the bar stands across the screen, by the bar's
+/// engraving spacing.
 fn element_x(
     bar_left: f32,
     bar_width: f32,
     space: f32,
+    spacing: &BarSpacing,
     offset_ticks: u64,
-    bar_length_ticks: u64,
 ) -> f32 {
-    // Song lengths in ticks are well within f32 for a proportion.
-    #[allow(clippy::cast_precision_loss)]
-    let fraction: f32 = offset_ticks as f32 / bar_length_ticks.max(1) as f32;
     // Room after the barline for a key signature or accidental.
-    bar_left + 2.2 * space + fraction * (bar_width - 3.4 * space)
+    bar_left + 2.2 * space + spacing.fraction_at(offset_ticks) * (bar_width - 3.4 * space)
+}
+
+/// The bar's spacing, from the starts of every track's elements in it, so
+/// notes that sound together line up on every staff. A bar held over full
+/// on one track spreads them all over its longer time.
+fn spacing_of(bar: &BarView) -> BarSpacing {
+    let starts_ticks: Vec<u64> = bar
+        .tracks
+        .iter()
+        .filter(|track_bar: &&TrackBarView| track_bar.has_line)
+        .flat_map(|track_bar: &TrackBarView| track_bar.elements.iter())
+        .map(|element: &ElementView| element.offset_ticks)
+        .collect();
+    let span_ticks: u64 = bar
+        .tracks
+        .iter()
+        .map(|track_bar: &TrackBarView| held_ticks(track_bar, bar))
+        .max()
+        .unwrap_or(bar.length_ticks);
+    BarSpacing::of(&starts_ticks, span_ticks)
 }
 
 // Each argument is a separate, named quantity of the layout. A layout
@@ -703,6 +755,7 @@ fn draw_track(
     layout: &TrackLayout,
     timeline: &Timeline,
     shown: &[StripBar],
+    spacings: &[BarSpacing],
     track_index: usize,
     session: &Session,
     play: &PlayView,
@@ -810,6 +863,7 @@ fn draw_track(
         let Some(track_bar) = bar.tracks.get(track_index) else {
             continue;
         };
+        let spacing: &BarSpacing = &spacings[column];
         let selected_bar: bool = strip_bar.pass_number == selected_pass
             && session
                 .selection
@@ -838,6 +892,7 @@ fn draw_track(
             bar,
             track_bar,
             bar_left,
+            spacing,
             strip_bar,
             track_index,
             session,
@@ -853,8 +908,8 @@ fn draw_track(
                 bar_left,
                 layout.bar_width,
                 space,
+                spacing,
                 place.offset_ticks,
-                bar.length_ticks,
             );
             let bottom: f32 = layout
                 .staves
@@ -863,8 +918,159 @@ fn draw_track(
             canvas.line((x, layout.top_y), (x, bottom), 3.0, colors::playhead());
         }
     }
+    draw_octave_lines(canvas, layout, timeline, shown, spacings, track_index)?;
     let end_x: f32 = right;
     draw_barlines(canvas, layout, end_x, false);
+    Ok(())
+}
+
+/// A run of elements under one octave annotation, while it is drawn.
+struct OctaveRun {
+    shift_octaves: i8,
+    start_x: f32,
+    /// Where the run's last element ends across the screen.
+    end_x: f32,
+}
+
+/// The octave annotations as print engraves them: `8va` and a dashed line
+/// above the staff over the notes `+8va` moves up, `8vb` and a dashed line
+/// below for `-8va` (`15ma`, `15mb` for two octaves), each closed by a hook;
+/// `loco` where the line comes back to its written octave within a section.
+fn draw_octave_lines(
+    canvas: &mut Canvas<'_>,
+    layout: &TrackLayout,
+    timeline: &Timeline,
+    shown: &[StripBar],
+    spacings: &[BarSpacing],
+    track_index: usize,
+) -> Result<(), RenderError> {
+    let space: f32 = layout.space;
+    let mut run: Option<OctaveRun> = None;
+    let mut previous_entry: Option<usize> = None;
+    for (column, strip_bar) in shown.iter().enumerate() {
+        let Some(bar) = timeline
+            .entries
+            .get(strip_bar.entry)
+            .and_then(|entry: &EntryView| entry.bars.get(strip_bar.bar))
+        else {
+            continue;
+        };
+        let Some(track_bar) = bar.tracks.get(track_index).filter(|bar| bar.has_line) else {
+            continue;
+        };
+        // Annotations belong to a section's line: a new section starts plain.
+        if previous_entry != Some(strip_bar.entry) {
+            if let Some(ended) = run.take() {
+                draw_octave_run(canvas, layout, &ended)?;
+            }
+            previous_entry = Some(strip_bar.entry);
+        }
+        let bar_left: f32 = layout.music_left + count_as_f32(column) * layout.bar_width;
+        for element in &track_bar.elements {
+            let x: f32 = element_x(
+                bar_left,
+                layout.bar_width,
+                space,
+                &spacings[column],
+                element.offset_ticks,
+            );
+            let shift: i8 = element.octave_shift_octaves;
+            match &mut run {
+                Some(current) if current.shift_octaves == shift => {
+                    current.end_x = x + NOTEHEAD_SPACES * space;
+                    continue;
+                }
+                _ => {}
+            }
+            if let Some(ended) = run.take() {
+                draw_octave_run(canvas, layout, &ended)?;
+                if shift == 0 {
+                    draw_octave_word(canvas, layout, "loco", x, ended.shift_octaves > 0)?;
+                }
+            }
+            if shift != 0 {
+                run = Some(OctaveRun {
+                    shift_octaves: shift,
+                    start_x: x,
+                    end_x: x + NOTEHEAD_SPACES * space,
+                });
+            }
+        }
+    }
+    if let Some(ended) = run {
+        draw_octave_run(canvas, layout, &ended)?;
+    }
+    Ok(())
+}
+
+/// Where an octave line stands: above the top staff, or below the bottom one.
+fn octave_line_y(layout: &TrackLayout, above: bool) -> f32 {
+    if above {
+        layout.staves.first().map_or(layout.top_y, |staff: &Staff| {
+            staff.step_y(TOP_LINE_STEP + 5)
+        })
+    } else {
+        layout
+            .staves
+            .last()
+            .map_or(layout.top_y, |staff: &Staff| staff.step_y(-5))
+    }
+}
+
+/// Draws `word` where an octave line stands; returns its width.
+fn draw_octave_word(
+    canvas: &mut Canvas<'_>,
+    layout: &TrackLayout,
+    word: &str,
+    x: f32,
+    above: bool,
+) -> Result<f32, RenderError> {
+    canvas.text(
+        word,
+        x,
+        octave_line_y(layout, above),
+        1.2 * layout.space,
+        Align::Left,
+        colors::text_soft(),
+    )
+}
+
+/// The label, the dashed line to the run's end, and the hook that closes it
+/// (down from a line above the staff, up from one below).
+fn draw_octave_run(
+    canvas: &mut Canvas<'_>,
+    layout: &TrackLayout,
+    run: &OctaveRun,
+) -> Result<(), RenderError> {
+    let space: f32 = layout.space;
+    let above: bool = run.shift_octaves > 0;
+    let label: &str = match run.shift_octaves {
+        1 => "8va",
+        -1 => "8vb",
+        shift if shift > 0 => "15ma",
+        _ => "15mb",
+    };
+    let label_width: f32 = draw_octave_word(canvas, layout, label, run.start_x, above)?;
+    // The dashed line runs at the middle of the label's height.
+    let line_y: f32 = octave_line_y(layout, above) - 0.4 * space;
+    let mut dash_x: f32 = run.start_x + label_width + 0.4 * space;
+    let end_x: f32 = run.end_x.max(dash_x + space);
+    while dash_x < end_x {
+        let dash_end_x: f32 = (dash_x + 0.6 * space).min(end_x);
+        canvas.line(
+            (dash_x, line_y),
+            (dash_end_x, line_y),
+            1.0,
+            colors::text_soft(),
+        );
+        dash_x += space;
+    }
+    let hook_y: f32 = if above {
+        line_y + space
+    } else {
+        line_y - space
+    };
+    canvas.line((end_x, line_y), (end_x, hook_y), 1.0, colors::text_soft());
     Ok(())
 }
 
@@ -953,7 +1159,9 @@ fn draw_key_signature(
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)] // each is a separate, named quantity of the layout
+// Each argument is a separate, named quantity of the layout, and the bar
+// reads top to bottom as the screen does.
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 fn draw_bar_music(
     canvas: &mut Canvas<'_>,
     layout: &TrackLayout,
@@ -961,6 +1169,7 @@ fn draw_bar_music(
     bar: &BarView,
     track_bar: &TrackBarView,
     bar_left: f32,
+    spacing: &BarSpacing,
     strip_bar: &StripBar,
     track_index: usize,
     session: &Session,
@@ -1000,8 +1209,8 @@ fn draw_bar_music(
                 bar_left,
                 layout.bar_width,
                 space,
+                spacing,
                 part.offset_ticks,
-                bar.length_ticks,
             );
             canvas.text(
                 &part.label,
@@ -1014,16 +1223,22 @@ fn draw_bar_music(
         }
     }
     // A bar held over full spreads all its notes over the bar's width.
-    let held_ticks: u64 = held_ticks(track_bar, bar);
-    draw_held_end(canvas, layout, bar_left, bar.length_ticks, held_ticks);
-    for element in &track_bar.elements {
-        let x: f32 = element_x(
-            bar_left,
-            layout.bar_width,
-            space,
-            element.offset_ticks,
-            held_ticks,
-        );
+    if held_ticks(track_bar, bar) > bar.length_ticks {
+        draw_held_end(canvas, layout, bar_left, spacing, bar.length_ticks);
+    }
+    for written_element in &track_bar.elements {
+        let bar_rest: Option<ElementView> = whole_bar_rest(track_bar, bar, written_element);
+        let element: &ElementView = bar_rest.as_ref().unwrap_or(written_element);
+        let x: f32 = match bar_rest {
+            Some(_) => bar_left + 0.5 * (layout.bar_width - REST_WHOLE_SPACES * space),
+            None => element_x(
+                bar_left,
+                layout.bar_width,
+                space,
+                spacing,
+                element.offset_ticks,
+            ),
+        };
         let is_selected: bool =
             element_selected(session, strip_bar, track_index, element, selected_bar);
         let top: f32 = layout.top_y;
@@ -1069,6 +1284,23 @@ fn draw_bar_music(
     Ok(())
 }
 
+/// A rest that fills the bar alone, as engraving draws it: in any meter a
+/// whole rest with no dots (a bar of 3/4 written `r:h.` included), centred in
+/// the bar by the caller (its x is the bar's centre less half the rest's
+/// width). `None` for any other element.
+fn whole_bar_rest(
+    track_bar: &TrackBarView,
+    bar: &BarView,
+    element: &ElementView,
+) -> Option<ElementView> {
+    let fills_the_bar: bool =
+        element.rest && track_bar.elements.len() == 1 && element.length_ticks == bar.length_ticks;
+    fills_the_bar.then(|| ElementView {
+        value: Some(NoteValue::new(BaseValue::Whole, 0)),
+        ..element.clone()
+    })
+}
+
 /// Whether the Section Editor has `element` selected: one of the selected
 /// notes, in the time through the selection was made in when one note is
 /// selected, in every time through when several are.
@@ -1111,20 +1343,12 @@ fn draw_held_end(
     canvas: &mut Canvas<'_>,
     layout: &TrackLayout,
     bar_left: f32,
+    spacing: &BarSpacing,
     bar_length_ticks: u64,
-    held_ticks: u64,
 ) {
-    if held_ticks <= bar_length_ticks {
-        return;
-    }
     let space: f32 = layout.space;
-    let end_x: f32 = element_x(
-        bar_left,
-        layout.bar_width,
-        space,
-        bar_length_ticks,
-        held_ticks,
-    ) - 0.4 * space;
+    let end_x: f32 =
+        element_x(bar_left, layout.bar_width, space, spacing, bar_length_ticks) - 0.4 * space;
     for staff in &layout.staves {
         canvas.line(
             (end_x, staff.step_y(10)),
@@ -1151,6 +1375,16 @@ fn draw_slash(
     let base: Option<BaseValue> = element.value.map(NoteValue::base);
     if element.rest {
         draw_rest(canvas, base, x, line_y, em, colors::text_soft())?;
+        // A dotted rest carries its dots, as a dotted note does.
+        draw_dots(
+            canvas,
+            element.value,
+            x + 2.0 * rhythm_space,
+            line_y - 0.5 * rhythm_space,
+            em,
+            rhythm_space,
+            colors::text_soft(),
+        )?;
         return Ok(());
     }
     let glyph: char = match base {
@@ -1299,12 +1533,23 @@ fn draw_notes(
         } else {
             MIDDLE_LINE_STEP
         };
-        return draw_rest(
+        draw_rest(
             canvas,
             base,
             x,
             staff.step_y(rest_step),
             em,
+            colors::text_soft(),
+        )?;
+        // A dotted rest carries its dots in the space above the middle line,
+        // as a dotted note does.
+        return draw_dots(
+            canvas,
+            element.value,
+            x + (NOTEHEAD_SPACES + 0.35) * space,
+            staff.step_y(MIDDLE_LINE_STEP + 1),
+            em,
+            space,
             colors::text_soft(),
         );
     }
@@ -1330,7 +1575,19 @@ fn draw_notes(
             .step_of(middle_c);
         (staff.clef == Clef::Treble) == at_or_above_middle_c
     };
-    let pitches: Vec<&Pitch> = element.pitches.iter().filter(on_this_staff).collect();
+    // Under an 8va or 8vb line a note is engraved where it is written: an
+    // octave nearer the staff than it sounds.
+    let written: Vec<Pitch> = element
+        .pitches
+        .iter()
+        .map(|pitch: &Pitch| {
+            Pitch::new(
+                pitch.name(),
+                pitch.octave().saturating_sub(element.octave_shift_octaves),
+            )
+        })
+        .collect();
+    let pitches: Vec<&Pitch> = written.iter().filter(on_this_staff).collect();
     if pitches.is_empty() {
         return Ok(());
     }
@@ -1343,8 +1600,7 @@ fn draw_notes(
     };
     // A note outside the key signature's scale has its own colour (EFS-1.9a);
     // past a held bar's end, red says more.
-    let non_diatonic: Vec<bool> = element
-        .pitches
+    let non_diatonic: Vec<bool> = written
         .iter()
         .zip(element.non_diatonic.iter().chain(std::iter::repeat(&false)))
         .filter(|(pitch, _)| on_this_staff(pitch))

@@ -16,22 +16,22 @@ track "Keys"
 
 section "levels"
   key C major  meter 4/4  tempo 100 beats/min
-  line "Keys"  tonic_octave 4  | P1:w | / | / | / | / | / |
-  line "Keys"  dynamics  | pp:w | p | mp | mf | f | ff |
+  line "Keys"  | C4:w | C4:w | C4:w | C4:w | C4:w | C4:w |
+  line "Keys"  dynamics  | pp:w | p:w | mp:w | mf:w | f:w | ff:w |
 
 section "ramp"
   key C major  meter 4/4  tempo 100 beats/min
-  line "Keys"  tonic_octave 4  | P1:w | / | / | / |
+  line "Keys"  | C4:w | C4:w | C4:w | C4:w |
   line "Keys"  dynamics  | p:w | <:w | r:w | f:w |
 
 section "plain"
   key C major  meter 4/4  tempo 100 beats/min
-  line "Keys"  tonic_octave 4  | P1:w |
+  line "Keys"  | C4:w |
 
 section "marks"
   key C major  meter 4/4  tempo 100 beats/min
-  line "Keys"  tonic_octave 4  | P1:w | P1:w> | P1:w< |
-  line "Keys"  dynamics  | p:w | r | r |
+  line "Keys"  | C4:w | C4:w> | C4:w< |
+  line "Keys"  dynamics  | p:w | r:w | r:w |
 
 song_composition
   key C major  meter 4/4  tempo 100 beats/min

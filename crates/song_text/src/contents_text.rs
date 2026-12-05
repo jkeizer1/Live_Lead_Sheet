@@ -1,87 +1,42 @@
 //! The words a line element can carry after its colon, and the words of
-//! a key: chord names (`ii7`, `bVII7`), intervals (`P5`, `m3`, `-P4`) on a
-//! pitched track, note names (`C2`, `F#2`, `Bb1`) on a MIDI note track,
-//! notes in brackets (`[M2 P4 M6]`, `[D3 F3 A3]`) and cue names (`"Start
-//! SQ-1"`) (Song Notation, sections 2 and 4).
+//! a key: chord names (`ii7`, `bVII7`) with what their brackets say
+//! (`V7[1stInversion drop2 +P8]`), note names (`C2`, `F#2`, `Bb1`), notes in
+//! brackets (`[D3 F3 A3]`) and cue names (`"Start SQ-1"`) (Song Notation,
+//! sections 2 and 4).
 
-use vocabulary::interval::{Interval, IntervalDirection, IntervalQuality};
 use vocabulary::key::{Key, Mode};
 use vocabulary::pitch::{Accidental, NoteLetter, NoteName, Pitch};
-use vocabulary::roman_chord::{ChordKind, Inversion, InversionError, RomanChord, ScaleDegree};
+use vocabulary::roman_chord::{
+    ChordKind, Inversion, InversionError, OpenVoicing, RomanChord, ScaleDegree, VoicedChord,
+};
 use vocabulary::song::{ElementContents, VoiceKind};
+use vocabulary::transposition::Transposition;
 
-/// How a line's notes are written, from its track's `notes` (Song
-/// Notation, section 5).
+/// How a line's notes are read, from its track's `notes` (Song Notation,
+/// section 5).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NoteReading {
-    /// `notes midi_note`: note names, `C2`.
-    NoteNames,
-    /// `notes pitched`: intervals from `tonic`, the section's tonic (as the
-    /// entry plays it) in the line's `tonic_octave`. `None` when the line has
-    /// no `tonic_octave` or the section no key; a note is then refused with
-    /// `missing`, which says what to write.
-    Intervals {
-        tonic: Option<Pitch>,
-        missing: &'static str,
-    },
+    /// `notes midi_note`: note names, never transposed.
+    MidiNotes,
+    /// `notes pitched`: note names and chord numerals, the notes moved by
+    /// `transposition` as the entry plays the section.
+    Pitched { transposition: Transposition },
 }
 
-/// `P5`, `m3`, `A4`, `M9`, `-P4` → an interval.
-///
-/// # Errors
-///
-/// A message saying what is wrong and how to write it.
-pub fn parse_interval(text: &str) -> Result<Interval, String> {
-    let wrong = || {
-        format!(
-            "\"{text}\" is not an interval. Write P, M, m, A or d, then the number, with - \
-             before it below the tonic, e.g. P1, m3, P5, M9 or -P4"
-        )
-    };
-    let (direction, rest): (IntervalDirection, &str) = match text.strip_prefix('-') {
-        Some(after) => (IntervalDirection::Down, after),
-        None => (IntervalDirection::Up, text),
-    };
-    let mut characters = rest.chars();
-    let quality: IntervalQuality = characters
-        .next()
-        .and_then(IntervalQuality::from_letter)
-        .ok_or_else(wrong)?;
-    let number: u8 = characters.as_str().parse::<u8>().map_err(|_| wrong())?;
-    Interval::new(quality, number, direction).map_err(|error| format!("{text}: {error}"))
-}
-
-/// A note as the line's track writes it: a note name or an interval.
+/// A note as the line's track reads it: its name, moved as the entry plays
+/// the section when the track's notes are pitched.
 fn parse_note(text: &str, reading: NoteReading) -> Result<Pitch, String> {
+    let written: Pitch = parse_pitch(text)?;
     match reading {
-        NoteReading::NoteNames => {
-            if parse_interval(text).is_ok() && !text.starts_with('A') {
-                return Err(format!(
-                    "\"{text}\" is an interval, and this track has notes midi_note. Write a \
-                     note name, e.g. C4"
-                ));
-            }
-            parse_pitch(text)
-        }
-        NoteReading::Intervals { tonic, missing } => {
-            let interval: Interval = parse_interval(text).map_err(|why| {
-                if parse_pitch(text).is_ok() {
-                    format!(
-                        "\"{text}\" is a note name, and this track has notes pitched. Write \
-                         it as an interval from the section's tonic, e.g. P1, m3 or P5"
-                    )
-                } else {
-                    why
-                }
-            })?;
-            let tonic: Pitch = tonic.ok_or_else(|| String::from(missing))?;
-            let pitch: Pitch = interval
-                .from_tonic(tonic)
-                .map_err(|error| error.to_string())?;
-            pitch
+        NoteReading::MidiNotes => Ok(written),
+        NoteReading::Pitched { transposition } => {
+            let played: Pitch = transposition
+                .apply(written)
+                .map_err(|error| format!("{text} in this entry's key: {error}"))?;
+            played
                 .note_number()
-                .map_err(|error| format!("{interval} from {tonic} is {pitch}: {error}"))?;
-            Ok(pitch)
+                .map_err(|error| format!("{text} in this entry's key is {played}: {error}"))?;
+            Ok(played)
         }
     }
 }
@@ -120,16 +75,13 @@ pub fn parse_pitch(text: &str) -> Result<Pitch, String> {
     Ok(pitch)
 }
 
-/// `[M2 P4 M6]` or `[D3 F3 A3]` → pitches, as the track writes notes.
+/// `[D3 F3 A3]` → pitches, as the track reads notes.
 ///
 /// # Errors
 ///
 /// When the brackets are wrong, empty, or a note is not a note.
 pub fn parse_notes(text: &str, reading: NoteReading) -> Result<Vec<Pitch>, String> {
-    let example: &str = match reading {
-        NoteReading::NoteNames => "[D3 F3 A3 C4]",
-        NoteReading::Intervals { .. } => "[M2 P4 M6 m7]",
-    };
+    let example: &str = "[D3 F3 A3 C4]";
     let inner: &str = text
         .strip_prefix('[')
         .and_then(|rest: &str| rest.strip_suffix(']'))
@@ -144,12 +96,10 @@ pub fn parse_notes(text: &str, reading: NoteReading) -> Result<Vec<Pitch>, Strin
     Ok(pitches)
 }
 
-/// `[1stInversion]` → 1, `[2ndInversion]` → 2, `[3rdInversion]` → 3,
-/// `[4thInversion]` → 4. `None` when the brackets hold notes, not an
-/// inversion.
-fn inversion_number(text: &str) -> Option<Result<u8, String>> {
-    let inner: &str = text.strip_prefix('[')?.strip_suffix(']')?.trim();
-    let digits: &str = inner.strip_suffix("Inversion")?;
+/// `1stInversion` → 1, `2ndInversion` → 2, `3rdInversion` → 3,
+/// `4thInversion` → 4. `None` when the word is not an inversion.
+fn inversion_number(word: &str) -> Option<Result<u8, String>> {
+    let digits: &str = word.strip_suffix("Inversion")?;
     let number_text: &str = digits
         .strip_suffix("st")
         .or_else(|| digits.strip_suffix("nd"))
@@ -157,10 +107,65 @@ fn inversion_number(text: &str) -> Option<Result<u8, String>> {
         .or_else(|| digits.strip_suffix("th"))?;
     Some(number_text.parse::<u8>().map_err(|_| {
         format!(
-            "\"{inner}\" is not an inversion. Write e.g. [1stInversion], [2ndInversion], \
+            "\"{word}\" is not an inversion. Write e.g. [1stInversion], [2ndInversion], \
              [3rdInversion]"
         )
     }))
+}
+
+/// What a chord's brackets say about it, when every word is an inversion,
+/// an open voicing or an octave shift, in that order (Song Notation,
+/// section 4): `1stInversion drop2 +P8`. `None` when the brackets hold
+/// something else, such as notes.
+fn chord_words(chord: RomanChord, inner: &str) -> Option<Result<VoicedChord, String>> {
+    let words: Vec<&str> = inner.split_whitespace().collect();
+    let is_chord_word = |word: &&str| {
+        inversion_number(word).is_some()
+            || OpenVoicing::from_word(word).is_some()
+            || matches!(*word, "+P8" | "-P8")
+    };
+    if words.is_empty() || !words.iter().all(is_chord_word) {
+        return None;
+    }
+    Some(voiced_chord(chord, &words))
+}
+
+/// The chord with its bracket words, each kind at most once and in the
+/// order inversion, voicing, shift.
+fn voiced_chord(chord: RomanChord, words: &[&str]) -> Result<VoicedChord, String> {
+    let order_message = || {
+        format!(
+            "{chord}[{}]: write an inversion, an open voicing and an octave shift at most once \
+             each, in that order, e.g. {chord}[1stInversion drop2 +P8]",
+            words.join(" ")
+        )
+    };
+    let mut inversion: Option<Inversion> = None;
+    let mut open: Option<OpenVoicing> = None;
+    let mut shift: Option<i8> = None;
+    for word in words {
+        if let Some(number) = inversion_number(word) {
+            if inversion.is_some() || open.is_some() || shift.is_some() {
+                return Err(order_message());
+            }
+            inversion = Some(
+                Inversion::new(number?, chord.kind())
+                    .map_err(|error: InversionError| format!("{chord}: {error}"))?,
+            );
+        } else if let Some(voicing) = OpenVoicing::from_word(word) {
+            if open.is_some() || shift.is_some() {
+                return Err(order_message());
+            }
+            open = Some(voicing);
+        } else {
+            if shift.is_some() {
+                return Err(order_message());
+            }
+            shift = Some(if *word == "+P8" { 1 } else { -1 });
+        }
+    }
+    VoicedChord::new(chord, inversion, open, shift.unwrap_or(0))
+        .map_err(|error| format!("{chord}: {error}"))
 }
 
 /// `ii7`, `bVII7`, `viidim`, `iim7b5` → a chord.
@@ -299,6 +304,18 @@ pub fn parse_key(tonic_text: &str, mode_text: &str) -> Result<Key, String> {
     }
 }
 
+/// Whether `text` is written as an interval (`P5`, `m3`, `-P4`), as notes
+/// were before they were named; `A4` is a note.
+fn is_interval(text: &str) -> bool {
+    let unsigned: &str = text.strip_prefix('-').unwrap_or(text);
+    let mut characters = unsigned.chars();
+    let quality: bool = characters.next().is_some_and(|first: char| {
+        "PMmd".contains(first) || (first == 'A' && text.starts_with('-'))
+    });
+    let number: &str = characters.as_str();
+    quality && !number.is_empty() && number.chars().all(|digit: char| digit.is_ascii_digit())
+}
+
 /// What follows a colon on a voice track, read for the kind of voice.
 ///
 /// # Errors
@@ -317,10 +334,15 @@ pub fn parse_voice_contents(
     if text.starts_with('[') {
         return Ok(ElementContents::Notes(parse_notes(text, reading)?));
     }
-    // A note name starts with its letter, an interval with its quality or a
-    // minus sign; a chord numeral with I, V, b or #.
-    if text.starts_with(|character: char| "ABCDEFGPMmd-".contains(character)) {
+    // A note name starts with its letter; a chord numeral with I, V, i, v,
+    // b or #.
+    if text.starts_with(|character: char| "ABCDEFG".contains(character)) {
         return Ok(ElementContents::Notes(vec![parse_note(text, reading)?]));
+    }
+    if is_interval(text) {
+        return Err(format!(
+            "\"{text}\" is an interval. Notes are named now: write the note itself, e.g. G4"
+        ));
     }
     if let Some(bracket) = text.find('[') {
         if voice == VoiceKind::Mono {
@@ -329,34 +351,21 @@ pub fn parse_voice_contents(
             ));
         }
         let chord: RomanChord = parse_chord(&text[..bracket])?;
-        needs_tonic(reading)?;
-        if let Some(number) = inversion_number(&text[bracket..]) {
-            let inversion: Inversion = Inversion::new(number?, chord.kind())
-                .map_err(|error: InversionError| format!("{}: {error}", &text[..bracket]))?;
-            return Ok(ElementContents::InvertedChord { chord, inversion });
+        let inner: &str = text[bracket..]
+            .strip_prefix('[')
+            .and_then(|rest: &str| rest.strip_suffix(']'))
+            .ok_or_else(|| format!("\"{text}\": close the brackets, e.g. ii7[1stInversion]"))?;
+        if let Some(voiced) = chord_words(chord, inner) {
+            return Ok(ElementContents::Chord(voiced?));
         }
         return Ok(ElementContents::ChordWithNotes {
             chord,
             notes: parse_notes(&text[bracket..], reading)?,
         });
     }
-    let chord: RomanChord = parse_chord(text)?;
-    needs_tonic(reading)?;
-    Ok(ElementContents::Chord(chord))
-}
-
-/// A chord numeral is placed from the line's tonic in its `tonic_octave`
-/// (Song Notation, section 4), so a pitched line with no tonic refuses it as
-/// it refuses an interval. Note names (a MIDI note track) are not checked
-/// here: the song refuses a numeral there with its own message.
-fn needs_tonic(reading: NoteReading) -> Result<(), String> {
-    match reading {
-        NoteReading::Intervals {
-            tonic: None,
-            missing,
-        } => Err(String::from(missing)),
-        NoteReading::Intervals { tonic: Some(_), .. } | NoteReading::NoteNames => Ok(()),
-    }
+    Ok(ElementContents::Chord(VoicedChord::plain(parse_chord(
+        text,
+    )?)))
 }
 
 #[cfg(test)]
@@ -411,14 +420,22 @@ mod tests {
         assert!(parse_chord("ii+").unwrap_err().contains("lower case"));
     }
 
-    fn in_c(octave: i8) -> NoteReading {
-        NoteReading::Intervals {
-            tonic: Some(Pitch::new(
-                NoteName::new(NoteLetter::C, Accidental::Natural),
-                octave,
-            )),
-            missing: "no tonic",
+    fn c_major() -> Key {
+        Key::new(
+            NoteName::new(NoteLetter::C, Accidental::Natural),
+            Mode::Major,
+        )
+    }
+
+    /// A pitched line in a C major section, played in `entry_key`.
+    fn pitched_in(entry_key: Key) -> NoteReading {
+        NoteReading::Pitched {
+            transposition: Transposition::between(c_major(), entry_key),
         }
+    }
+
+    fn as_composed() -> NoteReading {
+        pitched_in(c_major())
     }
 
     fn notes_of(contents: ElementContents) -> Vec<String> {
@@ -430,72 +447,71 @@ mod tests {
         }
     }
 
+    fn chord_of(contents: ElementContents) -> VoicedChord {
+        match contents {
+            ElementContents::Chord(voiced) => voiced,
+            other => panic!("not a chord: {other:?}"),
+        }
+    }
+
     #[test]
     fn contents_follow_the_kind_of_voice() {
-        assert!(matches!(
-            parse_voice_contents("ii7", VoiceKind::Poly, in_c(3)).unwrap(),
-            ElementContents::Chord(_)
-        ));
         assert_eq!(
-            notes_of(parse_voice_contents("[M2 P4 M6]", VoiceKind::Poly, in_c(3)).unwrap()),
+            chord_of(parse_voice_contents("ii7", VoiceKind::Poly, as_composed()).unwrap())
+                .to_string(),
+            "ii7"
+        );
+        assert_eq!(
+            notes_of(parse_voice_contents("[D3 F3 A3]", VoiceKind::Poly, as_composed()).unwrap()),
             ["D3", "F3", "A3"]
         );
         assert_eq!(
-            notes_of(parse_voice_contents("ii7[P4 M6 P8]", VoiceKind::Poly, in_c(3)).unwrap()),
+            notes_of(
+                parse_voice_contents("ii7[F3 A3 C4]", VoiceKind::Poly, as_composed()).unwrap()
+            ),
             ["F3", "A3", "C4"]
         );
         assert_eq!(
-            notes_of(parse_voice_contents("C2", VoiceKind::Mono, NoteReading::NoteNames).unwrap()),
+            notes_of(parse_voice_contents("C2", VoiceKind::Mono, NoteReading::MidiNotes).unwrap()),
             ["C2"]
         );
-        assert!(parse_voice_contents("ii7[P4]", VoiceKind::Mono, in_c(3)).is_err());
+        assert!(parse_voice_contents("ii7[F3]", VoiceKind::Mono, as_composed()).is_err());
     }
 
     #[test]
-    fn a_track_takes_only_its_own_notation() {
-        // A4 is the augmented fourth on a pitched track, the note on a MIDI note track.
+    fn a_pitched_note_moves_with_the_entry_and_a_midi_note_does_not() {
+        let e_flat: Key = Key::new(NoteName::new(NoteLetter::E, Accidental::Flat), Mode::Major);
         assert_eq!(
-            notes_of(parse_voice_contents("A4", VoiceKind::Mono, in_c(2)).unwrap()),
-            ["F#2"]
+            notes_of(parse_voice_contents("C#2", VoiceKind::Mono, pitched_in(e_flat)).unwrap()),
+            ["E2"]
         );
         assert_eq!(
-            notes_of(parse_voice_contents("A4", VoiceKind::Mono, NoteReading::NoteNames).unwrap()),
-            ["A4"]
+            notes_of(parse_voice_contents("C2", VoiceKind::Mono, NoteReading::MidiNotes).unwrap()),
+            ["C2"]
         );
-        let name_on_pitched: String =
-            parse_voice_contents("C2", VoiceKind::Mono, in_c(2)).unwrap_err();
-        assert!(
-            name_on_pitched.contains("is a note name"),
-            "{name_on_pitched}"
-        );
-        let interval_on_midi: String =
-            parse_voice_contents("P5", VoiceKind::Mono, NoteReading::NoteNames).unwrap_err();
-        assert!(
-            interval_on_midi.contains("is an interval"),
-            "{interval_on_midi}"
-        );
-        let without_tonic: String = parse_voice_contents(
-            "P5",
-            VoiceKind::Mono,
-            NoteReading::Intervals {
-                tonic: None,
-                missing: "write tonic_octave",
-            },
-        )
-        .unwrap_err();
-        assert_eq!(without_tonic, "write tonic_octave");
     }
 
     #[test]
-    fn intervals_are_read_with_quality_number_and_direction() {
-        assert_eq!(parse_interval("P5").unwrap().to_string(), "P5");
-        assert_eq!(parse_interval("-P4").unwrap().to_string(), "-P4");
-        assert_eq!(parse_interval("M9").unwrap().to_string(), "M9");
-        assert!(parse_interval("M5").unwrap_err().contains("perfect"));
+    fn a_chords_brackets_give_inversion_voicing_and_shift_in_order() {
+        let voiced =
+            |text: &str| parse_voice_contents(text, VoiceKind::Poly, as_composed()).map(chord_of);
+        let full: VoicedChord = voiced("ii7[1stInversion drop2 +P8]").unwrap();
+        assert_eq!(full.inversion().map(Inversion::number), Some(1));
+        assert_eq!(full.open(), Some(OpenVoicing::Drop2));
+        assert_eq!(full.octave_shift_octaves(), 1);
+        assert_eq!(full.to_string(), "ii7[1stInversion drop2 +P8]");
+        assert_eq!(voiced("vi[-P8]").unwrap().octave_shift_octaves(), -1);
+        assert_eq!(voiced("I[open]").unwrap().open(), Some(OpenVoicing::Open));
         assert!(
-            parse_interval("X3")
+            voiced("ii7[+P8 drop2]")
                 .unwrap_err()
-                .contains("not an interval")
+                .contains("in that order")
+        );
+        assert!(voiced("I[drop3]").unwrap_err().contains("four notes"));
+        assert!(
+            voiced("I[4thInversion]")
+                .unwrap_err()
+                .contains("highest is 2")
         );
     }
 

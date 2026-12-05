@@ -15,9 +15,10 @@ use song_text::rhythm_bar::ElementForm;
 use song_text::song_line::BarsText;
 use song_text::text_line::without_comment;
 use vocabulary::bar_meters::BarMeters;
-use vocabulary::song::{Line, Section};
+use vocabulary::song::Line;
+use vocabulary::time_signature::TimeSignature;
 
-use crate::bar_fill::fewest_rests;
+use crate::bar_fill::rests_in_bar;
 use crate::line_bars::written_bars_of_line;
 use crate::line_text::{
     NoteSpelling, WrittenBar, WrittenElement, WrittenSound, contents_text, marks_text, value_text,
@@ -38,6 +39,8 @@ pub struct WorkElement {
 pub struct WorkLine {
     pub bars: Vec<Vec<WorkElement>>,
     pub bar_lengths_ticks: Vec<u64>,
+    /// Each bar's meter, which says where its beats are for the rests.
+    pub bar_meters: Vec<TimeSignature>,
 }
 
 impl WorkLine {
@@ -66,29 +69,11 @@ impl WorkLine {
             bar_lengths_ticks: (0..bars.len())
                 .map(|bar_index: usize| bar_meters.bar_length_ticks(bar_index))
                 .collect(),
+            bar_meters: (0..bars.len())
+                .map(|bar_index: usize| bar_meters.meter_of_bar(bar_index))
+                .collect(),
             bars,
         }
-    }
-
-    /// A track with no line in the section: every bar the fewest rests that
-    /// fill it, as the line it gets when first edited.
-    ///
-    /// # Errors
-    ///
-    /// When a bar cannot be filled with rests.
-    pub fn of_rests(section: &Section) -> Result<WorkLine, String> {
-        let bar_count: usize = usize::try_from(section.bar_count()).unwrap_or(0);
-        let bar_lengths_ticks: Vec<u64> = (0..bar_count)
-            .map(|bar_index: usize| section.bar_meters().bar_length_ticks(bar_index))
-            .collect();
-        let bars: Vec<Vec<WorkElement>> = bar_lengths_ticks
-            .iter()
-            .map(|length_ticks: &u64| rests(*length_ticks, 0))
-            .collect::<Result<_, String>>()?;
-        Ok(WorkLine {
-            bars,
-            bar_lengths_ticks,
-        })
     }
 
     /// Elements in the whole line.
@@ -162,13 +147,20 @@ impl WorkLine {
     }
 }
 
-/// Rests filling `length_ticks`, as new elements, in the octave in force.
+/// Rests filling a bar of `meter` from `from_ticks` to `to_ticks` (from the
+/// bar's start), on the beat (`bar_fill`), as new elements, in the octave
+/// in force.
 ///
 /// # Errors
 ///
-/// When the time cannot be filled with plain or dotted rests.
-pub fn rests(length_ticks: u64, octave_shift_octaves: i8) -> Result<Vec<WorkElement>, String> {
-    Ok(fewest_rests(length_ticks)?
+/// When the time cannot be filled with rests on the beat.
+pub fn rests(
+    meter: TimeSignature,
+    from_ticks: u64,
+    to_ticks: u64,
+    octave_shift_octaves: i8,
+) -> Result<Vec<WorkElement>, String> {
+    Ok(rests_in_bar(meter, from_ticks, to_ticks)?
         .into_iter()
         .map(|rest_ticks: u64| WorkElement {
             written: WrittenElement {
@@ -314,7 +306,7 @@ pub fn line_in_text(
 }
 
 /// An element written out in full: what it plays, its length, its marks
-/// and tie (`P5:q>~`, `r:h.`, `:e`).
+/// and tie (`P5:q>~`, `r:h.`, `?:e`).
 ///
 /// # Errors
 ///
@@ -339,7 +331,7 @@ pub fn element_text(element: &WrittenElement, spelling: NoteSpelling) -> Result<
 fn sound_text(sound: &WrittenSound, spelling: NoteSpelling) -> Result<String, String> {
     match sound {
         WrittenSound::Rest => Ok(String::from("r")),
-        WrittenSound::FromSource => Ok(String::new()),
+        WrittenSound::FromSource => Ok(String::from("?")),
         WrittenSound::Plays(contents) => {
             contents_text(contents, spelling).map_err(|error| error.to_string())
         }
@@ -356,6 +348,83 @@ fn octave_word(octaves: i8) -> Result<&'static str, String> {
             "{other} octaves from the clef cannot be written; only +8va and -8va"
         )),
     }
+}
+
+/// Whether `word` is an octave annotation.
+fn is_octave_word(word: &str) -> bool {
+    matches!(word, "+8va" | "-8va" | "loco")
+}
+
+/// Where the octave annotations written right before `token` in `bars`
+/// start: the token's own start when there are none. They are taken into
+/// an edit of the element, so a new octave replaces them and does not pile
+/// up beside them.
+fn annotations_before(bars: &str, token: &Range<usize>) -> usize {
+    let mut start: usize = token.start;
+    loop {
+        let before: &str = bars[..start].trim_end();
+        let word_start: usize = before
+            .rfind(|character: char| character.is_whitespace() || character == '|')
+            .map_or(0, |at: usize| at + 1);
+        if word_start >= before.len() || !is_octave_word(&before[word_start..]) {
+            return start;
+        }
+        start = word_start;
+    }
+}
+
+/// Where the octave annotations written right after `token` in `bars` end,
+/// before the next element or the barline: the token's own end when there
+/// are none.
+fn annotations_after(bars: &str, token: &Range<usize>) -> usize {
+    let mut end: usize = token.end;
+    loop {
+        let rest: &str = &bars[end..];
+        let skipped: usize = rest.len() - rest.trim_start().len();
+        let word_length: usize = rest[skipped..]
+            .find(|character: char| character.is_whitespace() || character == '|')
+            .unwrap_or(rest.len() - skipped);
+        let word: &str = &rest[skipped..skipped + word_length];
+        if word.is_empty() || !is_octave_word(word) {
+            return end;
+        }
+        end += skipped + word_length;
+    }
+}
+
+/// Whether an octave annotation is written right after `token` in `bars`.
+fn annotation_after(bars: &str, token: &Range<usize>) -> bool {
+    annotations_after(bars, token) > token.end
+}
+
+/// An element written in the place of `token` and the octave annotations
+/// right before it: an annotation for its own octave when that differs from
+/// `before_octaves` (the octave in force before those annotations), and one
+/// after it giving back `next_octaves` (the next element's) when it differs
+/// and no annotation follows already.
+fn element_text_with_octave(
+    element: &WrittenElement,
+    before_octaves: i8,
+    next_octaves: Option<i8>,
+    annotation_follows: bool,
+    spelling: NoteSpelling,
+) -> Result<String, String> {
+    let mut words: Vec<String> = Vec::new();
+    let own: i8 = element.octave_shift_octaves;
+    // A rest sounds no octave: it takes the one in force.
+    let is_rest: bool = element.sound == WrittenSound::Rest;
+    if !is_rest && own != before_octaves {
+        words.push(octave_word(own)?.to_string());
+    }
+    words.push(element_text(element, spelling)?);
+    let in_force_after: i8 = if is_rest { before_octaves } else { own };
+    if let Some(next) = next_octaves
+        && !annotation_follows
+        && next != in_force_after
+    {
+        words.push(octave_word(next)?.to_string());
+    }
+    Ok(words.join(" "))
 }
 
 /// An element written out in full in a place where `carried_octaves` is in
@@ -614,6 +683,47 @@ fn check_order(
     Ok(())
 }
 
+/// The edit that writes one changed element written by itself, `kept`, in
+/// the place of its token and the octave annotations right before it, and
+/// those right after it when `take_after`.
+fn single_element_edit(
+    original: &Original<'_>,
+    token: &Token,
+    kept: &WorkElement,
+    take_after: bool,
+    spelling: NoteSpelling,
+) -> Result<TextEdit, String> {
+    let index: usize = token.elements[0];
+    let bars: &str = &original.in_text.parts[token.part_index].bars;
+    let range_end: usize = if take_after {
+        annotations_after(bars, &token.range)
+    } else {
+        token.range.end
+    };
+    let range: Range<usize> = annotations_before(bars, &token.range)..range_end;
+    // The octave in force before the annotations taken in: the element
+    // before's, or the clef's at the line's start.
+    let before_octaves: i8 = index
+        .checked_sub(1)
+        .and_then(|previous| original.elements.get(previous))
+        .map_or(0, |previous| previous.octave_shift_octaves);
+    let next_octaves: Option<i8> = original
+        .elements
+        .get(index + 1)
+        .map(|next| next.octave_shift_octaves);
+    Ok(TextEdit {
+        text_index: original.text_index(token.part_index),
+        range: original.in_line(token.part_index, &range),
+        text: element_text_with_octave(
+            &kept.written,
+            before_octaves,
+            next_octaves,
+            !take_after && annotation_after(bars, &token.range),
+            spelling,
+        )?,
+    })
+}
+
 /// The edits that write one changed bar.
 fn bar_edits(
     original: &Original<'_>,
@@ -673,15 +783,15 @@ fn bar_edits(
                 let Some(kept) = survivors[0] else {
                     continue;
                 };
-                edits.push(TextEdit {
-                    text_index,
-                    range: original.in_line(token.part_index, &token.range),
-                    text: element_text_in_place(
-                        &kept.written,
-                        original.elements[index].octave_shift_octaves,
-                        spelling,
-                    )?,
-                });
+                // The annotations after it are taken in too, unless the next
+                // element of the bar changes in this edit and takes them in
+                // itself; then they stay and set the next element's octave.
+                let take_after: bool = index + 1 >= end
+                    || survivor(index + 1)
+                        .is_some_and(|next| &next.written == original.elements[index + 1]);
+                edits.push(single_element_edit(
+                    original, token, kept, take_after, spelling,
+                )?);
             }
             ElementForm::InGroup => {
                 for index in changed {
@@ -792,8 +902,8 @@ fn insertion_edits(
 
 fn group_refusal(bar_number: usize) -> String {
     format!(
-        "bar {bar_number}: inside a function a note keeps its length and place. Unwrap the \
-         function first ()), or edit it as text (E)"
+        "bar {bar_number}: inside a function a note keeps its length and place. Edit the \
+         function as text (E)"
     )
 }
 

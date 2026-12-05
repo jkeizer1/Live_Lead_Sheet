@@ -252,6 +252,17 @@ impl Session {
                 },
             ),
             Command::DeleteNotes { backspace } => {
+                // A function goes whole; a note inside it takes the
+                // function with it.
+                if self.held.is_none() {
+                    match self.whole_functions(self.note_range()) {
+                        Ok(range) => self.select_notes(range),
+                        Err(why) => {
+                            self.say(MessageKind::Problem, format!("{why}."));
+                            return;
+                        }
+                    }
+                }
                 self.edit_notes("Selected notes removed", |_, work, range| {
                     delete(work, range, backspace).map(NoteRange::one)
                 });
@@ -569,7 +580,7 @@ impl Session {
                     start_ticks = end_ticks;
                 }
                 work.bars[bar_index] = kept;
-                if let Err(why) = fit_bar(&mut work, bar_index, 0) {
+                if let Err(why) = fit_bar(&mut work, bar_index, None) {
                     self.say(MessageKind::Problem, format!("{why}."));
                     return;
                 }

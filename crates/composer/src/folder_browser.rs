@@ -110,10 +110,12 @@ impl FolderBrowser {
         self.purpose
     }
 
-    /// Ask for a new folder in the folder shown (N, when choosing a folder).
+    /// Ask for a new folder in the folder shown (N, or the New Folder
+    /// button), when choosing a folder: for a new song or for Save As.
     #[must_use]
     pub fn new_folder_here(&self) -> Option<BrowserRequest> {
-        (self.purpose == BrowserPurpose::ChooseFolderForNewSong)
+        self.purpose
+            .chooses_folder()
             .then_some(BrowserRequest::NewFolder)
     }
 
@@ -272,7 +274,9 @@ impl FolderBrowser {
 
 #[cfg(test)]
 mod tests {
-    use super::{BrowserEntry, BrowserEntryKind, BrowserRequest, FolderBrowser, VISIBLE_ROWS};
+    use super::{
+        BrowserEntry, BrowserEntryKind, BrowserPurpose, BrowserRequest, FolderBrowser, VISIBLE_ROWS,
+    };
     use std::path::PathBuf;
 
     fn entry(name: &str, kind: BrowserEntryKind) -> BrowserEntry {
@@ -429,5 +433,23 @@ mod tests {
         );
         assert_eq!(browser.entries().len(), 1);
         assert_eq!(browser.parent(), None);
+    }
+
+    #[test]
+    fn a_new_folder_is_asked_for_when_choosing_a_folder_for_a_new_song_or_save_as() {
+        let folder = PathBuf::from("/songs");
+        for purpose in [
+            BrowserPurpose::ChooseFolderForNewSong,
+            BrowserPurpose::ChooseFolderForSaveAs,
+        ] {
+            let browser: FolderBrowser = FolderBrowser::choosing_folder(folder.clone(), purpose);
+            assert_eq!(
+                browser.new_folder_here(),
+                Some(BrowserRequest::NewFolder),
+                "{purpose:?}"
+            );
+        }
+        // Opening a song makes no folder.
+        assert_eq!(FolderBrowser::new(folder).new_folder_here(), None);
     }
 }

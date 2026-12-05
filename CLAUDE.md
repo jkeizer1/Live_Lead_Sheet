@@ -43,6 +43,9 @@ adapters), but do not build them.
 - **Jim commits and pushes.** Never run `git commit`, `git push`,
   `git reset`, `git checkout` of files, `git rebase` or `git stash`. Read-only
   git (`status`, `diff`, `log`) is fine.
+- **Editor Keys Cheat Sheet is Jim's primary reference.** Any change to a key or
+  control updates `docs/Architecture/Editor Keys Cheat Sheet.md` in the same step
+  (and bumps its revision), as for README.md. No proposal needed.
 - **Never use `sudo` or install system packages.** If a package is
   needed, stop and give Jim the exact `apt` command, so he can take a
   Timeshift snapshot first and run it himself.
@@ -57,6 +60,12 @@ adapters), but do not build them.
   organisation or several people. Avoid single-author crates and
   abandonment risk, even at the cost of a higher crate count. A proposal
   states who maintains the crate and how widely it is used.
+- **Use with shell commands instead of the read tool** (`grep`,
+  `sed`, `cat`, `head`). Shell commands raise a permission prompt each
+  time; Read does not. Use Bash only for `cargo` and read-only `git`.
+- **Untracked dotfiles in Claude's `git status`** (`.bashrc`, `.profile`,
+  `.gitconfig`, `.mcp.json`, `.vscode`, `.idea`, `.claude/…`) are sandbox
+  placeholders, not in Jim's project. Ignore them; never report them.
 - **Stay inside this folder.** Do not read, write, move or delete
   anything outside the project, except what `cargo` itself needs.
 - **Jim runs the program.** Build and run tests yourself; when the

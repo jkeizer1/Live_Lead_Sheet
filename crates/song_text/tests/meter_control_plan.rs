@@ -15,6 +15,19 @@ use vocabulary::time_signature::TimeSignature;
 const SONG: &str = include_str!("../../../songs_canonical/meter_control/meter_pattern.song");
 const STUDIO: &str = include_str!("../../../songs_canonical/meter_control/meter_pattern.studio");
 
+const QUARTER_TICKS: u64 = vocabulary::ticks::TICKS_PER_QUARTER_NOTE;
+const EIGHTH_TICKS: u64 = vocabulary::ticks::TICKS_PER_EIGHTH_NOTE;
+const FOUR_FOUR_TICKS: u64 = 4 * QUARTER_TICKS;
+const FIVE_FOUR_TICKS: u64 = 5 * QUARTER_TICKS;
+const THREE_FOUR_TICKS: u64 = 3 * QUARTER_TICKS;
+const SIX_EIGHT_TICKS: u64 = 6 * EIGHTH_TICKS;
+const NINE_EIGHT_TICKS: u64 = 9 * EIGHTH_TICKS;
+/// Where each section starts: "Four and five" is four bars (4/4, 5/4 twice),
+/// "Carried" two (4/4, 5/4), "Waltz" two bars of 3/4.
+const CARRIED_TICKS: u64 = 2 * (FOUR_FOUR_TICKS + FIVE_FOUR_TICKS);
+const WALTZ_TICKS: u64 = CARRIED_TICKS + FOUR_FOUR_TICKS + FIVE_FOUR_TICKS;
+const SIX_AND_NINE_TICKS: u64 = WALTZ_TICKS + 2 * THREE_FOUR_TICKS;
+
 fn meter(pulses_per_bar: u8, pulses_per_whole_note: u8) -> TimeSignature {
     TimeSignature::new(pulses_per_bar, pulses_per_whole_note).unwrap()
 }
@@ -49,8 +62,8 @@ fn a_section_takes_its_bars_meters_from_the_pattern() {
     let song: Song = song();
     let first = song.sections()[0].bar_meters();
     assert_eq!(first.pattern_meters(), &[meter(4, 4), meter(5, 4)]);
-    // 4/4 is 20160 ticks and 5/4 is 25200 ticks: four bars are 90720 ticks.
-    assert_eq!(song.sections()[0].length_ticks(), 90_720);
+    // Four bars: 4/4, 5/4, 4/4, 5/4.
+    assert_eq!(song.sections()[0].length_ticks(), CARRIED_TICKS);
     assert_eq!(first.meter_of_bar(2), meter(4, 4));
     assert_eq!(first.meter_of_bar(3), meter(5, 4));
 }
@@ -75,25 +88,27 @@ fn a_plain_meter_after_a_pattern_is_every_bars_meter() {
 fn notes_start_where_each_bar_of_each_meter_starts() {
     let starts: Vec<u64> = bass_start_ticks();
     // "Four and five": 4 quarter notes, then 5, then 4, then 5.
-    assert_eq!(starts[4], 20_160);
-    assert_eq!(starts[9], 45_360);
-    assert_eq!(starts[13], 65_520);
-    // "Carried" starts at 90720 ticks and plays the pattern once: 4/4 then 5/4.
-    assert_eq!(starts[18], 90_720);
-    assert_eq!(starts[22], 90_720 + 20_160);
-    // "Waltz" starts at 136080 ticks; its 3/4 bars are 15120 ticks.
-    assert_eq!(starts[27], 136_080);
-    assert_eq!(starts[30], 136_080 + 15_120);
-    // "Six and nine" starts at 166320 ticks; 6/8 is 15120 ticks, 9/8 is 22680.
-    assert_eq!(starts[33], 166_320);
-    assert_eq!(starts[35], 166_320 + 15_120);
+    assert_eq!(starts[4], FOUR_FOUR_TICKS);
+    assert_eq!(starts[9], FOUR_FOUR_TICKS + FIVE_FOUR_TICKS);
+    assert_eq!(starts[13], 2 * FOUR_FOUR_TICKS + FIVE_FOUR_TICKS);
+    // "Carried" plays the pattern once: 4/4 then 5/4.
+    assert_eq!(starts[18], CARRIED_TICKS);
+    assert_eq!(starts[22], CARRIED_TICKS + FOUR_FOUR_TICKS);
+    // "Waltz": bars of 3/4.
+    assert_eq!(starts[27], WALTZ_TICKS);
+    assert_eq!(starts[30], WALTZ_TICKS + THREE_FOUR_TICKS);
+    // "Six and nine": 6/8, then 9/8.
+    assert_eq!(starts[33], SIX_AND_NINE_TICKS);
+    assert_eq!(starts[35], SIX_AND_NINE_TICKS + SIX_EIGHT_TICKS);
     assert_eq!(starts.len(), 38);
 }
 
 #[test]
 fn the_song_is_as_long_as_its_bars() {
-    // 166320 ticks to "Six and nine", then 15120 ticks (6/8) and 22680 ticks (9/8).
-    assert_eq!(plan().stretch_length.ticks(), 204_120);
+    assert_eq!(
+        plan().stretch_length.ticks(),
+        SIX_AND_NINE_TICKS + SIX_EIGHT_TICKS + NINE_EIGHT_TICKS
+    );
 }
 
 #[test]
@@ -112,7 +127,7 @@ fn the_tempo_changes_only_where_the_beat_changes() {
         .collect();
     // 4/4 to 5/4 to 3/4 keep a quarter-note beat: no change. The dotted
     // quarter beat of 6/8 and 9/8 at 100 beats/min is 150000 mq/min.
-    assert_eq!(changes, vec![(166_320, 150_000)]);
+    assert_eq!(changes, vec![(SIX_AND_NINE_TICKS, 150_000)]);
 }
 
 #[test]

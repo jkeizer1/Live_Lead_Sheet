@@ -12,7 +12,6 @@ use std::fmt;
 use crate::bar_meters::BarMeters;
 use crate::beat_grouping::{BeatGrouping, BeatGroupingError};
 use crate::dynamics::DynamicMark;
-use crate::interval::nearest_tonic;
 use crate::key::{Key, Mode};
 use crate::midi_values::{ControllerNumber, ControllerValue, NoteNumber, ProgramNumber, Velocity};
 use crate::numeral_standard::NumeralStandard;
@@ -20,10 +19,11 @@ use crate::pitch::{Accidental, NoteLetter, NoteName, Pitch};
 use crate::rhythm_pattern::{
     ElementKind, RhythmElement, RhythmPatternError, check_elements_fill_bars,
 };
-use crate::roman_chord::{Inversion, RomanChord};
+use crate::roman_chord::{RomanChord, VoicedChord};
 use crate::tempo::Tempo;
 use crate::tempo_mark::{TempoMark, TempoMarkKind};
 use crate::time_signature::TimeSignature;
+use crate::transposition::Transposition;
 
 /// A count-in section is one or two bars (EFS-2.7).
 pub const MAX_COUNT_IN_BARS: u32 = 2;
@@ -40,8 +40,8 @@ pub enum VoiceKind {
 /// Every voice track says which; nothing can tell them apart.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TrackNotes {
-    /// Music: written as intervals from the section's tonic, so they follow
-    /// every key override.
+    /// Music: named notes and chord numerals, transposed by every key
+    /// override.
     Pitched,
     /// MIDI notes the receiver uses (a gate, a sample): written as note
     /// names and never transposed.
@@ -86,14 +86,37 @@ impl Clef {
         Pitch::new(NoteName::new(letter, Accidental::Natural), octave)
     }
 
-    /// The tonic a new pitched line is measured from: `tonic` nearest the
-    /// middle of the staff, so most of the line sits on the staff; a
-    /// tritone, equally far either way, goes below (Song Notation,
-    /// section 4). Its octave is the line's default `tonic_octave`.
+    /// The octave of the clef's floor: a chord's lowest note takes the
+    /// lowest place its letter has in this octave (Song Notation, section
+    /// 4, "Where a chord is placed"): treble C4, alto C3, tenor C3, bass
+    /// C2, grand C4. A percussion staff takes the treble positions.
     #[must_use]
-    pub fn default_tonic(self, tonic: NoteName) -> Pitch {
-        nearest_tonic(self.middle_of_staff(), tonic)
+    pub const fn floor_octave(self) -> i8 {
+        match self {
+            Clef::Treble | Clef::Percussion | Clef::Grand => 4,
+            Clef::Alto | Clef::Tenor => 3,
+            Clef::Bass => 2,
+        }
     }
+
+    /// `name` where the clef places a chord's lowest note: in the floor's
+    /// octave, which runs from the floor's C to the B above it by letter.
+    #[must_use]
+    pub const fn placed(self, name: NoteName) -> Pitch {
+        Pitch::new(name, self.floor_octave())
+    }
+}
+
+/// Where a line's chord numerals sound (Song Notation, section 4): placed
+/// by the track's clef in the key the section is composed in, then moved
+/// with the line's notes as the entry transposes the section.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ChordPlace {
+    pub clef: Clef,
+    /// The key the section is composed in.
+    pub own_key: Key,
+    /// From the section's key to the key the entry plays it in.
+    pub transposition: Transposition,
 }
 
 /// Where a cue goes, by name; the studio configuration maps the name to a
@@ -377,19 +400,16 @@ impl Track {
 /// What a sounding element carries (Song Notation, section 4).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ElementContents {
-    /// A chord by name, voiced plainly.
-    Chord(RomanChord),
-    /// Notes, written out.
+    /// A chord by its numeral, placed by the clef, with what its brackets
+    /// say: an inversion, an open voicing, an octave shift (`ii7`,
+    /// `V7[1stInversion drop2 +P8]`).
+    Chord(VoicedChord),
+    /// Notes, written out, as the entry plays them.
     Notes(Vec<Pitch>),
-    /// A chord with its own voicing.
+    /// A chord with its own voicing, its notes as the entry plays them.
     ChordWithNotes {
         chord: RomanChord,
         notes: Vec<Pitch>,
-    },
-    /// A chord by name, in an inversion (`ii7[1stInversion]`).
-    InvertedChord {
-        chord: RomanChord,
-        inversion: Inversion,
     },
     /// A level, crescendo or diminuendo on a dynamics line.
     Dynamic(DynamicMark),
@@ -463,13 +483,9 @@ pub struct Line {
     /// Tempo marks, in bar order; only the lead track's first voice layer
     /// has any.
     tempo_marks: Vec<TempoMark>,
-    /// `tonic_octave n` on a pitched line: the octave of the section's own
-    /// tonic its intervals are measured from, as written.
-    tonic_octave: Option<i8>,
-    /// The tonic the intervals were read from as this entry plays the
-    /// section: the section's own, or under a key override the override's
-    /// nearest it. Kept so an edit writes the same intervals back.
-    tonic: Option<Pitch>,
+    /// Where its chord numerals sound, and how the entry transposes its
+    /// notes; `None` on a line whose notes are not pitched.
+    chord_place: Option<ChordPlace>,
 }
 
 impl Line {
@@ -538,33 +554,25 @@ impl Line {
             bar_count,
             elements,
             tempo_marks: Vec::new(),
-            tonic_octave: None,
-            tonic: None,
+            chord_place: None,
         })
     }
 
-    /// The line with its `tonic_octave` as written, and the tonic its
-    /// intervals were read from as the entry plays it.
+    /// The line with where its chord numerals sound and how the entry
+    /// transposes it.
     #[must_use]
-    pub fn with_tonic(self, tonic_octave: Option<i8>, tonic: Option<Pitch>) -> Line {
+    pub fn with_chord_place(self, chord_place: Option<ChordPlace>) -> Line {
         Line {
-            tonic_octave,
-            tonic,
+            chord_place,
             ..self
         }
     }
 
-    /// The tonic the line's intervals were read from, as the entry plays
-    /// the section.
+    /// Where the line's chord numerals sound, and how the entry transposes
+    /// its notes; `None` on a line whose notes are not pitched.
     #[must_use]
-    pub fn tonic(&self) -> Option<Pitch> {
-        self.tonic
-    }
-
-    /// `tonic_octave n`, on a pitched line that writes notes.
-    #[must_use]
-    pub fn tonic_octave(&self) -> Option<i8> {
-        self.tonic_octave
+    pub fn chord_place(&self) -> Option<ChordPlace> {
+        self.chord_place
     }
 
     /// The line with tempo marks, in bar order.
@@ -722,15 +730,14 @@ fn check_contents(track: &Track, line_element: &LineElement) -> Result<(), SongE
             (VoiceKind::Mono, _) => Err(wrong(
                 "a mono voice plays one note at a time; write a single note such as C2",
             )),
-            (
-                _,
-                ElementContents::Chord(_)
-                | ElementContents::ChordWithNotes { .. }
-                | ElementContents::InvertedChord { .. },
-            ) if *notes == TrackNotes::MidiNote => Err(wrong(
-                "its notes are midi_note, so a chord numeral means nothing to it; write the \
+            (_, ElementContents::Chord(_) | ElementContents::ChordWithNotes { .. })
+                if *notes == TrackNotes::MidiNote =>
+            {
+                Err(wrong(
+                    "its notes are midi_note, so a chord numeral means nothing to it; write the \
                  notes, e.g. C4",
-            )),
+                ))
+            }
             (
                 VoiceKind::Poly,
                 ElementContents::Notes(notes) | ElementContents::ChordWithNotes { notes, .. },
@@ -763,8 +770,8 @@ pub struct Section {
     /// The key in effect, written or carried on; `None` until a key is
     /// given (a count-in section needs none).
     key: Option<Key>,
-    /// The key the section writes itself, which its intervals are measured
-    /// from; `None` for a section that writes none.
+    /// The key the section writes itself, which its notes are composed in;
+    /// `None` for the count-in, which takes the song's.
     own_key: Option<Key>,
     /// The meter of every bar: the section's `meter`, or the repeating
     /// pattern of its `meter_control` line.
@@ -1034,11 +1041,7 @@ fn line_has_chord(line: &Line) -> bool {
     line.elements().iter().any(|line_element: &LineElement| {
         matches!(
             line_element.contents(),
-            Some(
-                ElementContents::Chord(_)
-                    | ElementContents::ChordWithNotes { .. }
-                    | ElementContents::InvertedChord { .. }
-            )
+            Some(ElementContents::Chord(_) | ElementContents::ChordWithNotes { .. })
         )
     })
 }
@@ -1153,9 +1156,7 @@ impl Song {
                         matches!(
                             element.contents(),
                             Some(
-                                ElementContents::Chord(_)
-                                    | ElementContents::InvertedChord { .. }
-                                    | ElementContents::ChordWithNotes { .. }
+                                ElementContents::Chord(_) | ElementContents::ChordWithNotes { .. }
                             )
                         )
                     })
@@ -1544,7 +1545,7 @@ impl fmt::Display for SongError {
                 f,
                 "section {section_name:?} has a sample_source line for {track_name:?} voice \
                  layer {number} and no rhythm line for it. Add line {track_name:?} with the \
-                 lengths, e.g. | :q :q :q :q |"
+                 lengths, e.g. | ?:q ?:q ?:q ?:q |"
             ),
             SongError::RhythmWithoutSampleSource {
                 section_name,
@@ -1553,8 +1554,8 @@ impl fmt::Display for SongError {
             } => write!(
                 f,
                 "section {section_name:?}: {track_name:?} voice layer {number} has an element \
-                 with nothing before its colon (e.g. :q), which takes what it plays from a \
-                 sample_source line, and the section has none for it. Add line {track_name:?} \
+                 that takes what it plays from a sample_source line (e.g. ?:q), and the \
+                 section has none for it. Add line {track_name:?} \
                  sample_source | ... |, or write what the element plays, e.g. C4:q"
             ),
             SongError::Rhythm(error) => write!(f, "{error}"),
@@ -1569,21 +1570,25 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_new_lines_tonic_is_the_one_nearest_the_middle_of_the_staff() {
-        let tonic = |clef: Clef, letter: NoteLetter| -> String {
-            clef.default_tonic(NoteName::new(letter, Accidental::Natural))
-                .to_string()
+    fn the_clef_places_a_chords_lowest_note_from_its_floor() {
+        let placed = |clef: Clef, letter: NoteLetter, accidental: Accidental| -> String {
+            clef.placed(NoteName::new(letter, accidental)).to_string()
         };
-        // Treble, middle line B4: C5 is a semitone above, G4 four below,
-        // and F, a tritone either way, goes below.
-        assert_eq!(tonic(Clef::Treble, NoteLetter::C), "C5");
-        assert_eq!(tonic(Clef::Treble, NoteLetter::G), "G4");
-        assert_eq!(tonic(Clef::Treble, NoteLetter::F), "F4");
-        // Bass, middle line D3; grand, middle C between the staves.
-        assert_eq!(tonic(Clef::Bass, NoteLetter::C), "C3");
-        assert_eq!(tonic(Clef::Bass, NoteLetter::A), "A2");
-        assert_eq!(tonic(Clef::Grand, NoteLetter::C), "C4");
-        assert_eq!(tonic(Clef::Grand, NoteLetter::G), "G3");
+        // Treble from middle C: C4 on the first ledger line, A4 in the
+        // second space, B4 on the middle line.
+        assert_eq!(
+            placed(Clef::Treble, NoteLetter::C, Accidental::Natural),
+            "C4"
+        );
+        assert_eq!(
+            placed(Clef::Treble, NoteLetter::A, Accidental::Natural),
+            "A4"
+        );
+        // C flat stands on C's place, though it sounds as B3.
+        assert_eq!(placed(Clef::Treble, NoteLetter::C, Accidental::Flat), "Cb4");
+        assert_eq!(placed(Clef::Alto, NoteLetter::G, Accidental::Natural), "G3");
+        assert_eq!(placed(Clef::Bass, NoteLetter::A, Accidental::Natural), "A2");
+        assert_eq!(placed(Clef::Grand, NoteLetter::F, Accidental::Sharp), "F#4");
     }
     use crate::rhythm_pattern::ElementMarks;
     use crate::roman_chord::{ChordKind, ScaleDegree};
@@ -1607,8 +1612,8 @@ mod tests {
     fn quarter(index: u64, kind: ElementKind, contents: Option<ElementContents>) -> LineElement {
         LineElement::new(
             RhythmElement::new(
-                ScoreLength::from_ticks(index * 5040),
-                ScoreLength::from_ticks(5040),
+                ScoreLength::from_ticks(index * crate::ticks::TICKS_PER_QUARTER_NOTE),
+                ScoreLength::from_ticks(crate::ticks::TICKS_PER_QUARTER_NOTE),
                 kind,
                 ElementMarks::NONE,
                 false,
@@ -1654,11 +1659,11 @@ mod tests {
     }
 
     fn one_chord() -> ElementContents {
-        ElementContents::Chord(RomanChord::new(
+        ElementContents::Chord(VoicedChord::plain(RomanChord::new(
             Accidental::Natural,
             ScaleDegree::First,
             ChordKind::Major,
-        ))
+        )))
     }
 
     fn c2() -> ElementContents {
@@ -1767,7 +1772,7 @@ mod tests {
         let rest = LineElement::new(
             RhythmElement::new(
                 ScoreLength::ZERO,
-                ScoreLength::from_ticks(5040),
+                ScoreLength::from_ticks(crate::ticks::TICKS_PER_QUARTER_NOTE),
                 ElementKind::Rest,
                 ElementMarks::NONE,
                 false,

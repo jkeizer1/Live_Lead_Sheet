@@ -1,0 +1,36 @@
+# Read by crates/composer (voice_lines.rs, test a_missing_voice_line_is_added_as_rests).
+# The count-in lacks the Keys and Bass lines, the Verse the Beat and Bass lines; the editor adds them as rests.
+song "Missing voice lines"
+
+track "Clock"
+  type clock_and_transport
+
+track "Keys"
+  type poly_voice
+  notes pitched
+  clef treble
+  lead
+
+track "Beat"
+  type mono_voice
+  notes midi_note
+  clef treble
+
+track "Bass"
+  type mono_voice
+  notes pitched
+  clef bass
+
+song_composition
+  key C major  meter 4/4  tempo 120 beats/min
+  "Count-in"
+  "Verse"
+song_composition_close
+
+section "Count-in"  count-in
+  meter 4/4
+  line "Beat"  | C4:q> C4:q C4:q C4:q |
+
+section "Verse"  key C major
+  meter 4/4
+  line "Keys"  | I:w | V:h r:h |

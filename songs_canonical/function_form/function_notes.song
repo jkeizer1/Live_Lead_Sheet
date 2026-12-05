@@ -1,5 +1,5 @@
 # Canonical test song: crates/song_text/tests/function_form_plan.rs (the notes_* tests) reads this file and expects exactly this content.
-# One 4/4 bar per section, Bass only: functions that name their own notes (trp, fitQ, fitBar), a slash that plays one again, and a function that mixes bare lengths with notes.
+# One 4/4 bar per section, Bass only: functions that name their own notes (trp, fitQ, fitBar), one written again, and a function that mixes bare lengths with notes.
 # To hear it:
 #   cargo run --release -p song_text --example song_play_test -- \
 #     songs_canonical/function_form/function_notes.song songs_canonical/function_form/function_form.studio
@@ -16,24 +16,24 @@ track "Bass"
 
 section "notes in a triplet"
   key C major  meter 4/4  tempo 100 beats/min
-  line "Bass"  tonic_octave 2  | trp(P4:q M6:q P1:q) M2:h |
+  line "Bass"  | trp(F2:q A2:q C2:q) D2:h |
 
-section "notes in a triplet, repeated by a slash"  meter 4/4  key C major
-  line "Bass"  tonic_octave 2  | trp(P4:q M6:q P1:q) / |
+section "notes in a triplet, written again"  meter 4/4  key C major
+  line "Bass"  | trp(F2:q A2:q C2:q) trp(F2:q A2:q C2:q) |
 
 section "bare lengths and notes mixed"  meter 4/4  key C major
-  line "Bass"  tonic_octave 2  | P1:trp(q M3:q q) P5:h |
+  line "Bass"  | C2:trp(q E2:q q) G2:h |
 
 section "three eighths in a quarter"  meter 4/4  key C major
-  line "Bass"  tonic_octave 2  | fitQ(P4:e M6:e P1:e) P5:q M6:h |
+  line "Bass"  | fitQ(F2:e A2:e C2:e) G2:q A2:h |
 
 section "fitBar with four notes"  meter 4/4  key C major
-  line "Bass"  tonic_octave 2  | fitBar(P1:q M2:e M3:e P4:h) |
+  line "Bass"  | fitBar(C2:q D2:e E2:e F2:h) |
 
 song_composition
   key C major  meter 4/4  tempo 100 beats/min
   "notes in a triplet"
-  "notes in a triplet, repeated by a slash"
+  "notes in a triplet, written again"
   "bare lengths and notes mixed"
   "three eighths in a quarter"
   "fitBar with four notes"

@@ -13,4 +13,4 @@ track "Bass"
 
 section "Riff"
   key C major  meter 4/4  tempo 100 beats/min
-  line "Bass"  tonic_octave 2 | P1:w |
+  line "Bass" | C2:w |

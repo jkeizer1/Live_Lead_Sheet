@@ -19,7 +19,7 @@ const WORD_NOT_KNOWN: &str =
     include_str!("../../../songs_canonical/dynamics/dynamics_word_not_known.song");
 
 /// Ticks in a 4/4 bar.
-const BAR_TICKS: u64 = 4 * 5040;
+const BAR_TICKS: u64 = vocabulary::ticks::TICKS_PER_WHOLE_NOTE;
 
 /// The velocity of the note starting at the start of bar `bar` (counted from 0).
 fn velocity_of_bar(bar: u64) -> u8 {
@@ -90,7 +90,7 @@ const RAMP_HAS_NO_TIME: &str =
     include_str!("../../../songs_canonical/dynamics/dynamics_ramp_has_no_time.song");
 
 /// Ticks in a quarter note.
-const QUARTER_TICKS: u64 = 5040;
+const QUARTER_TICKS: u64 = vocabulary::ticks::TICKS_PER_QUARTER_NOTE;
 
 /// The velocities of the Keys notes of bar `bar` (from 0) of
 /// `dynamics_within_bar.song`, one per quarter note.

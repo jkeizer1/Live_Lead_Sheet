@@ -1,5 +1,5 @@
-# Canonical test song: crates/song_text/tests/sample_source_plan.rs, test `a_slash_first_on_a_rhythm_line_is_refused`.
-# The loader must refuse it: the / has nothing before it to play again, and the message says to write :q to take it from the source.
+# Canonical test song: crates/song_text/tests/sample_source_plan.rs, test `a_slash_on_a_rhythm_line_is_refused`.
+# The loader must refuse it: a / repeats a chord only, never a rhythm element, and the message says to write ?:q again.
 song "Sample source slash first"
 
 track "Clock"
@@ -13,8 +13,8 @@ track "Bass"
 
 section "A"
   key C major  meter 4/4  tempo 120 beats/min
-  line "Bass"  tonic_octave 2 sample_source | M2 M6 P4 M2 |
-  line "Bass"               | /:q :q :q :q |
+  line "Bass" sample_source | D2 A2 F2 D2 |
+  line "Bass"               | ?:q /:q ?:q ?:q |
 
 song_composition
   key C major  meter 4/4  tempo 100 beats/min

@@ -175,6 +175,11 @@ impl std::error::Error for BarMetersError {}
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ticks::{TICKS_PER_QUARTER_NOTE, TICKS_PER_WHOLE_NOTE};
+
+    const QUARTER_TICKS: u64 = TICKS_PER_QUARTER_NOTE;
+    const THREE_FOUR_TICKS: u64 = 3 * QUARTER_TICKS;
+    const FIVE_FOUR_TICKS: u64 = 5 * QUARTER_TICKS;
 
     fn meter(pulses_per_bar: u8, pulses_per_whole_note: u8) -> TimeSignature {
         TimeSignature::new(pulses_per_bar, pulses_per_whole_note).unwrap()
@@ -185,7 +190,7 @@ mod tests {
         let meters: BarMeters = BarMeters::uniform(meter(4, 4));
         assert!(meters.is_uniform());
         assert_eq!(meters.meter_of_bar(7), meter(4, 4));
-        assert_eq!(meters.bar_start_ticks(3), 3 * 20_160);
+        assert_eq!(meters.bar_start_ticks(3), 3 * TICKS_PER_WHOLE_NOTE);
     }
 
     #[test]
@@ -194,21 +199,38 @@ mod tests {
         assert_eq!(meters.meter_of_bar(0), meter(3, 4));
         assert_eq!(meters.meter_of_bar(1), meter(5, 4));
         assert_eq!(meters.meter_of_bar(2), meter(3, 4));
-        // 3/4 is 15120 ticks and 5/4 is 25200 ticks.
-        assert_eq!(meters.bar_start_ticks(1), 15_120);
-        assert_eq!(meters.bar_start_ticks(2), 40_320);
-        assert_eq!(meters.bar_start_ticks(3), 55_440);
-        assert_eq!(meters.length_ticks(4), 80_640);
+        assert_eq!(meters.bar_start_ticks(1), THREE_FOUR_TICKS);
+        assert_eq!(
+            meters.bar_start_ticks(2),
+            THREE_FOUR_TICKS + FIVE_FOUR_TICKS
+        );
+        assert_eq!(
+            meters.bar_start_ticks(3),
+            2 * THREE_FOUR_TICKS + FIVE_FOUR_TICKS
+        );
+        assert_eq!(
+            meters.length_ticks(4),
+            2 * (THREE_FOUR_TICKS + FIVE_FOUR_TICKS)
+        );
     }
 
     #[test]
     fn a_place_is_found_in_its_bar() {
         let meters: BarMeters = BarMeters::pattern(vec![meter(3, 4), meter(5, 4)]).unwrap();
+        let two_bars_ticks: u64 = THREE_FOUR_TICKS + FIVE_FOUR_TICKS;
         assert_eq!(meters.bar_at(0), (0, 0));
-        assert_eq!(meters.bar_at(15_119), (0, 15_119));
-        assert_eq!(meters.bar_at(15_120), (1, 0));
-        assert_eq!(meters.bar_at(40_320), (2, 0));
-        assert_eq!(meters.bar_at(40_320 + 15_120 + 5040), (3, 5040));
+        // The last tick of bar 1, and the first of bar 2.
+        assert_eq!(
+            meters.bar_at(THREE_FOUR_TICKS - 1),
+            (0, THREE_FOUR_TICKS - 1)
+        );
+        assert_eq!(meters.bar_at(THREE_FOUR_TICKS), (1, 0));
+        assert_eq!(meters.bar_at(two_bars_ticks), (2, 0));
+        // Beat 2 of bar 4.
+        assert_eq!(
+            meters.bar_at(two_bars_ticks + THREE_FOUR_TICKS + QUARTER_TICKS),
+            (3, QUARTER_TICKS)
+        );
     }
 
     #[test]

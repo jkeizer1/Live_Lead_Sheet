@@ -38,6 +38,11 @@
       "Read(~/.bash_history)"
     ],
    "allow": [
+     "Bash(cargo run --offline -q -- --preview ../../songs_canonical ../../songs)",
+     "Bash(cargo build *)",
+     "Bash(cargo test *)",
+     "Bash(cargo clippy *)",
+     "Bash(cargo fmt -p *)",
      "Bash(ls *)",
      "Bash(wc *)",
      "Bash(head *)",
@@ -63,7 +68,7 @@
     "enabled": true,
     "failIfUnavailable": true,
     "allowUnsandboxedCommands": false,
-    "autoAllowBashIfSandboxed": false,
+    "autoAllowBashIfSandboxed": true,
     "filesystem": {
       "denyRead": [
         "~/.ssh",

@@ -2,9 +2,9 @@
 //! (Editor Cheat Sheet, "Bars", "Copy, cut and paste", "Marks",
 //! "Functions", "Repeats").
 
-use vocabulary::interval::Interval;
 use vocabulary::pitch::Pitch;
-use vocabulary::song::{ElementContents, TrackKind, TrackNotes, VoiceKind};
+use vocabulary::song::{ChordPlace, ElementContents, TrackKind, VoiceKind};
+use vocabulary::transposition::Transposition;
 
 use super::text_entry::TextEntry;
 use super::{Command, Session};
@@ -16,7 +16,7 @@ use crate::note_edits::{NoteRange, clear_broken_ties, fit_bar};
 use crate::section_bars::{BarChange, change_section_bars};
 use crate::session::MessageKind;
 use crate::session_music::{
-    FIRST_LAYER, Target, is_sampled, line_tonic, spelling_for, written_tonic,
+    FIRST_LAYER, Target, chord_place_of, is_sampled, line_place, spelling_for,
 };
 use crate::work_music::work_line_of;
 
@@ -29,10 +29,10 @@ pub struct Clip {
     bars: Vec<Vec<WrittenElement>>,
     /// Whole bars were copied: a paste replaces bars.
     whole_bars: bool,
-    /// The tonic the copied line's notes were measured from, when they are
-    /// pitched: a paste into a pitched line keeps their scale steps from
-    /// its own tonic (Editor Cheat Sheet, Q5).
-    tonic: Option<Pitch>,
+    /// How the copied line's entry moved its notes, when they are pitched:
+    /// a paste puts in the notes as composed, by their names (Editor Cheat
+    /// Sheet, "Copy, cut and paste").
+    transposition: Option<Transposition>,
 }
 
 impl Session {
@@ -115,7 +115,6 @@ impl Session {
             Command::CutNotes => self.copy_notes(true),
             Command::PasteNotes => self.paste_notes(),
             Command::OctaveAnnotation => self.octave_annotation(),
-            Command::UnwrapFunction => self.unwrap_function(),
             Command::WrapFunction => self.open_entry(TextEntry::function_chooser()),
             Command::EditAsText => self.edit_as_text(),
             _ => {}
@@ -214,14 +213,7 @@ impl Session {
         let range: NoteRange = self.note_range();
         let copied: Result<(Clip, String), String> = self.with_target(|target| {
             let work: WorkLine = self.selected_work(target)?;
-            let written = written_tonic(target.section, target.track.name(), FIRST_LAYER);
-            let (spelling, _) = spelling_for(
-                target.track,
-                target.section.key(),
-                target.section.own_key(),
-                written,
-                written.is_some(),
-            )?;
+            let spelling: NoteSpelling = spelling_for(target.section, target.track);
             let (first_bar, first_place) = work
                 .locate(range.first)
                 .ok_or_else(|| String::from("no note is selected"))?;
@@ -264,15 +256,15 @@ impl Session {
                 })
                 .collect::<Result<Vec<String>, String>>()?
                 .join(" | ");
-            let tonic: Option<Pitch> = match spelling {
-                NoteSpelling::Intervals { tonic } => Some(tonic),
+            let transposition: Option<Transposition> = match spelling {
+                NoteSpelling::Transposed { transposition } => Some(transposition),
                 NoteSpelling::NoteNames => None,
             };
             Ok((
                 Clip {
                     bars,
                     whole_bars,
-                    tonic,
+                    transposition,
                 },
                 text,
             ))
@@ -287,22 +279,11 @@ impl Session {
                 self.clip = Some(clip);
                 self.clipboard_text = Some(text);
                 if cut {
-                    self.edit_notes(
-                        "Selected notes cut: rests in their place",
-                        |_, work, range| {
-                            for index in range.first..=range.last {
-                                if let Some((bar_index, place)) = work.locate(index) {
-                                    let written: &mut WrittenElement =
-                                        &mut work.bars[bar_index][place].written;
-                                    written.sound = WrittenSound::Rest;
-                                    written.marks = vocabulary::rhythm_pattern::ElementMarks::NONE;
-                                    written.tied_to_next = false;
-                                }
-                            }
-                            clear_broken_ties(work);
-                            Ok(range)
-                        },
-                    );
+                    // Cut removes, as Delete does (Editor Cheat Sheet,
+                    // Q11): the notes after move earlier.
+                    self.edit_notes("Selected notes cut", |_, work, range| {
+                        crate::note_edits::delete(work, range, false).map(NoteRange::one)
+                    });
                 } else {
                     self.say(MessageKind::Done, format!("{what}."));
                 }
@@ -379,7 +360,7 @@ impl Session {
                     let count: usize = notes.len();
                     let after: usize = place + 1;
                     work.bars[bar_index].splice(after..after, notes);
-                    fit_bar(work, bar_index, place + count)?;
+                    fit_bar(work, bar_index, Some(place + count))?;
                     clear_broken_ties(work);
                     let first: usize = work.index_of(bar_index, place + 1);
                     Ok(NoteRange {
@@ -410,18 +391,17 @@ impl Session {
         }
     }
 
-    /// `)`: the function the selected note is in comes apart into plain
-    /// notes, each as long as it now plays (a triplet's notes as long as
-    /// written, so the bar may grow and be held).
-    fn unwrap_function(&mut self) {
-        let element: usize = self.selection.element;
-        let token: Result<(usize, usize), String> = self.with_target(|target| {
+    /// The selection widened to every element of each function it reaches
+    /// into: a function is deleted whole, as a note is (Editor Cheat Sheet,
+    /// Q14), and is never taken apart into plain notes.
+    pub(super) fn whole_functions(&self, range: NoteRange) -> Result<NoteRange, String> {
+        self.with_target(|target| {
             let Some(line) =
                 crate::session_music::line_of(target.section, target.track.name(), FIRST_LAYER)
             else {
-                return Err(String::from("the line has no notes yet"));
+                return Ok(range);
             };
-            let in_text = crate::line_edit::line_in_text(
+            let Some(in_text) = crate::line_edit::line_in_text(
                 target.text,
                 target.source,
                 target.section.name(),
@@ -429,72 +409,25 @@ impl Session {
                 line,
                 target.section.bar_meters(),
             )?
-            .ok_or_else(|| String::from("the line is not in the text"))?;
-            let places = &in_text.places.elements;
-            let place = places
-                .get(element)
-                .ok_or_else(|| String::from("no note is selected"))?;
-            if place.span.form == song_text::rhythm_bar::ElementForm::Single {
-                return Err(String::from("the selected note is not in a function"));
-            }
-            let same = |index: &usize| {
-                places[*index].span.token == place.span.token
-                    && places[*index].part_index == place.part_index
+            else {
+                return Ok(range);
             };
-            let mut first: usize = element;
-            while first > 0 && same(&(first - 1)) {
+            let places = &in_text.places.elements;
+            let same_token = |first: usize, second: usize| -> bool {
+                places[first].span.token == places[second].span.token
+                    && places[first].part_index == places[second].part_index
+                    && places[first].span.form != song_text::rhythm_bar::ElementForm::Single
+            };
+            let mut first: usize = range.first.min(places.len().saturating_sub(1));
+            while first > 0 && same_token(first - 1, first) {
                 first -= 1;
             }
-            let mut last: usize = element;
-            while last + 1 < places.len() && same(&(last + 1)) {
+            let mut last: usize = range.last.min(places.len().saturating_sub(1));
+            while last + 1 < places.len() && same_token(last + 1, last) {
                 last += 1;
             }
-            Ok((first, last))
-        });
-        let (first, last) = match token {
-            Ok(span) => span,
-            Err(why) => {
-                self.say(MessageKind::Problem, format!("{why}."));
-                return;
-            }
-        };
-        self.select_notes(NoteRange { first, last });
-        self.edit_notes("Function unwrapped into plain notes", |_, work, range| {
-            let (bar_index, first_place) = work
-                .locate(range.first)
-                .ok_or_else(|| String::from("no note is selected"))?;
-            let (_, last_place) = work
-                .locate(range.last)
-                .ok_or_else(|| String::from("no note is selected"))?;
-            let mut plain: Vec<WorkElement> = Vec::new();
-            for element in &work.bars[bar_index][first_place..=last_place] {
-                let mut written: WrittenElement = element.written.clone();
-                let length_ticks: u64 = written.length_ticks;
-                // A triplet note plays 2/3 of its value: value = played × 3/2.
-                written.length_ticks =
-                    if note_spelling::note_value::NoteValue::from_ticks(length_ticks).is_some() {
-                        length_ticks
-                    } else if (length_ticks * 3).is_multiple_of(2)
-                        && note_spelling::note_value::NoteValue::from_ticks(length_ticks * 3 / 2)
-                            .is_some()
-                    {
-                        length_ticks * 3 / 2
-                    } else {
-                        return Err(String::from(
-                            "a note of this function is no plain or dotted value, even written \
-                             out. Edit it as text (E)",
-                        ));
-                    };
-                plain.push(WorkElement {
-                    written,
-                    origin: None,
-                });
-            }
-            let count: usize = plain.len();
-            work.bars[bar_index].splice(first_place..=last_place, plain);
-            fit_bar(work, bar_index, first_place + count - 1)?;
-            Ok(range)
-        });
+            Ok(NoteRange { first, last })
+        })
     }
 }
 
@@ -523,22 +456,24 @@ fn pasted(
              sampled line",
         ));
     };
-    let TrackKind::Voice { voice, notes, .. } = target.track.kind() else {
+    let TrackKind::Voice { voice, .. } = target.track.kind() else {
         return Err(String::from("notes are pasted into a voice track"));
     };
-    let to_tonic: Option<Pitch> = match notes {
-        TrackNotes::Pitched => Some(line_tonic(target, FIRST_LAYER)?),
-        TrackNotes::MidiNote => None,
-    };
-    // Notes measured from the copied line's tonic, measured again from the
-    // target's.
+    // The notes as composed in the copied line, then as the target's entry
+    // plays its section.
+    let to: Option<Transposition> =
+        chord_place_of(target.section, target.track).map(|place: ChordPlace| place.transposition);
     let moved = |pitch: &Pitch| -> Result<Pitch, String> {
-        match (clip.tonic, to_tonic) {
-            (Some(from), Some(to)) => Interval::between(from, *pitch)
-                .and_then(|interval: Interval| interval.from_tonic(to))
-                .map_err(|error| format!("{pitch} cannot be pasted here: {error}")),
-            _ => Ok(*pitch),
+        let composed: Pitch = match clip.transposition {
+            Some(from) => from.undo(*pitch),
+            None => Ok(*pitch),
         }
+        .map_err(|error| format!("{pitch} cannot be pasted here: {error}"))?;
+        match to {
+            Some(to) => to.apply(composed),
+            None => Ok(composed),
+        }
+        .map_err(|error| format!("{pitch} cannot be pasted here: {error}"))
     };
     let new_contents: ElementContents = match contents {
         ElementContents::Notes(pitches) => {
@@ -555,23 +490,19 @@ fn pasted(
             chord: *chord,
             notes: notes.iter().map(moved).collect::<Result<_, String>>()?,
         },
-        chord @ (ElementContents::Chord(_) | ElementContents::InvertedChord { .. }) => {
-            chord.clone()
-        }
+        chord @ ElementContents::Chord(_) => chord.clone(),
         other => other.clone(),
     };
     let is_chord: bool = matches!(
         new_contents,
-        ElementContents::Chord(_)
-            | ElementContents::InvertedChord { .. }
-            | ElementContents::ChordWithNotes { .. }
+        ElementContents::Chord(_) | ElementContents::ChordWithNotes { .. }
     );
     written.sound = WrittenSound::Plays(if *voice == VoiceKind::Mono && is_chord {
-        let tonic: Pitch = line_tonic(target, FIRST_LAYER)?;
         played(
             &new_contents,
-            ApplyTarget::Roots { tonic },
-            target.section.key(),
+            ApplyTarget::Roots {
+                place: line_place(target)?,
+            },
             target.song.numeral_standard(),
             bar_offset + 1,
         )

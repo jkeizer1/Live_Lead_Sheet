@@ -29,7 +29,7 @@ song_composition_close
 
 section "Gate test"
   key C major  meter 3/8  tempo 180 beats/min
-  line "Harmony"  tonic_octave 4  | I:e / V7                         | IV           iidim:sx  r        ii:e         | 
-  line "Bass"  tonic_octave 2     | P1:sx P5 M3:e r:sx P15            | P4 M13    M14:e         M7:sx r            |
+  line "Harmony"  | I:e /:e V7:e                         | IV:e           iidim:sx  r:sx        ii:e         | 
+  line "Bass"  | C2:sx G2:sx E2:e r:sx C4:sx            | F2:sx A3:sx    B3:e         B2:sx r:sx            |
 # line "Beat"     | sx>:C5 sxr  sx:B3 sxr  sx sx:C4  | sx>:C5 sxr     sx:B3 sx     sx sx:C6 |
-  line "Beat"     | C6:sx> r  B3 r  / r              | C5> r     r:e           C8:sx r      |
+  line "Beat"     | C6:sx> r:sx  B3:sx r:sx  B3:sx r:sx              | C5:sx> r:sx     r:e           C8:sx r:sx      |

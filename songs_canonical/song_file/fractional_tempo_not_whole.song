@@ -14,9 +14,9 @@ track "Bass"
   clef bass
 section "A"
   key C major  meter 4/16  tempo 100.001 beats/min
-  line "Keys"  tonic_octave 4 | I:q |
+  line "Keys" | I:q |
 
 song_composition
   key C major  meter 4/4  tempo 100 beats/min
-  "A"
+  "A"  use_section_tempo_default
 song_composition_close

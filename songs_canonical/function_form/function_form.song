@@ -1,5 +1,5 @@
 # Canonical test song: crates/song_text/tests/function_form_plan.rs reads this file and expects exactly this content.
-# One 4/4 bar per section: Bass plays C2:trp(q q q) then G2:q B2:q (a triplet, then two quarters); then C2:trp(q q q) / (two triplets); then C2:trp(q r q)> D2:h (a rest in the triplet, accents).
+# One 4/4 bar per section: Bass plays C2:trp(q q q) then G2:q B2:q (a triplet, then two quarters); then C2:trp(q q q) C2:trp(q q q) (two triplets); then C2:trp(q r:q q)> D2:h (a rest in the triplet, accents).
 # To hear it:
 #   cargo run --release -p song_text --example song_play_test -- \
 #     songs_canonical/function_form/function_form.song songs_canonical/function_form/function_form.studio
@@ -16,17 +16,17 @@ track "Bass"
 
 section "triplet then quarters"
   key C major  meter 4/4  tempo 100 beats/min
-  line "Bass"  tonic_octave 2  | P1:trp(q q q) P5:q M7:q |
+  line "Bass"  | C2:trp(q q q) G2:q B2:q |
 
-section "triplet repeated by a slash"  meter 4/4  key C major
-  line "Bass"  tonic_octave 2  | P1:trp(q q q) / |
+section "triplet written again"  meter 4/4  key C major
+  line "Bass"  | C2:trp(q q q) C2:trp(q q q) |
 
 section "rest and accents"  meter 4/4  key C major
-  line "Bass"  tonic_octave 2  | P1:trp(q r q)> M2:h |
+  line "Bass"  | C2:trp(q r:q q)> D2:h |
 
 song_composition
   key C major  meter 4/4  tempo 100 beats/min
   "triplet then quarters"
-  "triplet repeated by a slash"
+  "triplet written again"
   "rest and accents"
 song_composition_close

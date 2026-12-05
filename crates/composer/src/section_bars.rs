@@ -11,13 +11,14 @@ use std::ops::Range;
 use song_text::line_places::{BarPlace, LinePlaces, RepeatGroup, bar_layout, line_places};
 use song_text::rhythm_bar::ElementForm;
 use vocabulary::song::{Line, LineRole, Section, Song, Track, TrackKind, VoiceLayerNumber};
+use vocabulary::time_signature::TimeSignature;
 
 use crate::line_bars::written_bars_of_line;
 use crate::line_edit::{
     PartInText, TextEdit, apply_edits, bars_texts, check_written, element_text, parts_of, rests,
 };
 use crate::line_text::{NoteSpelling, WrittenBar, WrittenElement};
-use crate::session_music::{spelling_for, written_tonic};
+use crate::session_music::spelling_for;
 use crate::song_document::read_song;
 use crate::song_source::{LineSource, SectionSource, SongSource};
 
@@ -210,18 +211,7 @@ fn section_lines<'a>(
             _ => None,
         };
         let spelling: NoteSpelling = match role {
-            LineRole::VoiceLayer(_) => {
-                let has_pitches: bool = line.is_some_and(|line: &Line| line.tonic().is_some());
-                spelling_for(
-                    track,
-                    section.key(),
-                    section.own_key(),
-                    line.and_then(|line: &Line| line.tonic_octave().zip(line.tonic()))
-                        .or_else(|| written_tonic(section, track.name(), role)),
-                    has_pitches,
-                )?
-                .0
-            }
+            LineRole::VoiceLayer(_) => spelling_for(section, track),
             _ => NoteSpelling::NoteNames,
         };
         lines.push(SectionLine {
@@ -238,8 +228,8 @@ fn section_lines<'a>(
 }
 
 /// A bar of rests, as written between barlines.
-fn rest_bar_text(length_ticks: u64) -> Result<String, String> {
-    let words: Vec<String> = rests(length_ticks, 0)?
+fn rest_bar_text(meter: TimeSignature) -> Result<String, String> {
+    let words: Vec<String> = rests(meter, 0, meter.bar_length().ticks(), 0)?
         .iter()
         .map(|rest| element_text(&rest.written, NoteSpelling::NoteNames))
         .collect::<Result<_, String>>()?;
@@ -271,7 +261,9 @@ pub fn change_section_bars(
         .ok_or_else(|| format!("could not find section \"{}\" in the text", section.name()))?;
     let lines: Vec<SectionLine> = section_lines(song, text, section, written)?;
     let bar_count: usize = usize::try_from(section.bar_count()).unwrap_or(0);
-    let bar_ticks: u64 = section.bar_meters().bar_length_ticks(0);
+    // Every bar has one meter here: a section whose meters change is refused
+    // above.
+    let meter: TimeSignature = section.bar_meters().meter_of_bar(0);
     let group: Option<GroupSpan> = match change {
         BarChange::RepeatOff { at } | BarChange::RepeatPlays { at, .. } => {
             Some(same_group_in_every_line(&lines, at)?)
@@ -280,10 +272,10 @@ pub fn change_section_bars(
     };
     let mut edits: Vec<TextEdit> = Vec::new();
     for line in &lines {
-        line_edits(line, change, bar_count, bar_ticks, &mut edits)?;
+        line_edits(line, change, bar_count, meter, &mut edits)?;
     }
     let new_text: String = remove_empty_parts(&apply_edits(text, edits)?, &lines);
-    check_section(song, section, &new_text, change, bar_ticks, group)?;
+    check_section(song, section, &new_text, change, meter, group)?;
     Ok(new_text)
 }
 
@@ -334,7 +326,7 @@ fn line_edits(
     line: &SectionLine<'_>,
     change: BarChange,
     bar_count: usize,
-    bar_ticks: u64,
+    meter: TimeSignature,
     edits: &mut Vec<TextEdit>,
 ) -> Result<(), String> {
     // Insert `text` right after the closing barline of written bar `after`,
@@ -358,7 +350,7 @@ fn line_edits(
         if line.sample_source {
             line.content(beside, false)
         } else {
-            rest_bar_text(bar_ticks)
+            rest_bar_text(meter)
         }
     };
     match change {
@@ -585,7 +577,7 @@ fn check_section(
     section: &Section,
     new_text: &str,
     change: BarChange,
-    bar_ticks: u64,
+    meter: TimeSignature,
     group: Option<GroupSpan>,
 ) -> Result<(), String> {
     let index: usize = song
@@ -605,7 +597,7 @@ fn check_section(
         .get(index)
         .ok_or_else(|| String::from("internal error: the section is gone after the change"))?;
     let rest: WrittenBar = WrittenBar {
-        elements: rests(bar_ticks, 0)?
+        elements: rests(meter, 0, meter.bar_length().ticks(), 0)?
             .into_iter()
             .map(|rest| rest.written)
             .collect(),

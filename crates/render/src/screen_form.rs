@@ -7,8 +7,9 @@
 //! Its dialogs (key, meter, tempo, name, new section) are drawn on top.
 
 use composer::arrange_editor::{
-    ArrangeDialog, ArrangeEditor, ArrangeTarget, FormField, KeyChoice, METER_PRESETS, MOST_FLATS,
-    MOST_SHARPS, MeterChoice, NewSectionForm, key_of, meter_text,
+    ArrangeDialog, ArrangeEditor, ArrangeTarget, EntryChoices, EntryValueChoice, FormField,
+    KeyChoice, METER_PRESETS, MOST_FLATS, MOST_SHARPS, MeterChoice, NewSectionForm, key_of,
+    meter_text,
 };
 use composer::arrangement::{ArrangeColumn, ArrangeRow, ChangeRow, EntryRow, Origin, StartRow};
 use composer::chord_symbol::note_name_text;
@@ -29,12 +30,14 @@ const NUMBER_UNITS: f32 = 1.0;
 const NAME_UNITS: f32 = 3.5;
 const PLAYS_UNITS: f32 = 20.0;
 const KEY_UNITS: f32 = 26.0;
-const METER_UNITS: f32 = 40.0;
-const TEMPO_UNITS: f32 = 46.0;
+// The key's faint source word (`current_song_key` the longest) needs room
+// before the meter.
+const METER_UNITS: f32 = 42.0;
+const TEMPO_UNITS: f32 = 48.0;
 /// Where the derived values start, past a dividing line.
-const DERIVED_UNITS: f32 = 60.0;
-const BARS_UNITS: f32 = 61.0;
-const HARMONY_UNITS: f32 = 69.0;
+const DERIVED_UNITS: f32 = 62.0;
+const BARS_UNITS: f32 = 63.0;
+const HARMONY_UNITS: f32 = 71.0;
 const ROW_UNITS: f32 = 3.0;
 const HEADING_UNITS: f32 = 2.6;
 
@@ -370,12 +373,14 @@ fn tempo_number(words: Option<&str>) -> String {
     }
 }
 
-/// Where an inherited value comes from, in faint words.
-fn origin_words(origin: Origin) -> &'static str {
+/// Where an entry's key or tempo comes from, in faint words: `entry`,
+/// `section`, or the song's (`current_song_key`, `current_song_tempo`),
+/// so every value says where it comes from (Song Notation, Q41).
+fn origin_words(origin: Origin, song_words: &'static str) -> &'static str {
     match origin {
         Origin::Entry => "entry",
         Origin::Section => "section",
-        Origin::Composition => "",
+        Origin::Composition => song_words,
     }
 }
 
@@ -415,7 +420,12 @@ fn draw_entry(
     if view.muted && view.bars.is_empty() {
         return Ok(());
     }
-    draw_key_cell(canvas, row, view.key, Some(origin_words(entry.key_origin)))?;
+    draw_key_cell(
+        canvas,
+        row,
+        view.key,
+        Some(origin_words(entry.key_origin, "current_song_key")),
+    )?;
     // A meter F1 may not change (the section has music) is drawn softer.
     let meter_color: [f32; 4] = if entry.meter_editable {
         color
@@ -432,7 +442,7 @@ fn draw_entry(
     let tempo_width: f32 =
         draw_cell_width(canvas, row, ArrangeColumn::Tempo, &tempo_label(view), color)?;
     canvas.text(
-        origin_words(entry.tempo_origin),
+        origin_words(entry.tempo_origin, "current_song_tempo"),
         row.x(TEMPO_UNITS) + tempo_width + 0.8 * unit,
         row.baseline(),
         0.95 * unit,
@@ -592,6 +602,11 @@ fn draw_dialog_body(
             *key,
             field,
         )?,
+        ArrangeDialog::Tempo {
+            field,
+            entry: Some(entry),
+            ..
+        } => draw_entry_tempo_body(canvas, (left, body_top, inner_width), unit, field, entry)?,
         ArrangeDialog::Rename { field, .. } | ArrangeDialog::Tempo { field, .. } => {
             draw_field(
                 canvas,
@@ -603,35 +618,21 @@ fn draw_dialog_body(
         }
         ArrangeDialog::Key {
             choice,
-            can_clear,
-            can_use_section_key_default,
+            entry: Some(entry),
             ..
+        } => draw_entry_key_body(canvas, (left, body_top, inner_width), unit, *choice, entry)?,
+        ArrangeDialog::Key {
+            choice, can_clear, ..
         } => {
             draw_key_grid(canvas, left, body_top, inner_width, unit, Some(*choice))?;
             if *can_clear {
                 dialog_button(
                     canvas,
                     rect(left, body_top + 5.6 * unit, 26.0 * unit, 2.4 * unit),
-                    "No key of its own (inherit)",
+                    "No key on this line",
                     unit,
                     false,
                     HitTarget::Arrange(ArrangeTarget::NoKey),
-                )?;
-            }
-            // Beside it, on the same row: an entry may play its section's key.
-            if *can_use_section_key_default {
-                dialog_button(
-                    canvas,
-                    rect(
-                        left + 27.0 * unit,
-                        body_top + 5.6 * unit,
-                        24.0 * unit,
-                        2.4 * unit,
-                    ),
-                    "Use Section Key Default",
-                    unit,
-                    false,
-                    HitTarget::Arrange(ArrangeTarget::UseSectionKeyDefault),
                 )?;
             }
         }
@@ -677,6 +678,150 @@ fn draw_dialog_body(
             section_name,
             *entry_count,
         )?,
+    }
+    Ok(())
+}
+
+/// An entry's tempo dialog: its choices, and the tempo field below them.
+fn draw_entry_tempo_body(
+    canvas: &mut Canvas<'_>,
+    (left, body_top, inner_width): (f32, f32, f32),
+    unit: f32,
+    field: &TextField,
+    entry: &EntryChoices,
+) -> Result<(), RenderError> {
+    let typed: String = format!("{} beats/min", field.text());
+    draw_entry_choices(
+        canvas,
+        (left, body_top, inner_width),
+        unit,
+        entry,
+        "Tempo",
+        &typed,
+    )?;
+    draw_field(
+        canvas,
+        rect(
+            left,
+            body_top + CHOICES_UNITS * unit,
+            30.0 * unit,
+            2.8 * unit,
+        ),
+        unit,
+        field,
+        true,
+    )
+}
+
+/// An entry's key dialog: its choices, and the key grid below them.
+fn draw_entry_key_body(
+    canvas: &mut Canvas<'_>,
+    (left, body_top, inner_width): (f32, f32, f32),
+    unit: f32,
+    choice: KeyChoice,
+    entry: &EntryChoices,
+) -> Result<(), RenderError> {
+    let chosen_key: String = choice.key().to_string();
+    draw_entry_choices(
+        canvas,
+        (left, body_top, inner_width),
+        unit,
+        entry,
+        "Key",
+        &chosen_key,
+    )?;
+    draw_key_grid(
+        canvas,
+        left,
+        body_top + CHOICES_UNITS * unit,
+        inner_width,
+        unit,
+        Some(choice),
+    )
+}
+
+/// The height of an entry dialog's four choices, in units, above the key
+/// grid or the tempo field.
+const CHOICES_UNITS: f32 = 9.6;
+
+/// An entry's key or tempo dialog: its four choices, the chosen one
+/// marked, each with the value it gives. The value being picked or typed
+/// shows on the chosen row when that row takes it (the entry's own, or the
+/// song's from here).
+fn draw_entry_choices(
+    canvas: &mut Canvas<'_>,
+    (left, top, width): (f32, f32, f32),
+    unit: f32,
+    entry: &EntryChoices,
+    what: &str,
+    given: &str,
+) -> Result<(), RenderError> {
+    let choices: [(EntryValueChoice, String, Option<String>); 4] = [
+        (
+            EntryValueChoice::Entry,
+            format!("Entry {what}"),
+            (entry.chosen == EntryValueChoice::Entry).then(|| given.to_string()),
+        ),
+        (
+            EntryValueChoice::Section,
+            format!("Section {what}"),
+            Some(
+                entry
+                    .section_words
+                    .clone()
+                    .unwrap_or_else(|| String::from("none of its own")),
+            ),
+        ),
+        (
+            EntryValueChoice::CurrentSong,
+            format!("Current Song {what}"),
+            entry.song_words.clone(),
+        ),
+        (
+            EntryValueChoice::SongFromHere,
+            format!("Song {what} from here"),
+            (entry.chosen == EntryValueChoice::SongFromHere).then(|| given.to_string()),
+        ),
+    ];
+    for (index, (choice, label, value)) in choices.iter().enumerate() {
+        let line: ScreenRect = rect(
+            left,
+            top + count_as_f32(index) * 2.3 * unit,
+            width,
+            2.1 * unit,
+        );
+        let open: bool = *choice != EntryValueChoice::Section || entry.section_words.is_some();
+        if *choice == entry.chosen {
+            canvas.fill(line, colors::selection_fill());
+            canvas.frame(line, 1.0, colors::selection_edge());
+        }
+        let label_color: [f32; 4] = if open {
+            colors::text()
+        } else {
+            colors::text_soft()
+        };
+        canvas.text(
+            label,
+            line.left_x_pixels + 0.6 * unit,
+            line.top_y_pixels + 1.5 * unit,
+            1.2 * unit,
+            Align::Left,
+            label_color,
+        )?;
+        if let Some(value) = value {
+            canvas.text(
+                value,
+                line.left_x_pixels + 24.0 * unit,
+                line.top_y_pixels + 1.5 * unit,
+                1.2 * unit,
+                Align::Left,
+                colors::text_soft(),
+            )?;
+        }
+        canvas.hit(
+            line,
+            HitTarget::Arrange(ArrangeTarget::EntryChoice(*choice)),
+        );
     }
     Ok(())
 }
@@ -764,21 +909,29 @@ fn dialog_words(dialog: &ArrangeDialog) -> (String, &'static str, f32) {
             "Enter renames   Esc cancels",
             12.0,
         ),
+        ArrangeDialog::Tempo {
+            entry: Some(entry), ..
+        } => (
+            format!("Tempo for entry \"{}\"", entry.entry_name),
+            "Up/Down choose   Type a tempo such as 112.5, + and - change it by 1   Enter sets it   Esc cancels",
+            21.5,
+        ),
         ArrangeDialog::Tempo { .. } => (
             String::from("Tempo in beats/min"),
             "Type a number such as 112.5   + and - change it by 1   Enter sets it   Esc cancels",
             12.0,
         ),
         ArrangeDialog::Key {
-            can_clear,
-            can_use_section_key_default,
-            ..
+            entry: Some(entry), ..
         } => (
+            format!("Key for entry \"{}\"", entry.entry_name),
+            "Up/Down choose   Left/Right round the circle of fifths   M major or minor   Enter sets it   Esc cancels",
+            24.5,
+        ),
+        ArrangeDialog::Key { can_clear, .. } => (
             String::from("Key"),
-            if *can_use_section_key_default {
-                "Left/Right round the circle of fifths   Up/Down major or minor   Enter picks   Delete inherits   S use Section Key default   Esc cancels"
-            } else if *can_clear {
-                "Left/Right round the circle of fifths   Up/Down major or minor   Enter picks   Delete: no key of its own   Esc cancels"
+            if *can_clear {
+                "Left/Right round the circle of fifths   Up/Down major or minor   Enter picks   Delete: no key on this line   Esc cancels"
             } else {
                 "Left/Right round the circle of fifths   Up/Down major or minor   Enter picks   Esc cancels"
             },

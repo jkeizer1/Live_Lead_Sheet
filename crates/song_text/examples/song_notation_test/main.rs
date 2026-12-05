@@ -73,8 +73,8 @@ const MISTAKE_CASES: [MistakeCase; 8] = [
         text: include_str!(
             "../../../../songs_canonical/song_notation_test/first_note_without_length.song"
         ),
-        expected_message: "mistake.song line 13: line \"Keys\": \"I\" has no length, and nothing \
-                           before it in this line gives one. Write it, e.g. I:q",
+        expected_message: "mistake.song line 13: line \"Keys\": \"I\" has no length. Write it \
+                           after a colon, e.g. I:q",
     },
     MistakeCase {
         what: "a line in the old order, length first",
@@ -495,9 +495,6 @@ fn describe_contents(contents: Option<&ElementContents>) -> String {
         Some(ElementContents::Notes(notes)) => format!(" — notes {}", join_pitches(notes)),
         Some(ElementContents::ChordWithNotes { chord, notes }) => {
             format!(" — chord {chord} voiced {}", join_pitches(notes))
-        }
-        Some(ElementContents::InvertedChord { chord, inversion }) => {
-            format!(" — chord {chord} in inversion {}", inversion.number())
         }
         Some(ElementContents::Cue(name)) => format!(" — cue \"{name}\""),
         Some(ElementContents::Dynamic(mark)) => format!(" — dynamic {mark}"),

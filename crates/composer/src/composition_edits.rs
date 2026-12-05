@@ -204,17 +204,23 @@ fn insertion_line(composition: &CompositionSource, row: usize) -> Result<usize, 
     Ok(composition.row_line_index(written) + 1)
 }
 
-/// A key change line after row `row`, for every entry below it.
+/// A change line after row `row`, giving a key, a tempo or both to every
+/// entry below it.
 ///
 /// # Errors
 ///
-/// When the row is the start (a change goes after an entry).
+/// When the row is the start (a change goes after an entry), or the line
+/// would give neither a key nor a tempo.
 pub fn add_change_after(
     text: &str,
     source: &SongSource,
     row: usize,
-    key: Key,
+    key_words: Option<&str>,
+    tempo_words: Option<&str>,
 ) -> Result<String, String> {
+    if key_words.is_none() && tempo_words.is_none() {
+        return Err(String::from("a change line needs a key or a tempo"));
+    }
     let composition: &CompositionSource = composition(source)?;
     if matches!(composition.rows.get(row), Some(CompositionRowSource::Start)) {
         return Err(String::from(
@@ -226,7 +232,7 @@ pub fn add_change_after(
     let indent: String = block_indent(&lines, composition);
     lines
         .lines
-        .insert(at, change_text(&indent, Some(&key.to_string()), None));
+        .insert(at, change_text(&indent, key_words, tempo_words));
     Ok(lines.joined())
 }
 
@@ -429,7 +435,7 @@ pub fn add_new_section(
     if let Some(tempo) = &new.tempo_words {
         settings.push(format!("tempo {tempo}"));
     }
-    let rest: Vec<WrittenBar> = vec![rest_bar(new.meter.bar_length().ticks())];
+    let rest: Vec<WrittenBar> = vec![rest_bar(new.meter)?];
     // A bar of rest: no notes, so the spelling is not used.
     let bar_lines: Vec<String> = line_text(
         "  ",
@@ -735,8 +741,8 @@ pub fn set_section_meter(
         ));
     }
     let rests: Vec<WrittenBar> = (0..bar_count)
-        .map(|_| rest_bar(meter.bar_length().ticks()))
-        .collect();
+        .map(|_| rest_bar(meter))
+        .collect::<Result<_, String>>()?;
     // Last line first, so the text lines of the lines above keep their
     // places when a rewritten line takes more or fewer text lines.
     for line in section_source.lines.iter().rev() {
@@ -864,19 +870,30 @@ mod tests {
     fn count_in_is_set_and_taken_off_the_header() {
         let source: SongSource = SongSource::read(ARRANGE);
         let song: Song = reads(ARRANGE);
+        // The count-in takes the song's key, so it is set with the key off.
         let intro = |count_in: bool| NewSection {
             name: String::from("Intro"),
             meter: TimeSignature::new(4, 4).unwrap(),
-            key: Some(key(NoteLetter::G, Accidental::Natural, Mode::Major)),
+            key: (!count_in).then(|| key(NoteLetter::G, Accidental::Natural, Mode::Major)),
             tempo_words: None,
             count_in,
         };
         let counted: String =
             set_section_settings(ARRANGE, &source, &song, "Intro", &intro(true)).unwrap();
         assert!(
-            counted.contains("section \"Intro\"  count-in  key G major\n"),
+            counted.contains("section \"Intro\"  count-in\n"),
             "{counted}"
         );
+        // With its key kept, the song read back refuses the count-in and
+        // says to remove the key; the session keeps no such edit.
+        let keyed: NewSection = NewSection {
+            key: Some(key(NoteLetter::G, Accidental::Natural, Mode::Major)),
+            ..intro(true)
+        };
+        let keyed_text: String =
+            set_section_settings(ARRANGE, &source, &song, "Intro", &keyed).unwrap();
+        let refused: Vec<String> = read_song("arrange_song.song", &keyed_text).unwrap_err();
+        assert!(refused[0].contains("takes the song's key"), "{refused:?}");
         let counted_song: Song = reads(&counted);
         let back: String = set_section_settings(
             &counted,
@@ -886,7 +903,22 @@ mod tests {
             &intro(false),
         )
         .unwrap();
-        assert_eq!(back, ARRANGE);
+        // The key comes back on the section's setting line, which reads the
+        // same as on its header.
+        assert!(
+            back.contains("section \"Intro\"\n  meter 4/4  key G major\n"),
+            "{back}"
+        );
+        let back_song: Song = reads(&back);
+        assert!(
+            back_song
+                .sections()
+                .iter()
+                .any(|section| section.name() == "Intro"
+                    && !section.count_in()
+                    && section.own_key()
+                        == Some(key(NoteLetter::G, Accidental::Natural, Mode::Major)))
+        );
     }
 
     #[test]
@@ -920,24 +952,15 @@ mod tests {
     #[test]
     fn rows_are_added_and_moved_within_the_rules() {
         let source: SongSource = SongSource::read(ARRANGE);
-        let added: String = add_change_after(
-            ARRANGE,
-            &source,
-            1,
-            key(NoteLetter::B, Accidental::Flat, Mode::Major),
-        )
-        .unwrap();
+        let added: String = add_change_after(ARRANGE, &source, 1, Some("Bb major"), None).unwrap();
         assert!(added.contains("  \"Intro\"  repeat 2\n  key Bb major\n  \"Riff\""));
         reads(&added);
-        assert!(
-            add_change_after(
-                ARRANGE,
-                &source,
-                0,
-                key(NoteLetter::C, Accidental::Natural, Mode::Major)
-            )
-            .is_err()
-        );
+        let tempo_only: String =
+            add_change_after(ARRANGE, &source, 1, None, Some("132 beats/min")).unwrap();
+        assert!(tempo_only.contains("  \"Intro\"  repeat 2\n  tempo 132 beats/min\n  \"Riff\""));
+        reads(&tempo_only);
+        assert!(add_change_after(ARRANGE, &source, 1, None, None).is_err());
+        assert!(add_change_after(ARRANGE, &source, 0, Some("C major"), None).is_err());
         let entry: String = add_entry_after(ARRANGE, &source, 0, "Bridge").unwrap();
         assert!(entry.contains("100 beats/min\n  \"Bridge\"\n  \"Intro\""));
         reads(&entry);

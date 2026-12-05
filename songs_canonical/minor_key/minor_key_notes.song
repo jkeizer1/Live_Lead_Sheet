@@ -18,13 +18,13 @@ track "Bass"
 
 section "C minor"
   key C minor  meter 4/4  tempo 100 beats/min
-  line "Keys"  tonic_octave 4  | P1:w | -P4:w |
-  line "Bass"  tonic_octave 2  | P1:q / / / | -P4:q / / / |
+  line "Keys"  | C4:w | G3:w |
+  line "Bass"  | C2:q C2:q C2:q C2:q | G1:q G1:q G1:q G1:q |
 
 section "A minor"  meter 4/4
   key A minor
-  line "Keys"  tonic_octave 3  | P1:w | -P4:w |
-  line "Bass"  tonic_octave 1  | P1:q / / / | -P4:q / / / |
+  line "Keys"  | A3:w | E3:w |
+  line "Bass"  | A1:q A1:q A1:q A1:q | E1:q E1:q E1:q E1:q |
 
 song_composition
   key C major  meter 4/4  tempo 100 beats/min

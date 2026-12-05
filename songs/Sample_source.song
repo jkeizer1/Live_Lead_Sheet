@@ -35,25 +35,25 @@ song_composition_close
 
 section "Count-in"  count-in
   meter 4/4  tempo 100.9 beats/min
-  line "Beat"  | C4:q> / / / |
+  line "Beat"  | C4:q> C4:q C4:q C4:q |
 
 section "Chords and bass from sources"
   key C major  meter 4/4  
 #  line "Keys"  sample_source  | I ii ii        | IV IV V        |
 #  line "Keys"                 | :h r:q r:q     | :h :h          |
 
-   line "Bass"  tonic_octave 2  sample_source  | P4 P4 P5    | 
-   line "Bass"                 | :q :q :q :q | 
-   line "Beat"                 | C4:q>> / /> /  |
+   line "Bass"  sample_source  | F2 F2 G2    | 
+   line "Bass"                 | ?:q ?:q ?:q ?:q | 
+   line "Beat"                 | C4:q>> C4:q C4:q> C4:q  |
 
 
-section "relief"  meter 4/4
-   line "Beat"                 | C4:q>> / /> /  |
+section "relief"  key C major  meter 4/4
+   line "Beat"                 | C4:q>> C4:q C4:q> C4:q  |
 
 section "Bass from sources B"  meter 4/4  key C major
-   line "Bass"  tonic_octave 2  sample_source  | P1 M2 M3 P4 M3 M2 P1 M2 M3 P4 P5                      | P4 M3 P5 M7 P8 |
-   line "Bass"                 | :q :sx>> :sx<< :sx<< :sx<< :h                         | :q :q :h       |
-   line "Beat"                 | C4:q>> / /> /       | C4:q>> / /> /   |
+   line "Bass"  sample_source  | C2 D2 E2 F2 E2 D2 C2 D2 E2 F2 G2                      | F2 E2 G2 B2 C3 |
+   line "Bass"                 | ?:q ?:sx>> ?:sx<< ?:sx<< ?:sx<< ?:h                         | ?:q ?:q ?:h       |
+   line "Beat"                 | C4:q>> C4:q C4:q> C4:q       | C4:q>> C4:q C4:q> C4:q   |
 
 #section "relief" repeat 2
 #   line "Beat"                 | C4:q>> / /> /  |

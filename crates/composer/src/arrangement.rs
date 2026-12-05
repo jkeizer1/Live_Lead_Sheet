@@ -23,9 +23,10 @@ pub enum ArrangeColumn {
 }
 
 /// Where the key or tempo an entry plays comes from: the entry's own line,
-/// the section's own settings, else the composition (its start, or the last
-/// change line above the entry). The song file's reader takes them in this
-/// order.
+/// the section's own setting (for the tempo, only when the entry asks for it
+/// with `use_section_tempo_default`), else the composition: the current song
+/// key or tempo, from its start or the last change line above the entry. The
+/// song file's reader takes them in this order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Origin {
     Entry,
@@ -155,9 +156,12 @@ pub fn arrangement_rows(source: &SongSource, song: &Song, timeline: &Timeline) -
                             section.is_some_and(|section| section.key_words.is_some()),
                         ),
                     },
+                    // The entry's own tempo; else, with
+                    // `use_section_tempo_default`, its section's; else the
+                    // current song tempo.
                     tempo_origin: origin(
                         written.tempo_words.is_some(),
-                        section.is_some_and(|section| section.tempo_words.is_some()),
+                        written.uses_section_tempo_default,
                     ),
                     entry_tempo_words: written.tempo_words.clone(),
                     meter_editable: section.is_some_and(|section| section.meter_words.is_some())
@@ -207,7 +211,7 @@ mod tests {
                 // and its tempo.
                 (String::from("Riff"), String::from("E major"), 120_000),
                 // The change line's key; the section's own tempo wins.
-                (String::from("Bridge"), String::from("E major"), 90_000),
+                (String::from("Bridge"), String::from("E major"), 120_000),
             ]
         );
         let origins: Vec<(Origin, Origin)> = arrangement_rows(&source, &song, &timeline)
@@ -223,7 +227,9 @@ mod tests {
                 (Origin::Section, Origin::Composition),
                 (Origin::Entry, Origin::Composition),
                 (Origin::Composition, Origin::Composition),
-                (Origin::Composition, Origin::Section),
+                // The Bridge writes 90 beats/min, which its entry does not
+                // ask for: it plays the current song tempo.
+                (Origin::Composition, Origin::Composition),
             ]
         );
     }

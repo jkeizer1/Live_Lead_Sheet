@@ -197,6 +197,13 @@ mod tests {
         ScoreLength::from_ticks(length_ticks)
     }
 
+    const HALF_TICKS: u64 = crate::ticks::TICKS_PER_HALF_NOTE;
+    const QUARTER_TICKS: u64 = crate::ticks::TICKS_PER_QUARTER_NOTE;
+    const EIGHTH_TICKS: u64 = crate::ticks::TICKS_PER_EIGHTH_NOTE;
+    const SIXTEENTH_TICKS: u64 = crate::ticks::TICKS_PER_SIXTEENTH_NOTE;
+    const DOTTED_QUARTER_TICKS: u64 = 3 * EIGHTH_TICKS;
+    const DOTTED_EIGHTH_TICKS: u64 = 3 * SIXTEENTH_TICKS;
+
     /// Whole beats/min, as 1000 mbeats/beat × beats/min.
     fn per_minute(beats_per_minute: u64, beat_length_ticks: u64) -> u64 {
         Tempo::from_milli_beats_per_minute(beats_per_minute * 1000, beat(beat_length_ticks))
@@ -207,28 +214,28 @@ mod tests {
     /// The table in Musical Time and Clock, section 13.
     #[test]
     fn beats_per_minute_match_the_reference_table() {
-        assert_eq!(per_minute(120, 5040), 120_000); // 4/4
-        assert_eq!(per_minute(30, 2520), 15_000); // 3/8
-        assert_eq!(per_minute(60, 10_080), 120_000); // 2/2
-        assert_eq!(per_minute(100, 5040), 100_000); // 5/4
-        assert_eq!(per_minute(60, 7560), 90_000); // 6/8, 9/8, 12/8
-        assert_eq!(per_minute(80, 3780), 60_000); // 9/16
+        assert_eq!(per_minute(120, QUARTER_TICKS), 120_000); // 4/4
+        assert_eq!(per_minute(30, EIGHTH_TICKS), 15_000); // 3/8
+        assert_eq!(per_minute(60, HALF_TICKS), 120_000); // 2/2
+        assert_eq!(per_minute(100, QUARTER_TICKS), 100_000); // 5/4
+        assert_eq!(per_minute(60, DOTTED_QUARTER_TICKS), 90_000); // 6/8, 9/8, 12/8
+        assert_eq!(per_minute(80, DOTTED_EIGHTH_TICKS), 60_000); // 9/16
         // The shortest beat, a sixteenth: 250 mq/min per beat/min.
-        assert_eq!(per_minute(1, 1260), 250);
+        assert_eq!(per_minute(1, SIXTEENTH_TICKS), 250);
     }
 
     #[test]
     fn fractional_beats_per_minute_are_held_exactly() {
         // 4/4: 112.5 beats/min × 1 q/beat = 112.5 q/min = 112500 mq/min.
         assert_eq!(
-            Tempo::from_milli_beats_per_minute(112_500, beat(5040))
+            Tempo::from_milli_beats_per_minute(112_500, beat(QUARTER_TICKS))
                 .unwrap()
                 .milli_quarters_per_minute(),
             112_500
         );
         // 6/8: 112.5 beats/min × 1.5 q/beat = 168.75 q/min = 168750 mq/min.
         assert_eq!(
-            Tempo::from_milli_beats_per_minute(112_500, beat(7560))
+            Tempo::from_milli_beats_per_minute(112_500, beat(DOTTED_QUARTER_TICKS))
                 .unwrap()
                 .milli_quarters_per_minute(),
             168_750
@@ -238,7 +245,7 @@ mod tests {
     #[test]
     fn beats_per_second_are_sixty_times_beats_per_minute() {
         assert_eq!(
-            Tempo::from_milli_beats_per_second(2000, beat(7560))
+            Tempo::from_milli_beats_per_second(2000, beat(DOTTED_QUARTER_TICKS))
                 .unwrap()
                 .milli_quarters_per_minute(),
             180_000
@@ -248,17 +255,17 @@ mod tests {
     #[test]
     fn beat_tempos_that_cannot_be_counted_are_refused() {
         assert_eq!(
-            Tempo::from_milli_beats_per_minute(0, beat(5040)),
+            Tempo::from_milli_beats_per_minute(0, beat(QUARTER_TICKS)),
             Err(TempoError::Zero)
         );
         assert_eq!(
-            Tempo::from_milli_beats_per_minute(u64::MAX, beat(5040)),
+            Tempo::from_milli_beats_per_minute(u64::MAX, beat(QUARTER_TICKS)),
             Err(TempoError::BeatsTooFast {
                 milli_beats_per_minute: u64::MAX
             })
         );
         assert_eq!(
-            Tempo::from_milli_beats_per_second(u64::MAX, beat(5040)),
+            Tempo::from_milli_beats_per_second(u64::MAX, beat(QUARTER_TICKS)),
             Err(TempoError::BeatsPerSecondTooFast {
                 milli_beats_per_second: u64::MAX
             })
@@ -273,9 +280,9 @@ mod tests {
         // A sixteenth beat (1260 ticks): 1 mbeat/min × 1260 ticks ÷ 5040
         // ticks/q = 0.25 mq/min, not whole.
         assert_eq!(
-            Tempo::from_milli_beats_per_minute(1, beat(1260)),
+            Tempo::from_milli_beats_per_minute(1, beat(SIXTEENTH_TICKS)),
             Err(TempoError::BeatNotWholeMilliQuarters {
-                beat_length_ticks: 1260
+                beat_length_ticks: SIXTEENTH_TICKS
             })
         );
     }

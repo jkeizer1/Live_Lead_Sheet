@@ -2,13 +2,17 @@
 //! and the song read from it. An edit gives new text; the text is read back
 //! by the song file's reader, and only a text that reads cleanly replaces
 //! the old one, so the document never holds a song that would not load
-//! (EFS-6.3). Each accepted edit can be undone.
+//! (EFS-6.3). Each accepted edit can be undone. Every text the document
+//! takes is first completed (`voice_lines`): a section that lacks a voice
+//! track's line gets one of rests, so every track has a line in every
+//! section.
 
 use song_text::parse_error::ParseError;
 use song_text::song_file::parse_song;
 use vocabulary::song::Song;
 
 use crate::song_source::SongSource;
+use crate::voice_lines::with_voice_lines;
 
 /// Most edits kept for undo; older ones are let go.
 const UNDO_DEPTH: usize = 200;
@@ -57,16 +61,43 @@ pub fn read_song(file_name: &str, text: &str) -> Result<Song, Vec<String>> {
     })
 }
 
+/// Reads `text`, completes it (`voice_lines`), and reads the completed
+/// text, giving both. The completed text is the same when nothing was
+/// missing.
+///
+/// # Errors
+///
+/// Every mistake the reader found in `text`, or why it could not be
+/// completed.
+fn read_completed(file_name: &str, text: String) -> Result<(String, Song), Vec<String>> {
+    let song: Song = read_song(file_name, &text)?;
+    let completed: String = with_voice_lines(&song, &text).map_err(|why: String| vec![why])?;
+    if completed == text {
+        return Ok((text, song));
+    }
+    let song: Song = read_song(file_name, &completed).map_err(|messages: Vec<String>| {
+        messages
+            .into_iter()
+            .map(|message: String| format!("after adding the missing voice lines: {message}"))
+            .collect::<Vec<String>>()
+    })?;
+    Ok((completed, song))
+}
+
 impl SongDocument {
+    /// The document for a song file's text. When the text lacks a voice
+    /// track's line, the document holds it with the line added, which
+    /// counts as an unsaved edit until it is saved.
+    ///
     /// # Errors
     ///
     /// Every mistake in the text.
-    pub fn new(file_name: &str, text: String) -> Result<SongDocument, Vec<String>> {
-        let song: Song = read_song(file_name, &text)?;
+    pub fn new(file_name: &str, file_text: String) -> Result<SongDocument, Vec<String>> {
+        let (text, song): (String, Song) = read_completed(file_name, file_text.clone())?;
         let source: SongSource = SongSource::read(&text);
         Ok(SongDocument {
             file_name: file_name.to_string(),
-            saved_text: text.clone(),
+            saved_text: file_text,
             text,
             song,
             source,
@@ -115,10 +146,14 @@ impl SongDocument {
         if new_text == self.text {
             return Ok(());
         }
-        let song: Song = read_song(&self.file_name, &new_text).map_err(|messages| EditRefused {
-            what: what.to_string(),
-            messages,
-        })?;
+        let (new_text, song): (String, Song) =
+            read_completed(&self.file_name, new_text).map_err(|messages| EditRefused {
+                what: what.to_string(),
+                messages,
+            })?;
+        if new_text == self.text {
+            return Ok(());
+        }
         let old_text: String = std::mem::replace(&mut self.text, new_text);
         self.undo.push(Snapshot {
             text: old_text,
@@ -134,14 +169,15 @@ impl SongDocument {
     }
 
     /// The file changed outside the editor: take its text as the new
-    /// starting point, which an undo can still go back from.
+    /// starting point, which an undo can still go back from. Voice lines
+    /// the file lacks are added, and count as unsaved until saved.
     ///
     /// # Errors
     ///
     /// When the new text has mistakes; the document keeps the old text.
-    pub fn reload(&mut self, new_text: String) -> Result<(), EditRefused> {
-        self.replace(new_text, "Reload from the file")?;
-        self.mark_saved();
+    pub fn reload(&mut self, file_text: String) -> Result<(), EditRefused> {
+        self.replace(file_text.clone(), "Reload from the file")?;
+        self.saved_text = file_text;
         Ok(())
     }
 

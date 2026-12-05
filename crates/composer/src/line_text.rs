@@ -1,16 +1,16 @@
 //! Writing a track's line back as song notation (Song Notation, section 4):
-//! what each element plays, then its length when it changes, then its
-//! marks and tie. The editor builds a line's elements, writes them here,
-//! and reads the whole song back; the text it writes is what the musician
-//! would write by hand, so `| C4:q> / / / |` stays `| C4:q> / / / |`.
+//! what each element plays, a colon and its length, then its marks and tie,
+//! every element in full. A chord played again is written `/`, as slash
+//! notation does: `| I:q /:q /:q /:q |`. The editor builds a line's
+//! elements, writes them here, and reads the whole song back.
 
 use std::fmt;
 
 use note_spelling::note_value::{BaseValue, NoteValue};
-use vocabulary::interval::Interval;
 use vocabulary::pitch::Pitch;
 use vocabulary::rhythm_pattern::{AccentLevel, ElementMarks};
 use vocabulary::song::ElementContents;
+use vocabulary::transposition::Transposition;
 
 /// Bars written on each text line, so a long line stays readable.
 pub const BARS_PER_TEXT_LINE: usize = 4;
@@ -26,16 +26,16 @@ pub enum WrittenSound {
     FromSource,
 }
 
-/// How a line writes its notes (Song Notation, section 4): note names on a
-/// `notes midi_note` track, intervals from the tonic on a pitched one.
+/// How a line writes its notes back (Song Notation, section 4): every
+/// note by its name, a pitched line's in the key the section is composed
+/// in. The song holds a pitched line's notes as the selected entry plays
+/// them, so the entry's transposition is undone as they are written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NoteSpelling {
+    /// A `notes midi_note` track, or notes as they are: written as held.
     NoteNames,
-    /// From the section's tonic, as the selected entry plays it, in the
-    /// line's `tonic_octave`.
-    Intervals {
-        tonic: Pitch,
-    },
+    /// A pitched line: written in the section's own key.
+    Transposed { transposition: Transposition },
 }
 
 /// One element of a line, as the editor builds it.
@@ -67,8 +67,9 @@ pub enum LineTextError {
     TieInsideTriplet { bar_number: usize },
     /// An octave annotation other than +8va, -8va or none.
     OctaveShiftNotWritable { bar_number: usize, octaves: i8 },
-    /// A note that is no interval the notation writes from the tonic.
-    NoteNotWritable { pitch: Pitch, tonic: Pitch },
+    /// A note that the section's own key cannot write without a double
+    /// sharp or double flat.
+    NoteNotWritable { pitch: Pitch },
 }
 
 impl fmt::Display for LineTextError {
@@ -95,10 +96,10 @@ impl fmt::Display for LineTextError {
                 "bar {bar_number} is {octaves} octaves from the clef's; only +8va and -8va can be \
                  written"
             ),
-            LineTextError::NoteNotWritable { pitch, tonic } => write!(
+            LineTextError::NoteNotWritable { pitch } => write!(
                 f,
-                "{pitch} is no interval the notation writes from the tonic {tonic}. Respell the \
-                 note in the text for this line"
+                "{pitch} needs a double sharp or double flat in the section's own key. Respell \
+                 the note in the text for this line"
             ),
         }
     }
@@ -146,24 +147,15 @@ pub fn marks_text(marks: ElementMarks, tied_to_next: bool) -> String {
     text
 }
 
-/// `[1stInversion]`'s ordinal: 1st, 2nd, 3rd, 4th.
-fn ordinal(number: u8) -> String {
-    let suffix: &str = match number {
-        1 => "st",
-        2 => "nd",
-        3 => "rd",
-        _ => "th",
-    };
-    format!("{number}{suffix}")
-}
-
-/// A note as the line writes it: `C2`, or `P5` from the tonic.
+/// A note as the line writes it: its name, in the section's own key on a
+/// pitched line.
 fn note_text(pitch: Pitch, spelling: NoteSpelling) -> Result<String, LineTextError> {
     match spelling {
         NoteSpelling::NoteNames => Ok(pitch.to_string()),
-        NoteSpelling::Intervals { tonic } => Interval::between(tonic, pitch)
-            .map(|interval: Interval| interval.to_string())
-            .map_err(|_| LineTextError::NoteNotWritable { pitch, tonic }),
+        NoteSpelling::Transposed { transposition } => transposition
+            .undo(pitch)
+            .map(|written: Pitch| written.to_string())
+            .map_err(|_| LineTextError::NoteNotWritable { pitch }),
     }
 }
 
@@ -171,7 +163,7 @@ fn note_text(pitch: Pitch, spelling: NoteSpelling) -> Result<String, LineTextErr
 ///
 /// # Errors
 ///
-/// When a note is no interval the notation writes from the tonic.
+/// When a note cannot be written in the section's own key.
 pub fn contents_text(
     contents: &ElementContents,
     spelling: NoteSpelling,
@@ -184,7 +176,7 @@ pub fn contents_text(
         Ok(format!("[{}]", names.join(" ")))
     };
     Ok(match contents {
-        ElementContents::Chord(chord) => chord.to_string(),
+        ElementContents::Chord(voiced) => voiced.to_string(),
         ElementContents::Notes(notes) => match notes.as_slice() {
             [single] => note_text(*single, spelling)?,
             many => notes_text(many)?,
@@ -192,19 +184,14 @@ pub fn contents_text(
         ElementContents::ChordWithNotes { chord, notes } => {
             format!("{chord}{}", notes_text(notes)?)
         }
-        ElementContents::InvertedChord { chord, inversion } => {
-            format!("{chord}[{}Inversion]", ordinal(inversion.number()))
-        }
         ElementContents::Dynamic(mark) => mark.to_string(),
         ElementContents::Cue(name) => format!("\"{name}\""),
     })
 }
 
-/// Where the next element's length need not be written: the length
-/// carried from the element before, if any.
+/// What one element leaves for the next, as the line is written.
 struct Carry {
-    length_ticks: Option<u64>,
-    /// What the last sounding element played, so `/` can repeat it.
+    /// What the last sounding element played, so `/` can repeat a chord.
     last_sound: Option<WrittenSound>,
     octave_shift_octaves: i8,
 }
@@ -248,52 +235,46 @@ fn bar_text(
                 triplet_text(bar_number, &bar.elements[index..], spelling)?;
             words.push(word);
             index += used;
-            // After a group the carried length is the one before it, and
-            // `/` would play the whole group again: write the next element
-            // in full.
-            carry.length_ticks = None;
+            // `/` after a group would mean the group, not a chord.
             carry.last_sound = None;
         }
     }
     Ok(words.join(" "))
 }
 
-/// An element with a plain or dotted value.
+/// Whether `contents` is a chord, which `/` may repeat (Song Notation,
+/// section 4); a note is written again.
+fn is_chord(contents: &ElementContents) -> bool {
+    matches!(
+        contents,
+        ElementContents::Chord(_) | ElementContents::ChordWithNotes { .. }
+    )
+}
+
+/// An element with a plain or dotted value, written in full: what it plays,
+/// a colon and its length, then its marks and tie.
 fn single_text(
     element: &WrittenElement,
     carry: &mut Carry,
     spelling: NoteSpelling,
 ) -> Result<String, LineTextError> {
-    let length_written: bool = carry.length_ticks != Some(element.length_ticks)
-        || element.sound == WrittenSound::FromSource;
-    let length: String = if length_written {
-        NoteValue::from_ticks(element.length_ticks).map_or_else(String::new, value_text)
-    } else {
-        String::new()
-    };
-    carry.length_ticks = Some(element.length_ticks);
+    let length: String =
+        NoteValue::from_ticks(element.length_ticks).map_or_else(String::new, value_text);
     let marks: String = marks_text(element.marks, element.tied_to_next);
-    let colon_length: String = if length.is_empty() {
-        String::new()
-    } else {
-        format!(":{length}")
-    };
     Ok(match &element.sound {
-        WrittenSound::Rest => format!("r{colon_length}{marks}"),
+        WrittenSound::Rest => format!("r:{length}{marks}"),
         WrittenSound::FromSource => {
-            carry.last_sound = Some(WrittenSound::FromSource);
-            format!(":{length}{marks}")
+            carry.last_sound = None;
+            format!("?:{length}{marks}")
         }
         WrittenSound::Plays(contents) => {
-            let repeated: bool = carry.last_sound.as_ref() == Some(&element.sound);
+            let repeated_chord: bool =
+                is_chord(contents) && carry.last_sound.as_ref() == Some(&element.sound);
             carry.last_sound = Some(element.sound.clone());
-            if repeated {
-                format!("/{colon_length}{marks}")
+            if repeated_chord {
+                format!("/:{length}{marks}")
             } else {
-                format!(
-                    "{}{colon_length}{marks}",
-                    contents_text(contents, spelling)?
-                )
+                format!("{}:{length}{marks}", contents_text(contents, spelling)?)
             }
         }
     })
@@ -340,7 +321,7 @@ fn triplet_text(
         });
         played_ticks += element.length_ticks;
         if NoteValue::from_ticks(played_ticks).is_some() {
-            let opening: &str = if uncoupled { ":trp(" } else { "trp(" };
+            let opening: &str = if uncoupled { "?:trp(" } else { "trp(" };
             return Ok((format!("{opening}{})", parts.join(" ")), index + 1));
         }
     }
@@ -364,7 +345,6 @@ pub fn line_text(
     spelling: NoteSpelling,
 ) -> Result<Vec<String>, LineTextError> {
     let mut carry: Carry = Carry {
-        length_ticks: None,
         last_sound: None,
         octave_shift_octaves: 0,
     };
@@ -405,12 +385,14 @@ mod tests {
     use super::*;
     use song_text::contents_text::{parse_chord, parse_pitch};
 
-    const QUARTER_TICKS: u64 = 5040;
+    const QUARTER_TICKS: u64 = vocabulary::ticks::TICKS_PER_QUARTER_NOTE;
 
     fn plays(contents: &str, length_ticks: u64) -> WrittenElement {
         let contents: ElementContents = match parse_pitch(contents) {
             Ok(pitch) => ElementContents::Notes(vec![pitch]),
-            Err(_) => ElementContents::Chord(parse_chord(contents).unwrap()),
+            Err(_) => ElementContents::Chord(vocabulary::roman_chord::VoicedChord::plain(
+                parse_chord(contents).unwrap(),
+            )),
         };
         WrittenElement {
             sound: WrittenSound::Plays(contents),
@@ -422,10 +404,10 @@ mod tests {
     }
 
     #[test]
-    fn lengths_carry_and_repeats_use_the_slash() {
+    fn every_element_is_written_in_full_and_only_a_chord_repeats_with_the_slash() {
         let mut accented: WrittenElement = plays("C4", QUARTER_TICKS);
         accented.marks = ElementMarks::new(AccentLevel::Accent, false, false, false);
-        let bar: WrittenBar = WrittenBar {
+        let notes: WrittenBar = WrittenBar {
             elements: vec![
                 accented,
                 plays("C4", QUARTER_TICKS),
@@ -434,8 +416,18 @@ mod tests {
             ],
         };
         let lines: Vec<String> =
-            line_text("  ", "line \"Beat\"", &[bar], NoteSpelling::NoteNames).unwrap();
-        assert_eq!(lines, vec!["  line \"Beat\"  | C4:q> / / / |"]);
+            line_text("  ", "line \"Beat\"", &[notes], NoteSpelling::NoteNames).unwrap();
+        assert_eq!(lines, vec!["  line \"Beat\"  | C4:q> C4:q C4:q C4:q |"]);
+        let chords: WrittenBar = WrittenBar {
+            elements: vec![
+                plays("I", QUARTER_TICKS),
+                plays("I", QUARTER_TICKS),
+                plays("V", QUARTER_TICKS * 2),
+            ],
+        };
+        let lines: Vec<String> =
+            line_text("", "line \"Keys\"", &[chords], NoteSpelling::NoteNames).unwrap();
+        assert_eq!(lines, vec!["line \"Keys\"  | I:q /:q V:h |"]);
     }
 
     #[test]

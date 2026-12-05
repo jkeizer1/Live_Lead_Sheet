@@ -665,7 +665,7 @@ pub fn help_lines(session: &Session) -> (String, String) {
     } else {
         match session.mode {
             Mode::ArrangeSongSections => {
-                "F1 Arrange Song Sections:  Up/Down row   Left/Right cell   Enter or click edit   + - plays or tempo   Delete clears an entry's own key or tempo (on the name: removes the row)   Alt+Up/Down move row   N new section   S section settings   Shift+Del delete section   E add entry   K key change   D duplicate   M leave out"
+                "F1 Arrange Song Sections:  Up/Down row   Left/Right cell   K key   T tempo   S section settings   Enter or click edit   + - plays or tempo   Delete clears an entry's own key or tempo (on the name: removes the row)   Alt+Up/Down move row   N new section   Shift+Del delete section   E add entry   D duplicate   M leave out"
             }
             Mode::ComposeSections => {
                 "F2 Compose Sections:  Left/Right bar   Up/Down line   Shift+Up/Down or K/Shift+K section key by semitone   Ctrl+Up/Down or F/Shift+F section key by fifth   T/Shift+T section tempo   C coupled/sampled"

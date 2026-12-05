@@ -14,11 +14,11 @@ track "Bass"
   clef bass
 section "A"
   key C major  meter 4/4  tempo 120 beats/min
-  line "Keys"  tonic_octave 4  | I:w | V |
+  line "Keys"  | I:w | V:w |
 # the turnaround
-               | vi | IV |
-  line "Bass"  tonic_octave 2
-    | P1:w | P5 | M6 | P4 |
+               | vi:w | IV:w |
+  line "Bass"
+    | C2:w | G2:w | A2:w | F2:w |
 
 song_composition
   key C major  meter 4/4  tempo 100 beats/min

@@ -44,36 +44,38 @@ song_composition_close
 section "Count-in"  count-in
   meter 4/4  tempo 140 beats/min
   line "Beat"  | C5:q> C4:q C3:q C2:q |
+  line "Keys"  | r:w |
+  line "Bass"  | r:w |
 
 # C – G – Am – F
 section "Verse ONE"
   key C major  meter 4/4  tempo 140 beats/min
-  line "Keys"  tonic_octave 4  sample_source  | ii7 | V7 | i7 | i7 |
-  line "Keys"  | :h :q :q | :h> :h | :q :e :e :q :e :e | :q> :q :q :q |
-  line "Bass"  tonic_octave 2  | M9:q.> /:e r:h | P12:q / M7 / | M3 / /:h | P1:q> / /> /:e / |
-  line "Beat"  | D4:q> / /> / | C4 E4 C4 / | / E4 A4 C5 | C4 / / / |
+  line "Keys"  sample_source  | ii7 | V7 | i7 | i7 |
+  line "Keys"  | ?:h ?:q ?:q | ?:h> ?:h | ?:q ?:e ?:e ?:q ?:e ?:e | ?:q> ?:q ?:q ?:q |
+  line "Bass"  | D3:q.> D3:e r:h | G3:q G3:q B2:q B2:q | E2:q E2:q E2:h | C2:q> C2:q C2:q> C2:e C2:e |
+  line "Beat"  | D4:q> D4:q D4:q> D4:q | C4:q E4:q C4:q C4:q | C4:q E4:q A4:q C5:q | C4:q C4:q C4:q C4:q |
 
 # G – Am
 section "Verse TWO"
   key C major  meter 4/4  tempo 140 beats/min
 
 #                G                        Am
-  line "Keys"  tonic_octave 4  sample_source  | V V V V V V V V | vi vi |
-  line "Keys"                  | :q.> :e r:h | :h>> :h |
-  line "Bass"  tonic_octave 3  | -P4:h  -m2               | -m3  /               |
-  line "Beat"  | C4:q> / C5> / | C4:e> C5 F5 C5 / A4 F4 C4 |
+  line "Keys"  sample_source  | V V V V V V V V | vi vi |
+  line "Keys"  | ?:q.> ?:e r:h | ?:h>> ?:h |
+  line "Bass"  | G2:h  B2:h               | A2:h  A2:h               |
+  line "Beat"  | C4:q> C4:q C5:q> C5:q | C4:e> C5:e F5:e C5:e C5:e A4:e F4:e C4:e |
 
 section "Verse THREE"
   key C major  meter 4/4  tempo 140 beats/min
 #                Baug                    Dm                 
-  line "Keys"  tonic_octave 4  | vii°:h /               | ii  /               | 
-  line "Bass"  tonic_octave 3  | -m2:q.> /:e r:h | M2 M9 |
-  line "Beat"  | C4:q> / /> /           | / / / /             |
+  line "Keys"  | vii°:h /:h               | ii:h  /:h               | 
+  line "Bass"  | B2:q.> B2:e r:h | D3:h D4:h |
+  line "Beat"  | C4:q> C4:q C4:q> C4:q           | C4:q C4:q C4:q C4:q             |
 
 section "Verse CLOSE"
   key F major  meter 4/4  tempo 140 beats/min
 #                Baug                    Dm                 
-  line "Keys"  tonic_octave 4  | iii:h / | I ii |
-  line "Bass"  tonic_octave 2  | M3:q.> /:e r:h | P1:q> / M2 / |
-  line "Beat"  | E4:q> / /> / | C4 / / / |
+  line "Keys"  | iii:h /:h | I:h ii:h |
+  line "Bass"  | A2:q.> A2:e r:h | F2:q> F2:q G2:q G2:q |
+  line "Beat"  | E4:q> E4:q E4:q> E4:q | C4:q C4:q C4:q C4:q |
 

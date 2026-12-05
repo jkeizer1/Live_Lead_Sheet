@@ -1,6 +1,6 @@
 # song_notation_test
 
-Revision 6 — 19 Nov 2026 (the eight bad files are files in songs_canonical/song_notation_test/)
+Revision 8 — 4 Dec 2026 (no short forms: every element writes its colon and length; `/` repeats a chord only)
 
 ## What it proves
 
@@ -11,9 +11,9 @@ was meant:
 - `songs/Demo.song` loads and is printed track by track, section by
   section and bar by bar in the musician's terms ("bar 2 beat 2: a half
   note — chord ii7"). Reading the printout against the file shows that
-  the shorthands work (a length left off is the one before it; `/` plays
-  the chord or note before it), that the key and meter are right, and that
-  a section's tracks with no line rest. A track with several voice layers
+  every element plays what it writes for the length it writes, that `/`
+  plays the chord before it again, that the key and meter are right, and
+  that a section's tracks with no line rest. A track with several voice layers
   in a section is printed layer by layer, each headed by its number, or
   its name when the track gives it one.
 - `songs/Demo.studio` loads, and the studio covers the song: every track
@@ -30,11 +30,11 @@ was meant:
   the unit tests of `studio_file.rs`.
 
 The Demo's `Beat` track is an ordinary `mono_voice` with `notes midi_note`,
-which writes note names with the accent where it is wanted (`| C4:q> / / / |`)
-and is never transposed; there is no beat pulse track type, and the studio
-gives it a port, a channel and velocities like any voice. The pitched tracks
-write intervals from the section's key (`| P1:q P5 |`), and the program
-prints each track's notes.
+which writes note names with the accent where it is wanted
+(`| C4:q> C4:q C4:q C4:q |`) and is never transposed; there is no beat pulse
+track type, and the studio gives it a port, a channel and velocities like any
+voice. The pitched tracks write named notes (`| C2:h G2:h |`) and chord numerals,
+which their clef places, and the program prints each track's notes.
 
 It sends no MIDI. Playing the song is `song_play_test`, the next step.
 
@@ -66,4 +66,6 @@ seventh, and where it sits on the staff) are worked out in `song_play_test`.
 - Revision 4, 8 Nov 2026: song lines write what an element plays first, then its length (Song Notation Revision 15); voice layers printed; the mistake "a first note that says nothing" became "a first note with no length", and "a line in the old order" was added.
 - Revision 6, 19 Nov 2026: the "chords with no key" case is gone: every song now starts in a key (the song_composition names it), so a section always has one. The songs now end with a song_composition.
 - Revision 5, 14 Nov 2026: the nine bad songs and studios are files in `songs_canonical/song_notation_test/`, each with a comment saying what is wrong, instead of text inside the program; the lines in the expected messages moved down by the two comment lines.
+- Revision 8, 4 Dec 2026: Song Notation Revision 33 removed the short forms. The canonical bad songs write every other element in full, so each still gives its one message; "a first note with no length" now reads `"I" has no length. Write it after a colon, e.g. I:q`.
 - Revision 7, 27 Nov 2026: tracks declare `notes pitched` or `notes midi_note` and the program prints it; the canonical songs write pitched lines as intervals (Song Notation Revision 29), so the expected line numbers moved down by the inserted `notes` lines.
+- Revision 9, 5 Dec 2026: Song Notation Revision 34 names the notes. The canonical songs write named notes in place of intervals and no `tonic_octave`; every section but the count-in writes a key. The expected messages are unchanged.

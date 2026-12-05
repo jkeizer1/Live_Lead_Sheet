@@ -13,14 +13,14 @@ track "Bass"
 
 section "A"
   key C major  meter 4/4  tempo 100 beats/min
-  line "Bass"  tonic_octave 2 | P1:w |
+  line "Bass"  | C2:w |
 
 section "B"  meter 4/4  key C major
   tempo 140 beats/min
-  line "Bass"  tonic_octave 2 | M2:w |
+  line "Bass"  | D2:w |
 
 section "C"  meter 4/4  key C major
-  line "Bass"  tonic_octave 3 | -P4:w |
+  line "Bass"  | G2:w |
 
 song_composition
   key C major  meter 4/4  tempo 100 beats/min

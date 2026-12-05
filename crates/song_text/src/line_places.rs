@@ -309,11 +309,9 @@ mod tests {
         let places: LinePlaces = places_of(text, line_number);
         assert_eq!(
             own_texts(text, &places),
-            vec!["P1:q", "P5", "/", "r", "M2:w"]
+            vec!["C2:q", "G2:q", "G2:q", "r:q", "D2:w"]
         );
-        assert!(places.elements[0].span.writes_length);
-        assert!(!places.elements[1].span.writes_length);
-        assert!(places.elements[2].span.plays_same);
+        assert!(places.elements.iter().all(|place| place.span.writes_length));
         assert_eq!(places.elements[4].written_bar, 1);
     }
 
@@ -334,16 +332,16 @@ mod tests {
         let places: LinePlaces = places_of(text, line_number);
         assert_eq!(
             own_texts(text, &places),
-            vec!["P1:q", "M3", "P5", "P5:h", "q", "q", "q", "-", "-", "-"]
+            vec!["C2:q", "E2:q", "G2:q", "G2:h", "q", "q", "q", "q", "q", "q"]
         );
         assert_eq!(places.elements[0].span.form, ElementForm::InGroup);
-        assert_eq!(places.elements[7].span.form, ElementForm::Replayed);
+        assert_eq!(places.elements[7].span.form, ElementForm::InGroup);
     }
 
     #[test]
     fn a_tempo_mark_is_not_an_element() {
         let (line_number, text): (usize, &str) = case_bars("Tempo");
         let places: LinePlaces = places_of(text, line_number);
-        assert_eq!(own_texts(text, &places), vec!["P1:w", "P5:w"]);
+        assert_eq!(own_texts(text, &places), vec!["C2:w", "G2:w"]);
     }
 }

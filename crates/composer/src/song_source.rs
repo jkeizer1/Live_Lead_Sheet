@@ -95,6 +95,10 @@ pub enum CompositionRowSource {
 /// The entry command that plays the Section Key (Song Notation, section 5).
 pub const USE_SECTION_KEY_DEFAULT: &str = "use_section_key_default";
 
+/// The entry command that plays the section's own tempo (Song Notation,
+/// section 5).
+pub const USE_SECTION_TEMPO_DEFAULT: &str = "use_section_tempo_default";
+
 /// What an entry writes about the key it plays in (Song Notation,
 /// section 5).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -118,6 +122,8 @@ pub struct EntrySource {
     pub key_choice: EntryKeyChoice,
     /// The entry's own `tempo`, its words as written.
     pub tempo_words: Option<String>,
+    /// `use_section_tempo_default`: the entry plays its section's own tempo.
+    pub uses_section_tempo_default: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -432,6 +438,7 @@ fn read_composition_line(composition: &mut CompositionSource, index: usize, line
     let mut repeat_count: u32 = 1;
     let mut key_choice: EntryKeyChoice = EntryKeyChoice::Inherited;
     let mut tempo_words: Option<String> = None;
+    let mut uses_section_tempo_default: bool = false;
     let mut position: usize = 0;
     while position < words.len() {
         match words[position] {
@@ -456,6 +463,10 @@ fn read_composition_line(composition: &mut CompositionSource, index: usize, line
                 tempo_words = Some(words[position + 1..(position + 3).min(words.len())].join(" "));
                 position += 3;
             }
+            USE_SECTION_TEMPO_DEFAULT => {
+                uses_section_tempo_default = true;
+                position += 1;
+            }
             _ => position += 1,
         }
     }
@@ -468,6 +479,7 @@ fn read_composition_line(composition: &mut CompositionSource, index: usize, line
         repeat_count,
         key_choice,
         tempo_words,
+        uses_section_tempo_default,
     });
 }
 
@@ -485,6 +497,8 @@ pub fn entry_text(indent: &str, entry: &EntrySource) -> String {
     }
     if let Some(tempo) = &entry.tempo_words {
         words.push(format!("tempo {tempo}"));
+    } else if entry.uses_section_tempo_default {
+        words.push(String::from(USE_SECTION_TEMPO_DEFAULT));
     }
     words.join("  ")
 }

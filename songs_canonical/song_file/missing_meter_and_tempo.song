@@ -9,7 +9,7 @@ track "Bass"
   clef bass
   lead
 section "A"  meter 4/4  key C major
-  line "Bass"  tonic_octave 2 | P1:w |
+  line "Bass" | C2:w |
 
 song_composition
   key C major

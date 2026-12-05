@@ -30,7 +30,7 @@ use crate::note_edits::{LengthKey, MarkKey};
 use crate::session_music::{
     Step, Target, apply_progression, apply_rhythm, bass_from_roots, cycle_accent, is_sampled,
     make_coupled, make_sampled, move_contents, move_to_chord_tones, new_section_from_progression,
-    retune_tonic_octaves, toggle_rest,
+    toggle_rest,
 };
 use crate::song_document::{SongDocument, read_song};
 use crate::song_source::{EntryKeyChoice, SongSource};
@@ -266,8 +266,6 @@ pub enum Command {
     /// Wrap the selected notes in a function, chosen along the bottom of
     /// the screen (`(`).
     WrapFunction,
-    /// Unwrap the function the selected note is in (`)`).
-    UnwrapFunction,
     /// Edit the selected element as text (E).
     EditAsText,
     /// Repeat signs round the selected bars, or off them (`%`).
@@ -303,6 +301,9 @@ pub enum Command {
     /// Shift+Delete in any mode: F1, on the selected entry, asking whether
     /// to delete its section and every entry that plays it.
     AskDeleteSection,
+    /// S in the Section Editor (F3): F1's section settings form for the
+    /// selected entry's section; F3 again when the form closes.
+    AskSectionSettings,
     CycleAccent,
     /// The selected rest becomes a note (or a note a rest), same length.
     ToggleRest,
@@ -359,6 +360,9 @@ pub struct Session {
     /// The mode Shift+Delete was pressed in, when it was not F1: the delete
     /// question is asked in F1, and cancelling it goes back there.
     mode_before_question: Option<Mode>,
+    /// The mode the section settings form was opened from (S in F3): it
+    /// comes back there when the form closes, written or cancelled.
+    mode_before_settings: Option<Mode>,
     /// F1's selected row and cell, and its open dialog.
     arrange: ArrangeEditor,
     /// The selected line held in the editor while a bar is over full.
@@ -404,10 +408,11 @@ impl Session {
             libraries,
             timeline,
             preview: None,
-            mode: Mode::SongHarmony,
-            zoom: Mode::SongHarmony.view(),
+            // The program opens on F1, the song's composition.
+            mode: Mode::ArrangeSongSections,
+            zoom: Mode::ArrangeSongSections.view(),
             pane: Pane::Main,
-            tab: LibraryTab::Progressions,
+            tab: Mode::ArrangeSongSections.tab(),
             selection: Selection {
                 entry,
                 first_bar: 0,
@@ -423,6 +428,7 @@ impl Session {
             messages_said_count: 0,
             form_change_asked: None,
             mode_before_question: None,
+            mode_before_settings: None,
             arrange: ArrangeEditor::default(),
             held: None,
             leave: None,
@@ -433,6 +439,7 @@ impl Session {
         };
         session.cursors[0] = session.first_item_row(LibraryTab::Progressions);
         session.cursors[1] = session.first_item_row(LibraryTab::Rhythms);
+        session.arrange_select_entry_row();
         session
     }
 
@@ -615,6 +622,7 @@ impl Session {
             }
             Command::Arrange(_) | Command::ArrangeClick { .. } => self.arrange_command(command),
             Command::AskDeleteSection => self.ask_delete_section(),
+            Command::AskSectionSettings => self.ask_section_settings(),
             Command::StepSection(delta) => {
                 self.drop_preview();
                 self.step_entry(isize::from(delta));
@@ -644,7 +652,6 @@ impl Session {
             | Command::CutNotes
             | Command::PasteNotes
             | Command::WrapFunction
-            | Command::UnwrapFunction
             | Command::EditAsText
             | Command::RepeatSigns
             | Command::RepeatGroupPlays(_)
@@ -698,6 +705,7 @@ impl Session {
 
     fn set_mode(&mut self, mode: Mode) {
         self.mode_before_question = None;
+        self.mode_before_settings = None;
         self.drop_preview();
         self.arrange.close_dialog();
         if mode == Mode::ArrangeSongSections {
@@ -721,6 +729,17 @@ impl Session {
             self.mode_before_question = Some(before);
         }
         self.arrange_command(Command::Arrange(ArrangeKey::DeleteSection));
+    }
+
+    /// S in F3: the section settings form is F1's, on the selected entry;
+    /// when it closes, written or cancelled, F3 comes back.
+    fn ask_section_settings(&mut self) {
+        let before: Mode = self.mode;
+        if before != Mode::ArrangeSongSections {
+            self.set_mode(Mode::ArrangeSongSections);
+            self.mode_before_settings = Some(before);
+        }
+        self.arrange_command(Command::Arrange(ArrangeKey::SectionSettings));
     }
 
     /// A key or click in F1, handed to its editor; what it asks is written.
@@ -749,6 +768,16 @@ impl Session {
             } else {
                 self.mode_before_question = None;
             }
+        }
+        // The section settings form opened from F3 has closed: back there,
+        // keeping the message that says what was written.
+        if let Some(before) = self.mode_before_settings
+            && !self.arrange.has_dialog()
+        {
+            self.mode_before_settings = None;
+            self.mode = before;
+            self.zoom = before.view();
+            self.tab = before.tab();
         }
     }
 
@@ -1580,11 +1609,18 @@ impl Session {
         } else {
             transposed_key(key, amount)
         };
-        // The notes are intervals from the key, so they move with it; only a
-        // line whose tonic crosses into another octave changes its text.
+        // The written notes move with the key, and the chords keep sounding
+        // moved by the same interval (Song Notation, section 4).
         let semitones: i16 = semitones_between(key, new_key);
-        let retuned: String =
-            retune_tonic_octaves(text, source, section.name(), key, new_key, semitones)?;
+        let retuned: String = crate::section_transpose::transpose_section_notes(
+            text,
+            source,
+            self.document.song(),
+            section.name(),
+            key,
+            new_key,
+            semitones,
+        )?;
         let new_source: SongSource = SongSource::read(&retuned);
         let new_text: String =
             set_section_key(&retuned, &new_source, section.name(), &new_key.to_string())?;
@@ -1918,7 +1954,12 @@ mod tests {
         expect_done(&session);
         // The first progression is ii-V-I, over the verse's own rhythm.
         assert_eq!(symbols(&session, 1), vec!["Dm7", "G7", "CM7", "CM7"]);
-        assert!(session.document().text().contains("| I:h / | vi:q / / / |"));
+        assert!(
+            session
+                .document()
+                .text()
+                .contains("| I:h /:h | vi:q /:q /:q /:q |")
+        );
         session.handle(Command::Down);
         expect_done(&session);
         session.handle(Command::Commit);
@@ -1943,7 +1984,7 @@ mod tests {
             session
                 .document()
                 .text()
-                .contains("line \"Bass\"  tonic_octave 2  | P1:w> | M6:q M3 M6 M3 |")
+                .contains("line \"Bass\"  | C2:w> | A2:q E2:q A2:q E2:q |")
         );
         session.handle(Command::SelectTrack(0));
         session.handle(Command::SwitchPane);
@@ -1954,25 +1995,27 @@ mod tests {
             session
                 .document()
                 .text()
-                .contains("line \"Keys\"  tonic_octave 4  | I:q> / / / | vi / / / |")
+                .contains("line \"Keys\"  | I:q> /:q /:q /:q | vi:q /:q /:q /:q |")
         );
     }
 
     #[test]
     fn chords_move_by_degree_and_sections_by_key() {
         let mut session: Session = session();
+        assert_eq!(session.mode, Mode::ArrangeSongSections);
+        session.handle(Command::SetMode(Mode::SongHarmony));
         session.handle(Command::Move(Step::Diatonic(1)));
         expect_done(&session);
         assert_eq!(symbols(&session, 1)[0], "Dm");
         session.handle(Command::KeyBySemitones(2));
         expect_done(&session);
-        // The section moved to D major with its bass: its intervals stay,
-        // so P1, C2 before, is now D2.
+        // The section moved to D major with its bass: its written notes
+        // move with the key, so C2 is now D2.
         assert_eq!(symbols(&session, 1)[1], "Bm");
         let text: &str = session.document().text();
         assert!(text.contains("section \"Verse\"  key D major"), "{text}");
         assert!(
-            text.contains("line \"Bass\"  tonic_octave 2  | P1:h P5 | M6:q M3 M6 M3 |"),
+            text.contains("line \"Bass\"  | D2:h A2:h | B2:q F#2:q B2:q F#2:q |"),
             "{text}"
         );
         session.handle(Command::SetMode(Mode::ArrangeSongSections));
@@ -1994,34 +2037,48 @@ mod tests {
             element,
             pass_number: 1,
         };
-        // Over the I chord (C E G), C2 (P1) up one tone is E2 (M3) ...
+        // Over the I chord (C E G), C2 up one tone is E2 ...
         session.handle(select(0, 0));
         session.handle(Command::ChordTone(1));
         expect_done(&session);
         let text: &str = session.document().text();
-        assert!(
-            text.contains("line \"Bass\"  tonic_octave 2  | M3:h P5 |"),
-            "{text}"
-        );
-        // ... and G2 (P5) down two is C2 (P1), passing E2.
+        assert!(text.contains("line \"Bass\"  | E2:h G2:h |"), "{text}");
+        // ... and G2 down two is C2, passing E2.
         session.handle(select(1, 0));
         session.handle(Command::ChordTone(-2));
         expect_done(&session);
         let text: &str = session.document().text();
-        // The changed note is written in full; the others stay as composed.
-        assert!(
-            text.contains("line \"Bass\"  tonic_octave 2  | M3:h P1:h |"),
-            "{text}"
-        );
+        assert!(text.contains("line \"Bass\"  | E2:h C2:h |"), "{text}");
         // Over ii7 (D F A C), D2 (M2) up one tone is F2 (P4).
         session.handle(select(6, 2));
         session.handle(Command::ChordTone(1));
         expect_done(&session);
-        assert!(session.document().text().contains("| P4:h M6 |"));
-        // The lead plays chords, which chord tones do not move.
-        session.handle(Command::SelectTrack(0));
+        assert!(session.document().text().contains("| F2:h A2:h |"));
+        // A chord moves every note it plays: the lead's I (C E G) one tone
+        // up is E G C, its first inversion; one more, its second.
+        let lead_select = |element: usize| Command::SelectElement {
+            entry: 1,
+            bar: 0,
+            track: 0,
+            element,
+            pass_number: 1,
+        };
+        session.handle(lead_select(0));
         session.handle(Command::ChordTone(1));
-        assert_eq!(session.message().unwrap().kind, MessageKind::Problem);
+        expect_done(&session);
+        let text: &str = session.document().text();
+        assert!(
+            // The second half note is no longer the same chord: written I:h.
+            text.contains("line \"Keys\"  | I[1stInversion]:h I:h |"),
+            "{text}"
+        );
+        session.handle(Command::ChordTone(1));
+        expect_done(&session);
+        let text: &str = session.document().text();
+        assert!(
+            text.contains("line \"Keys\"  | I[2ndInversion]:h I:h |"),
+            "{text}"
+        );
     }
 
     #[test]
@@ -2040,17 +2097,14 @@ mod tests {
             element,
             pass_number: 1,
         };
-        // The bass rest on beat 3 of the C bar becomes C2 (P1), a quarter
+        // The bass rest on beat 3 of the C bar becomes C2, a quarter
         // note, written in the rest's place.
         session.handle(select(1, 0, 1));
         session.handle(Command::ToggleRest);
         expect_done(&session);
         let text: &str = session.document().text();
         // Written as an interval: the note took the rest's place, nothing else changed.
-        assert!(
-            text.contains("line \"Bass\"  tonic_octave 2  | P1:h P1:q P5 |"),
-            "{text}"
-        );
+        assert!(text.contains("line \"Bass\"  | C2:h C2:q G2:q |"), "{text}");
         // And back to a rest.
         session.handle(Command::ToggleRest);
         expect_done(&session);
@@ -2058,17 +2112,14 @@ mod tests {
             session
                 .document()
                 .text()
-                .contains("line \"Bass\"  tonic_octave 2  | P1:h r:q P5 |")
+                .contains("line \"Bass\"  | C2:h r:q G2:q |")
         );
         // The keys rest in the G bar becomes the lead's chord there, V.
         session.handle(select(0, 1, 2));
         session.handle(Command::ToggleRest);
         expect_done(&session);
         let text: &str = session.document().text();
-        assert!(
-            text.contains("line \"Keys\"  tonic_octave 4  | I:w | V:h V:h |"),
-            "{text}"
-        );
+        assert!(text.contains("line \"Keys\"  | I:w | V:h V:h |"), "{text}");
     }
 
     #[test]
@@ -2133,12 +2184,14 @@ mod tests {
         let text: &str = session.document().text();
         assert!(
             text.contains(
-                "line \"Bass\"  tonic_octave 2  sample_source  | P1 P5 | M6 M3 M6 M3 | M2 M6 | P5 M2 P5 M7 |"
+                "line \"Bass\"  sample_source  | C2 G2 | A2 E2 A2 E2 | D2 A2 | G2 D2 G2 B2 |"
             ),
             "{text}"
         );
         assert!(
-            text.contains("line \"Bass\"  | :h :h | :q :q :q :q | :h :h | :q :q :q :q |"),
+            text.contains(
+                "line \"Bass\"  | ?:h ?:h | ?:q ?:q ?:q ?:q | ?:h ?:h | ?:q ?:q ?:q ?:q |"
+            ),
             "{text}"
         );
         assert_eq!(played(&session, 1, 1), before);
@@ -2182,7 +2235,7 @@ mod tests {
         // not the lead's root (C2) four times.
         let text: &str = session.document().text();
         assert!(
-            text.contains("line \"Bass\"  tonic_octave 2  | P1:q> / P5 / |"),
+            text.contains("line \"Bass\"  | C2:q> C2:q G2:q G2:q |"),
             "{text}"
         );
     }
@@ -2201,7 +2254,7 @@ mod tests {
             session
                 .document()
                 .text()
-                .contains("line \"Keys\"  tonic_octave 4  sample_source  | ii7 | V7 |")
+                .contains("line \"Keys\"  sample_source  | ii7 | V7 |")
         );
     }
 
@@ -2295,7 +2348,7 @@ mod arrange_tests {
 
     #[test]
     fn f1_asks_for_a_section_of_its_own_for_a_key_of_the_other_mode() {
-        use ArrangeKey::{Down, Enter, Right, Up};
+        use ArrangeKey::{Down, Enter, Right};
         let document: SongDocument =
             SongDocument::new("arrange_song.song", ARRANGE.to_string()).unwrap();
         let libraries: Libraries = Libraries::read(
@@ -2310,7 +2363,8 @@ mod arrange_tests {
         // The Riff entry's key (its own A major), turned to its relative
         // minor, F# minor: the Riff is in G major, so the entry needs a
         // section of its own.
-        press(&mut session, &[Down, Right, Right, Enter, Up]);
+        press(&mut session, &[Down, Right, Right, Enter]);
+        session.type_text("m");
         session.handle(Command::Arrange(Enter));
         assert!(matches!(
             session.arrange().dialog,
@@ -2370,6 +2424,186 @@ mod arrange_tests {
         press(&mut session, &[Enter]);
         let text: &str = session.document().text();
         assert!(!text.contains("Bridge"), "{text}");
+    }
+
+    fn arrange_session() -> Session {
+        let document: SongDocument =
+            SongDocument::new("arrange_song.song", ARRANGE.to_string()).unwrap();
+        let libraries: Libraries = Libraries::read(
+            "p.library",
+            include_str!("../../../songs_canonical/composer/composer_progressions.library"),
+            "r.library",
+            include_str!("../../../songs_canonical/composer/composer_rhythms.library"),
+        )
+        .unwrap();
+        let mut session: Session = Session::new(document, libraries);
+        session.handle(Command::SetMode(Mode::ArrangeSongSections));
+        session
+    }
+
+    /// Selects F1's row by a click on its name, which opens nothing.
+    fn select_row(session: &mut Session, row: usize) {
+        use crate::arrange_editor::ArrangeTarget;
+        use crate::arrangement::ArrangeColumn;
+        session.handle(Command::ArrangeClick {
+            target: ArrangeTarget::Cell {
+                row,
+                column: ArrangeColumn::Name,
+            },
+            double: false,
+        });
+        assert!(session.arrange().dialog.is_none());
+    }
+
+    /// The open entry dialog's choices.
+    fn entry_choices(session: &Session) -> crate::arrange_editor::EntryChoices {
+        match &session.arrange().dialog {
+            Some(
+                ArrangeDialog::Key {
+                    entry: Some(entry), ..
+                }
+                | ArrangeDialog::Tempo {
+                    entry: Some(entry), ..
+                },
+            ) => entry.clone(),
+            other => panic!("no entry dialog open: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn t_and_k_on_an_entry_offer_its_choices_and_s_in_f3_opens_the_settings() {
+        use crate::arrange_editor::EntryValueChoice;
+        use ArrangeKey::{Enter, Escape, KeyDialog, TempoDialog, Up};
+        let mut session: Session = arrange_session();
+        // The Bridge entry, the last row: T opens its tempo dialog on the
+        // song's 120 beats/min from the change line above.
+        let bridge: usize = session.arrange_rows().len() - 1;
+        select_row(&mut session, bridge);
+        press(&mut session, &[TempoDialog]);
+        let choices = entry_choices(&session);
+        assert_eq!(choices.chosen, EntryValueChoice::CurrentSong);
+        assert_eq!(choices.section_words.as_deref(), Some("90 beats/min"));
+        assert_eq!(choices.song_words.as_deref(), Some("120 beats/min"));
+        // Up to Section Tempo, Enter.
+        press(&mut session, &[Up, Enter]);
+        let text: &str = session.document().text();
+        assert!(
+            text.contains("  \"Bridge\"  use_section_tempo_default\n"),
+            "{text}"
+        );
+        assert_eq!(
+            session
+                .timeline()
+                .entries
+                .last()
+                .map(|entry| entry.milli_beats_per_minute),
+            Some(90_000)
+        );
+        // K: the same choices for the key, Section Key the Bridge's C major.
+        press(&mut session, &[KeyDialog]);
+        let choices = entry_choices(&session);
+        assert_eq!(choices.chosen, EntryValueChoice::CurrentSong);
+        assert_eq!(choices.section_words.as_deref(), Some("C major"));
+        assert_eq!(choices.song_words.as_deref(), Some("E major"));
+        press(&mut session, &[Up, Enter]);
+        let text: &str = session.document().text();
+        assert!(
+            text.contains("  \"Bridge\"  use_section_key_default  use_section_tempo_default\n"),
+            "{text}"
+        );
+        // The Intro's section has no tempo of its own: Up from Current Song
+        // passes Section Tempo by.
+        select_row(&mut session, 1);
+        press(&mut session, &[TempoDialog, Up]);
+        assert_eq!(entry_choices(&session).chosen, EntryValueChoice::Entry);
+        press(&mut session, &[Escape]);
+        // S in F3 opens the settings form in F1; Esc comes back to F3.
+        session.handle(Command::SetMode(Mode::SectionEditor));
+        session.handle(Command::AskSectionSettings);
+        assert_eq!(session.mode, Mode::ArrangeSongSections);
+        assert!(matches!(
+            session.arrange().dialog,
+            Some(ArrangeDialog::NewSection(_))
+        ));
+        press(&mut session, &[Escape]);
+        assert_eq!(session.mode, Mode::SectionEditor);
+    }
+
+    #[test]
+    fn song_key_and_tempo_from_here_write_the_line_above_the_entry() {
+        use ArrangeKey::{Backspace, Down, Enter, KeyDialog, Right, TempoDialog};
+        let mut session: Session = arrange_session();
+        // Rows: 0 start, 1 Intro, 2 Riff (key A major), 3 change line,
+        // 4 Riff, 5 Bridge.
+        // The first Riff, in A major of its own: Song Key from here puts a
+        // change line above it, and the Riff's own key goes.
+        select_row(&mut session, 2);
+        press(&mut session, &[KeyDialog, Down, Down, Down, Enter]);
+        let text: String = session.document().text().to_string();
+        assert!(
+            text.contains("  \"Intro\"  repeat 2\n  key A major\n  \"Riff\"\n"),
+            "{text}"
+        );
+        // Rows now: 0 start, 1 Intro, 2 change, 3 Riff, 4 change, 5 Riff,
+        // 6 Bridge. The second Riff's Song Tempo from here: the change line
+        // just above it takes the tempo and keeps its key.
+        select_row(&mut session, 5);
+        press(
+            &mut session,
+            &[TempoDialog, Down, Backspace, Backspace, Backspace],
+        );
+        session.type_text("132");
+        press(&mut session, &[Enter]);
+        let text: String = session.document().text().to_string();
+        assert!(
+            text.contains("  key E major  tempo 132 beats/min\n  \"Riff\"\n"),
+            "{text}"
+        );
+        // The Intro follows the start: Song Tempo from here changes the
+        // start's tempo. Song Key from here is refused there, since the
+        // start's key transposes no entry.
+        select_row(&mut session, 1);
+        press(
+            &mut session,
+            &[TempoDialog, Down, Down, Backspace, Backspace, Backspace],
+        );
+        session.type_text("104");
+        press(&mut session, &[Enter]);
+        let text: String = session.document().text().to_string();
+        assert!(
+            text.contains("  key G major  meter 4/4  tempo 104 beats/min\n"),
+            "{text}"
+        );
+        // The Bridge follows an entry: a new change line with the tempo
+        // alone.
+        select_row(&mut session, 6);
+        press(
+            &mut session,
+            &[TempoDialog, Down, Backspace, Backspace, Backspace],
+        );
+        session.type_text("96");
+        press(&mut session, &[Enter]);
+        let text: String = session.document().text().to_string();
+        assert!(
+            text.contains("  \"Riff\"\n  tempo 96 beats/min\n  \"Bridge\"\n"),
+            "{text}"
+        );
+        // Last, as its message stays up: Song Key from here on the Intro.
+        select_row(&mut session, 1);
+        session.handle(Command::Arrange(KeyDialog));
+        assert_eq!(
+            entry_choices(&session).song_words.as_deref(),
+            Some("G major (no key line above)")
+        );
+        for key in [Down, Down, Right, Enter] {
+            session.handle(Command::Arrange(key));
+        }
+        assert_eq!(
+            session.message().map(|message| message.kind),
+            Some(MessageKind::Problem)
+        );
+        assert_eq!(session.document().text(), text, "nothing written");
+        session.handle(Command::Arrange(ArrangeKey::Escape));
     }
 
     #[test]

@@ -291,6 +291,17 @@ pub fn set_type(
         dropped.extend(track.notes_index);
         dropped.extend(track.clef_index);
         dropped.extend(track.lead_index);
+        // The voice's lines of rests go too (a track in use is refused
+        // before this): they were there because it was a voice.
+        for section in &source.sections {
+            for line in section
+                .lines
+                .iter()
+                .filter(|line| line.track_name == track_name)
+            {
+                dropped.extend(line.first_index..=line.last_index);
+            }
+        }
         remove_indices(&mut lines, &dropped);
     }
     Ok(lines.joined())
@@ -316,8 +327,9 @@ pub fn set_clef(
     Ok(lines.joined())
 }
 
-/// Changes a voice track's `notes`: `pitched` (intervals that follow the
-/// key) or `midi_note` (note names the receiver uses, never transposed).
+/// Changes a voice track's `notes`: `pitched` (music, transposed by a key
+/// override) or `midi_note` (note numbers the receiver uses, never
+/// transposed).
 ///
 /// # Errors
 ///
@@ -496,17 +508,21 @@ pub fn studio_after(
     .map_err(|error| error.to_string())
 }
 
-/// Whether the song uses a track: a line for it in some section, or a cue
-/// that sends to it. Changing the track's type or deleting it would have
-/// to decide what becomes of that music, which this dialog does not do.
+/// Whether the song uses a track: a line for it in some section that holds
+/// a note, chord, cue or rhythm element, or a cue that sends to it. Changing
+/// the track's type or deleting it would have to decide what becomes of
+/// that music, which this dialog does not do. A line of only rests is not a
+/// use: every voice track has one in each section where it is silent.
 #[must_use]
-pub fn track_in_use(text: &str, source: &SongSource, track_name: &str) -> bool {
+pub fn track_in_use(song: &vocabulary::song::Song, text: &str, track_name: &str) -> bool {
     let sent_to: String = format!("destination track \"{track_name}\"");
-    source.sections.iter().any(|section| {
-        section
-            .lines
-            .iter()
-            .any(|line| line.track_name == track_name)
+    song.sections().iter().any(|section| {
+        section.lines().iter().any(|line| {
+            line.track_name() == track_name
+                && line.elements().iter().any(|element| {
+                    element.element().kind() == vocabulary::rhythm_pattern::ElementKind::Sounding
+                })
+        })
     }) || text
         .lines()
         .any(|line| line.trim_start().starts_with("cue ") && line.contains(&sent_to))
@@ -529,7 +545,7 @@ pub fn type_options(session: &Session, track_index: usize) -> Vec<(TrackType, Re
     };
     let name: &str = track.name();
     let current: TrackType = TrackType::of(track);
-    let in_use: bool = track_in_use(document.text(), document.source(), name);
+    let in_use: bool = track_in_use(document.song(), document.text(), name);
     TrackType::ALL
         .iter()
         .map(|candidate: &TrackType| {
@@ -779,12 +795,13 @@ fn change_lead(session: &mut Session, track_index: usize) -> Option<()> {
     Some(())
 }
 
-/// Changes a voice's `notes`. A track with lines is refused: its notes are
-/// written as intervals or as note names, and would not read the other way.
+/// Changes a voice's `notes`. A track whose lines hold notes is refused:
+/// pitched notes follow the key and MIDI note numbers do not, so the same
+/// notes would mean something else.
 fn change_notes(session: &mut Session, track_index: usize, notes: TrackNotes) -> Option<()> {
     let name: String = track_name_at(session, track_index)?;
     let document = session.document();
-    if track_in_use(document.text(), document.source(), &name) {
+    if track_in_use(document.song(), document.text(), &name) {
         session.say(
             crate::session::MessageKind::Problem,
             in_use_reason(&name, "the change of notes"),
@@ -846,7 +863,7 @@ fn delete_refusal(session: &Session, track_index: usize) -> Option<String> {
     let document = session.document();
     let tracks: &[Track] = document.song().tracks();
     let track: &Track = tracks.get(track_index)?;
-    if track_in_use(document.text(), document.source(), track.name()) {
+    if track_in_use(document.song(), document.text(), track.name()) {
         return Some(in_use_reason(track.name(), "the delete"));
     }
     match track.kind() {
@@ -1012,7 +1029,7 @@ mod tests {
         .unwrap();
         let document: SongDocument = SongDocument::new("t.song", BASE.to_string()).unwrap();
         let mut session: Session = Session::new(document, libraries);
-        // Bass has lines written as intervals: refused, nothing written.
+        // Bass has lines that hold notes: refused, nothing written.
         apply(
             &mut session,
             SettingsCommand::SetNotes {

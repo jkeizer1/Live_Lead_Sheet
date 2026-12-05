@@ -1,6 +1,6 @@
 # Live Lead Sheet — Editor, first draft
 
-Revision 6 — 1 Dec 2026
+Revision 10 — 5 Dec 2026
 
 A first working editor and player screen, built as a fast sprint to be tried,
 not a specification. It is the basis for writing the authoring view's
@@ -34,12 +34,25 @@ and carries its key; the header always says what an edit changes now
 | F4 | Song Harmony | the lead line's chords | every entry's bars with chord symbols and numerals | Progressions |
 | F5 | Track Harmony | one track's own harmony: a sampled line's source, or a chord track's chords | the staff, the selected bars shaded | Progressions |
 
-A section is made and named in F1, with one bar of rest. F1's section
+A section is made and named in F1, with a line for every voice track, each
+one bar of rest. F1's section
 settings form (S) changes an existing section's name, meter, own key, own
 tempo and count-in; each value that changed is written where it stands, and
 the meter changes only while the section holds nothing but rests. Shift+Delete
-deletes a section and every entry that plays it, asking first. Its bars, adding and removing lines,
-and voice part layers belong to the Section Editor (F3) and are not built yet.
+deletes a section and every entry that plays it, asking first. Its bars,
+and lines other than each voice track's own (voice layers above 1, dynamics
+and cue placement lines), belong to the Section Editor (F3) and are not
+built yet.
+
+**Every voice track has a line in every section.** The musician sees what
+every track does in every section, silence included, as in a band score,
+and never adds a voice track's line by hand. A new section gets a line for
+each voice track, and a track added in the settings gets one in every
+section. When the editor reads a song in which a section lacks a voice
+track's line (a song opened, or reloaded after an edit by hand), it adds
+the line without asking. An added line is rests throughout the section,
+and reaches the file with the next Ctrl+S. So an edit always works on a line
+that is in the song text.
 
 **Coupled and sampled are the composed line's form, not a mode.** A coupled
 line has each note or chord with its own length; a sampled line has a sample
@@ -56,22 +69,25 @@ doubt what is composed:
   rhythm*. Once a source marches, those notes are only where it starts (see
   Q9 and Q10).
 
-**The section's key in F3.** The Section Editor's header states the key in
-words, prominently, and the staves carry its key signature:
-`Section Key: C major`. When song composition entries override the
+**The section's key and tempo in F3.** The Section Editor's header states
+the key in words, prominently, and the staves carry its key signature:
+`Section Key: C major`. Beside it stands the section's own tempo,
+`Section Tempo: 140 beats/min`, or `Section Tempo: none` when it writes
+none; S opens the section settings form (name, meter, key, tempo,
+count-in) there, as in F1. When song composition entries override the
 section's key, each override key is listed below it, once however many
 song composition entries use it (`Transposition: E major`,
 `Transposition: G major`). Clicking a line of that list draws the section's
 key signature and notes in that key; the section key is drawn when F3
-opens. Whatever key is drawn, an edit goes to the one section, as
-intervals from its own key, and is heard in every song composition entry
-that names it. A section with no key of its own (a count-in, or only MIDI
-note tracks) shows no key line.
+opens. Whatever key is drawn, an edit goes to the one section, written in
+its own key, and is heard in every song composition entry that names it.
+The count-in shows the key the song starts in.
 
 An applied rhythm or progression goes where the line's form says: a rhythm
 plays a coupled line's own notes or chords, or goes to a sampled line's
 rhythm line; a progression goes onto a coupled line or into a sampled line's
-source. Only a track with no line yet takes the lead's harmony. The form is
+source. Only a track whose line holds nothing but rests takes the lead's
+harmony. The form is
 changed on purpose only, with C (F2) or a click on the track's form label,
 asking first. Coupled to sampled keeps every note: each bar's source is shared into
 as many even parts as it takes for every note to start on a part of its own.
@@ -100,22 +116,23 @@ is composed into the song until Enter applies it; Esc drops it. Space plays
 the preview, so a progression or a groove can be heard in place before it is
 applied.
 
-**Intervals, not notes.** One set of keys moves whatever is selected, in every
+**Moves by interval.** One set of keys moves whatever is selected, in every
 mode: Shift+arrow a semitone, Ctrl+arrow a scale step, Alt+arrow an octave. A
 scale step moves a note to the key's next note and a chord to the next degree's
 own chord (`I` to `ii`, `IM7` to `ii7`), so the composer thinks in degrees and
-the letters follow. A scale step on a section drawn in a transposition
-moves in that key's scale, and is written back as an interval of the
-section's own key. Changing a section's key (F2, or K and F) rewrites
-nothing: its notes are intervals and its chord numerals follow the key, so
-both sound on the new tonic. Notes of a `notes midi_note` track never move
+the letters follow. On a chord, Alt+arrow writes the chord's octave shift
+(`vi[+P8]`), so the staff shows the chord moved. A scale step on a section
+drawn in a transposition moves in that key's scale, and is written back in
+the section's own key. Changing a section's own key (F2, or K and F)
+transposes the notes of its pitched lines with it, the nearest way, and its
+chord numerals follow the key. Notes of a `notes midi_note` track never move
 with a key; they are moved only by the semitone and octave keys.
 
 **A key override in F1.** A song composition entry's key override keeps the
 section's major or minor (Song Notation, section 5). Choosing an override
 of the same mode (major to major, minor to minor) sets it on the song
-composition entry, and the one section plays on the new tonic with its
-intervals kept. Choosing an override of the other mode (major to minor, or
+composition entry, and the one section plays transposed to the new tonic.
+Choosing an override of the other mode (major to minor, or
 minor to major) asks for the name of a new section. The program creates
 that section in the chosen key, each note of the original kept on its
 scale step (C major to C minor: E, A and B become E♭, A♭ and B♭; C major
@@ -129,25 +146,38 @@ program names the new section in the song composition entry and leaves the
 original section unchanged. The musician then views and edits the new
 section in F3.
 
-An entry's key picker also offers *Use Section Key Default* (S, or its
-button), which writes `use_section_key_default` on the entry, so the entry
-plays its Section Key whatever Song Composition Key stands above it; Delete
-takes the entry's Section Key Override or `use_section_key_default` off,
-and the entry then follows the Song Composition Key of the key line above
-it, or its Section Key when there is none (Song Notation, section 5).
+An entry's key dialog (K) offers four choices. *Entry Key* writes the
+entry's Section Key Override. *Section Key* writes `use_section_key_default`
+on the entry, so the entry plays its Section Key whatever Song Composition
+Key stands above it. *Current Song Key* writes nothing on the entry, which
+then follows the Song Composition Key of the key line above it, or its
+Section Key when there is none (Song Notation, section 5). *Song Key from
+here* writes the key line just above the entry, or adds one, and takes the
+entry's own key off, so the song is in that key from this entry on; the
+first entry has no such choice, since the starting key transposes no
+entry. The tempo dialog (T) offers the same four: *Entry Tempo*, *Section
+Tempo* (`use_section_tempo_default`), *Current Song Tempo*, and *Song Tempo
+from here*, which on the first entry changes the song's starting tempo.
+Delete on the key or tempo cell takes the entry's own value or its use of
+the section's off, as *Current Song Key* or *Current Song Tempo* does. Each entry's key and tempo
+carry a faint word for where they come from: `entry`, `section`,
+`current_song_key` or `current_song_tempo`.
 
 **Apply** (Song Notation, section 7) is built as specified, rules 1 to 4: the
 rhythm and the harmony can each come from the library or from what the line
 already holds, so either can be swapped while the other stays. A bass line
-takes the roots of the lead's chords only when asked (B), or when its track
-has no line yet.
+takes the roots of the lead's chords only when asked (B), or when its line
+holds nothing but rests.
 
 **Song and studio settings (F6).** One dialog in two panes. The song pane
 edits the title, the chord numeral standard, and each track's name, type,
 notes (`pitched` or `midi_note`), clef, lead, voice layer names and order;
-tracks are added and deleted here. A track the song uses (it has lines, or a
-cue sends to it) keeps its type and notes and cannot be deleted; the dialog
-says to remove the song's use of it first. The studio pane edits the studio
+tracks are added and deleted here. A track the song uses (a line of it holds
+notes, chords or cues, or a cue sends to it) keeps its type and notes and
+cannot be deleted; the dialog says to remove the song's use of it first. A
+track whose lines hold nothing but rests is not in use: it may be deleted or
+change its type or notes. Deleting it, or changing it to a type that is not
+a voice, removes its lines of rests. The studio pane edits the studio
 file: its name, its ports, each track's output (port, channel, velocity,
 accent and marcato velocity, octave offset, retrigger gap, delay trigger) and
 the cue destinations. A red mark beside a track says what the studio lacks
@@ -190,10 +220,11 @@ Attributes of the Data Model that the editor cannot yet change (each is
 written by hand in the song file):
 
 - A track's cue definitions (name, destination, message), and a track's
-  notes once it has lines.
-- A section's lines: adding and removing a line, voice layers above 1,
-  dynamics lines, cue placement lines and the meter control pattern; adding
-  and removing bars; the meter of a section that has music; beat grouping.
+  notes once its lines hold notes or chords.
+- A section's lines other than each voice track's own: voice layers above
+  1, dynamics lines, cue placement lines and the meter control pattern;
+  adding and removing bars; the meter of a section that has music; beat
+  grouping.
 - An entry's section, changed in place (remove the entry and add another);
   a tempo in beats/s (tempos are composed in beats/min).
 - A section no entry plays is not listed, except in E's add-entry list, so it

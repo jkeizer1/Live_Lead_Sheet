@@ -17,32 +17,32 @@ track "Keys"
 # Section 0, bars 1-2. Bar 2 shares its bar between IV, IV and V (6720 ticks each).
 section "shared bar"
   key C major  meter 4/4  tempo 120 beats/min
-  line "Keys"  tonic_octave 4 sample_source | I | IV IV V |
-  line "Keys" | :w | :w |
+  line "Keys"  sample_source | I | IV IV V |
+  line "Keys" | ?:w | ?:w |
 
 # Section 1, bars 3-4. A whole note over one chord is one stretch.
 section "one chord per element"
   key C major  meter 4/4  tempo 120 beats/min
-  line "Keys"  tonic_octave 4 sample_source | I | IV |
-  line "Keys" | :w | :w |
+  line "Keys"  sample_source | I | IV |
+  line "Keys" | ?:w | ?:w |
 
 # Section 2, bar 5. IV and vi share A4 and C5: those are held, not struck again.
 section "change inside a note"
   key C major  meter 4/4  tempo 120 beats/min
-  line "Keys"  tonic_octave 4 sample_source | IV vi |
-  line "Keys" | :w |
+  line "Keys"  sample_source | IV vi |
+  line "Keys" | ?:w |
 
 # Section 3, bars 6-7. The change to V falls inside a rest, so it is not heard.
 section "rest closes the gate"
   key C major  meter 4/4  tempo 120 beats/min
-  line "Keys"  tonic_octave 4 sample_source | I | V |
-  line "Keys" | :q :q r:h | r:h :h |
+  line "Keys"  sample_source | I | V |
+  line "Keys" | ?:q ?:q r:h | r:h ?:h |
 
 # Section 4, bar 8. Two tied half notes: one gate that follows the source to V.
 section "tied half notes"
   key C major  meter 4/4  tempo 120 beats/min
-  line "Keys"  tonic_octave 4 sample_source | IV IV V |
-  line "Keys" | :h~ :h |
+  line "Keys"  sample_source | IV IV V |
+  line "Keys" | ?:h~ ?:h |
 
 song_composition
   key C major  meter 4/4  tempo 100 beats/min

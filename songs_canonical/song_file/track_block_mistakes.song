@@ -9,7 +9,7 @@ track "A"
 track "B"
   type bass_synth
 section "S"  meter 4/4  key C major
-  line "A"  tonic_octave 4 | P1:w |
+  line "A" | C4:w |
 
 song_composition
   key C major  meter 4/4  tempo 100 beats/min

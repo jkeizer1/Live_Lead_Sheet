@@ -12,16 +12,16 @@ track "Bass"
   lead
 
 section "Verse"  key C major  meter 4/4
-  line "Bass"  tonic_octave 2  | P1:w |
+  line "Bass"  | C2:w |
 
 section "Chorus"  key C major  meter 4/4
-  line "Bass"  tonic_octave 2  | P1:w |
+  line "Bass"  | C2:w |
 
 section "Interlude"  key C major  meter 4/4
-  line "Bass"  tonic_octave 2  | P1:w |
+  line "Bass"  | C2:w |
 
 section "Bridge"  key C major  meter 4/4
-  line "Bass"  tonic_octave 2  | P1:w |
+  line "Bass"  | C2:w |
 
 song_composition
   key C major  meter 4/4  tempo 100 beats/min

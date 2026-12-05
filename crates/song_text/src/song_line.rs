@@ -246,20 +246,24 @@ fn contents_of(
             *carried = Some(Carried::Written(contents.clone()));
             Ok(Some(contents))
         }
+        // `/` repeats a chord only, as slash notation does in a lead sheet
+        // (Song Notation, section 4).
         (TrackKind::Voice { voice, .. }, None) => match carried {
-            Some(Carried::Written(contents)) => Ok(Some(contents.clone())),
-            // Nothing is stored: the player samples the source here.
-            Some(Carried::FromSource) => Ok(None),
+            Some(Carried::Written(
+                contents @ (ElementContents::Chord(_) | ElementContents::ChordWithNotes { .. }),
+            )) => Ok(Some(contents.clone())),
+            Some(Carried::Written(_)) => Err(String::from(
+                "a / repeats a chord only. Write the note again, e.g. C2:q",
+            )),
+            Some(Carried::FromSource) => Err(String::from(
+                "a / repeats a chord only, not a rhythm element. Write ?:q again",
+            )),
             None => Err(match voice {
                 VoiceKind::Poly => {
-                    "a / plays the chord or notes before it, and none comes before it in \
-                    this line. Write what it plays, e.g. I:q or [C3 E3 G3]:q, or :q to take \
-                    it from a sample_source line"
+                    "a / repeats the chord before it, and none comes before it in this line. \
+                    Write the chord, e.g. I:q"
                 }
-                VoiceKind::Mono => {
-                    "a / plays the note before it, and none comes before it in this line. \
-                    Write the note, e.g. C2:q, or :q to take it from a sample_source line"
-                }
+                VoiceKind::Mono => "a / repeats a chord only. Write the note, e.g. C2:q",
             }
             .to_string()),
         },
@@ -340,24 +344,26 @@ mod tests {
         }]
     }
 
-    /// A MIDI note track writes note names; a pitched one intervals, here
-    /// from C4.
+    /// A pitched line in a C major section, played as composed; a MIDI
+    /// note track as written.
     fn reading_of(track: &Track) -> NoteReading {
         match track.kind() {
             TrackKind::Voice {
                 notes: TrackNotes::Pitched,
                 ..
-            } => NoteReading::Intervals {
-                tonic: Some(vocabulary::pitch::Pitch::new(
+            } => {
+                let c_major: vocabulary::key::Key = vocabulary::key::Key::new(
                     vocabulary::pitch::NoteName::new(
                         vocabulary::pitch::NoteLetter::C,
                         vocabulary::pitch::Accidental::Natural,
                     ),
-                    4,
-                )),
-                missing: "no tonic",
-            },
-            _ => NoteReading::NoteNames,
+                    vocabulary::key::Mode::Major,
+                );
+                NoteReading::Pitched {
+                    transposition: vocabulary::transposition::Transposition::none(c_major),
+                }
+            }
+            _ => NoteReading::MidiNotes,
         }
     }
 
@@ -390,24 +396,35 @@ mod tests {
     }
 
     #[test]
-    fn a_slash_plays_the_previous_contents() {
+    fn a_slash_repeats_a_chord_and_not_a_note() {
         let line: Line = build_line(
-            &bass(),
+            &keys(),
             first_layer(),
             1,
-            &one("| C2:q / / / | r D2:h G2:q |"),
+            &one("| I:q /:q /:q /:q | r:q ii7:h V7:q |"),
             four_four(),
-            reading_of(&bass()),
+            reading_of(&keys()),
         )
         .unwrap();
         assert_eq!(line.bar_count(), 2);
-        // Six sounding notes carry the chord or note; the rest carries nothing.
+        // Six sounding elements carry the chord; the rest carries nothing.
         let carrying: usize = line
             .elements()
             .iter()
             .filter(|element| element.contents().is_some())
             .count();
         assert_eq!(carrying, 6);
+        let error: String = build_line(
+            &bass(),
+            first_layer(),
+            1,
+            &one("| C2:q /:q C2:h |"),
+            four_four(),
+            reading_of(&bass()),
+        )
+        .unwrap_err()
+        .message;
+        assert!(error.contains("a / repeats a chord only"), "{error}");
     }
 
     #[test]
@@ -416,14 +433,14 @@ mod tests {
             &keys(),
             first_layer(),
             1,
-            &one("| /:q / / / |"),
+            &one("| /:q /:q /:q /:q |"),
             four_four(),
             reading_of(&keys()),
         )
         .unwrap_err()
         .message;
         assert!(
-            error.starts_with("bar 1 beat 1: a / plays the chord"),
+            error.starts_with("bar 1 beat 1: a / repeats the chord before it"),
             "{error}"
         );
     }
@@ -434,7 +451,7 @@ mod tests {
             &bass(),
             first_layer(),
             1,
-            &one("| C2:q / / ii7 |"),
+            &one("| C2:q C2:q C2:q ii7:q |"),
             four_four(),
             reading_of(&bass()),
         )
@@ -450,7 +467,7 @@ mod tests {
             &keys(),
             first_layer(),
             1,
-            &one("| I:q / / |"),
+            &one("| I:q /:q /:q |"),
             four_four(),
             reading_of(&keys()),
         )
@@ -464,11 +481,11 @@ mod tests {
         let parts: [BarsText; 2] = [
             BarsText {
                 line_number: 20,
-                text: "| C2:q / / / | G2:h / |",
+                text: "| C2:q C2:q C2:q C2:q | G2:h G2:h |",
             },
             BarsText {
                 line_number: 21,
-                text: "| A2:w | / |",
+                text: "| A2:w | A2:w |",
             },
         ];
         let line: Line = build_line(
@@ -481,7 +498,6 @@ mod tests {
         )
         .unwrap();
         assert_eq!(line.bar_count(), 4);
-        // The last whole note carries A2 from the bar before, across the parts.
         assert!(line.elements().last().unwrap().contents().is_some());
     }
 
@@ -491,11 +507,11 @@ mod tests {
         let short: [BarsText; 2] = [
             BarsText {
                 line_number: 20,
-                text: "| C2:q / / / | /:w |",
+                text: "| C2:q C2:q C2:q C2:q | C2:w |",
             },
             BarsText {
                 line_number: 21,
-                text: "| /:q / / |",
+                text: "| C2:q C2:q C2:q |",
             },
         ];
         let error: LineError = build_line(
@@ -517,11 +533,11 @@ mod tests {
         let chord: [BarsText; 2] = [
             BarsText {
                 line_number: 20,
-                text: "| C2:q / / / | /:w |",
+                text: "| C2:q C2:q C2:q C2:q | C2:w |",
             },
             BarsText {
                 line_number: 21,
-                text: "| /:q ii7 /:h |",
+                text: "| C2:q ii7:q C2:h |",
             },
         ];
         let error: LineError = build_line(
@@ -546,11 +562,11 @@ mod tests {
         let parts: [BarsText; 2] = [
             BarsText {
                 line_number: 5,
-                text: "| C2:h /~ |",
+                text: "| C2:h C2:h~ |",
             },
             BarsText {
                 line_number: 6,
-                text: "| / / |",
+                text: "| C2:h C2:h |",
             },
         ];
         let line: Line = build_line(
@@ -612,15 +628,15 @@ mod tests {
     }
 
     #[test]
-    fn the_length_carries_across_the_text_lines_of_a_line() {
+    fn every_text_line_of_a_line_writes_its_lengths() {
         let parts: [BarsText; 2] = [
             BarsText {
                 line_number: 3,
-                text: "| C2:h G2 |",
+                text: "| C2:h G2:h |",
             },
             BarsText {
                 line_number: 4,
-                text: "| A2 F2 |",
+                text: "| A2:h F2:h |",
             },
         ];
         let line: Line = build_line(
@@ -632,7 +648,10 @@ mod tests {
             reading_of(&bass()),
         )
         .unwrap();
-        assert_eq!(line.elements()[3].element().length().ticks(), 10_080);
+        assert_eq!(
+            line.elements()[3].element().length().ticks(),
+            vocabulary::ticks::TICKS_PER_HALF_NOTE
+        );
     }
 
     #[test]
@@ -643,7 +662,7 @@ mod tests {
             &keys(),
             second,
             1,
-            &one("| r:h A4 |"),
+            &one("| r:h A4:h |"),
             four_four(),
             reading_of(&keys()),
         )

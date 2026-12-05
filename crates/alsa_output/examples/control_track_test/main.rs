@@ -76,12 +76,14 @@ const START_DELAY: Duration = Duration::from_ms(200);
 /// the 50 ms lead.
 const SEND_LOOP_SLEEP: StdDuration = StdDuration::from_millis(5);
 
-/// A 16th: 5040 ticks/q ÷ 4.
-const SIXTEENTH_NOTE: ScoreLength = ScoreLength::from_ticks(1260);
+/// A 16th.
+const SIXTEENTH_NOTE: ScoreLength =
+    ScoreLength::from_ticks(vocabulary::ticks::TICKS_PER_SIXTEENTH_NOTE);
 /// Each beat pulse is held for a 16th.
 const BEAT_PULSE_LENGTH: ScoreLength = SIXTEENTH_NOTE;
-/// A 32nd: 5040 ticks/q ÷ 8.
-const RESET_TRIGGER_LENGTH: ScoreLength = ScoreLength::from_ticks(630);
+/// A 32nd.
+const RESET_TRIGGER_LENGTH: ScoreLength =
+    ScoreLength::from_ticks(vocabulary::ticks::TICKS_PER_THIRTY_SECOND_NOTE);
 
 const ACCENT_VELOCITY: u8 = 127;
 const NORMAL_VELOCITY: u8 = 64;

@@ -1,5 +1,5 @@
 # Read by crates/song_text (src/line_places.rs, the tests of where each element of a line is composed).
-# One section per case, found by its name: single elements with a slash and a rest, a repeat group, a function group and a replayed function, tempo marks in bars.
+# One section per case, found by its name: single elements and a rest, a repeat group, a function group and a function written again, tempo marks in bars.
 song "Line places"
 
 track "Clock"
@@ -21,16 +21,16 @@ song_composition_close
 
 section "Single"  key C major
   meter 4/4
-  line "Bass"  tonic_octave 2  | P1:q P5 / r | M2:w |
+  line "Bass"  | C2:q G2:q G2:q r:q | D2:w |
 
 section "Repeated"  key C major
   meter 4/4
-  line "Bass"  tonic_octave 2  |% P1:w | P5:w %| M2:w |
+  line "Bass"  |% C2:w | G2:w %| D2:w |
 
 section "Group"  key C major
   meter 4/4
-  line "Bass"  tonic_octave 2  | trp(P1:q M3 P5) P5:h | P1:trp(q q q) / |
+  line "Bass"  | trp(C2:q E2:q G2:q) G2:h | C2:trp(q q q) C2:trp(q q q) |
 
 section "Tempo"  key C major
   meter 4/4
-  line "Bass"  tonic_octave 2  | tempo 90 beats/min P1:w | tempo 90 ramp_to 120 beats/min 1_bars P5:w |
+  line "Bass"  | tempo 90 beats/min C2:w | tempo 90 ramp_to 120 beats/min 1_bars G2:w |

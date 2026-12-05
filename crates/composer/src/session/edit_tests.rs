@@ -57,10 +57,9 @@ fn a_shorter_note_pads_the_bar_and_the_note_after_keeps_its_length() {
     select(&mut session, LENGTHS, 0, BASS, 1);
     session.handle(Command::Length(LengthKey::Value(BaseValue::Eighth)));
     expect_done(&session);
-    // M3 took its quarter from P5, so it is written in full now; the last
-    // P5 still takes its quarter from M3. The bar is padded with an eighth
-    // rest at its end.
-    expect_text(&session, "| P1:q P5:e M3:q P5 r:e | P1:w |");
+    // The notes after keep their lengths, and the bar is padded with an
+    // eighth rest at its end.
+    expect_text(&session, "| C2:q G2:e E2:q G2:q r:e | C2:w |");
 }
 
 #[test]
@@ -69,10 +68,10 @@ fn a_longer_note_takes_its_time_from_the_rests_after_it() {
     select(&mut session, RESTS, 0, BASS, 0);
     session.handle(Command::Length(LengthKey::Double));
     expect_done(&session);
-    expect_text(&session, "| P1:h r:h |");
+    expect_text(&session, "| C2:h r:h |");
     session.handle(Command::Length(LengthKey::Dots));
     expect_done(&session);
-    expect_text(&session, "| P1:h. r:q |");
+    expect_text(&session, "| C2:h. r:q |");
 }
 
 #[test]
@@ -97,7 +96,7 @@ fn an_insert_into_a_full_bar_is_held_until_it_fits() {
     session.handle(Command::DeleteNotes { backspace: false });
     expect_done(&session);
     assert!(session.held().is_none());
-    expect_text(&session, "| P1:q P1:q P5 M3 | P1:w |");
+    expect_text(&session, "| C2:q C2:q G2:q E2:q | C2:w |");
     // One step for Ctrl+Z.
     session.handle(Command::Undo);
     assert_eq!(session.document().text(), before);
@@ -131,7 +130,7 @@ fn an_edit_keeps_the_comment_and_the_function_around_it() {
     select(&mut session, KEPT, 0, BASS, 3);
     session.handle(Command::Move(Step::Diatonic(1)));
     expect_done(&session);
-    expect_text(&session, "| trp(P1:q M3 P5) M6:h |");
+    expect_text(&session, "| trp(C2:q E2:q G2:q) A2:h |");
     expect_text(
         &session,
         "# a comment between the text lines of the bass line, which stays",
@@ -140,7 +139,7 @@ fn an_edit_keeps_the_comment_and_the_function_around_it() {
     select(&mut session, KEPT, 0, BASS, 1);
     session.handle(Command::Move(Step::Diatonic(1)));
     expect_done(&session);
-    expect_text(&session, "| trp(P1:q P4 P5) M6:h |");
+    expect_text(&session, "| trp(C2:q F2:q G2:q) A2:h |");
     // A note inside a function keeps its length.
     session.handle(Command::Length(LengthKey::Value(BaseValue::Half)));
     assert_eq!(session.message().unwrap().kind, MessageKind::Problem);
@@ -159,7 +158,7 @@ fn a_bar_inside_repeat_signs_changes_every_time_through() {
     });
     session.handle(Command::Move(Step::Diatonic(1)));
     expect_done(&session);
-    expect_text(&session, "|% M2:h P5 | P5:w %|");
+    expect_text(&session, "|% D2:h G2:h | G2:w %|");
 }
 
 #[test]
@@ -170,10 +169,10 @@ fn marks_go_on_every_selected_note_and_off_when_all_have_them() {
     assert_eq!(session.note_range(), NoteRange { first: 0, last: 1 });
     session.handle(Command::Mark(MarkKey::Staccato));
     expect_done(&session);
-    expect_text(&session, "| P1:q' P5:q' M3 P5 |");
+    expect_text(&session, "| C2:q' G2:q' E2:q G2:q |");
     session.handle(Command::Mark(MarkKey::Staccato));
     expect_done(&session);
-    expect_text(&session, "| P1:q P5:q M3 P5 |");
+    expect_text(&session, "| C2:q G2:q E2:q G2:q |");
 }
 
 #[test]
@@ -183,21 +182,20 @@ fn bars_are_added_removed_duplicated_and_moved_in_every_line() {
     session.handle(Command::InsertBar { before: false });
     expect_done(&session);
     expect_text(&session, "| I:w | IV:w | r:w | V:w |");
-    expect_text(&session, "| P1:w | P4:h / | r:w | P5:w |");
+    expect_text(&session, "| C2:w | F2:h F2:h | r:w | G2:w |");
     session.handle(Command::DeleteBars);
     expect_done(&session);
     assert_eq!(session.document().text(), SONG);
     select(&mut session, BARS, 1, BASS, 1);
     session.handle(Command::DuplicateBars);
     expect_done(&session);
-    // The copy's first note is written in full: it no longer follows bar 1.
-    expect_text(&session, "| P1:w | P4:h / | P4:h / | P5:w |");
+    expect_text(&session, "| C2:w | F2:h F2:h | F2:h F2:h | G2:w |");
     session.handle(Command::Undo);
     select(&mut session, BARS, 1, BASS, 1);
     session.handle(Command::MoveBars(1));
     expect_done(&session);
     expect_text(&session, "| I:w | V:w | IV:w |");
-    expect_text(&session, "| P1:w | P5:w | P4:h / |");
+    expect_text(&session, "| C2:w | G2:w | F2:h F2:h |");
 }
 
 #[test]
@@ -208,34 +206,34 @@ fn repeat_signs_go_round_bars_and_come_off() {
     assert_eq!(session.selection.last_bar, 1);
     session.handle(Command::RepeatSigns);
     expect_done(&session);
-    expect_text(&session, "|% P1:w | P4:h / %| P5:w |");
+    expect_text(&session, "|% C2:w | F2:h F2:h %| G2:w |");
     expect_text(&session, "|% I:w | IV:w %| V:w |");
     session.handle(Command::RepeatGroupPlays(1));
     expect_done(&session);
-    expect_text(&session, "|%3 P1:w | P4:h / %| P5:w |");
+    expect_text(&session, "|%3 C2:w | F2:h F2:h %| G2:w |");
     session.handle(Command::RepeatSigns);
     expect_done(&session);
     assert_eq!(session.document().text(), SONG);
 }
 
 #[test]
-fn pasted_notes_keep_their_scale_steps_in_another_key() {
+fn pasted_notes_keep_their_names_in_another_key() {
     let mut session: Session = session();
-    // P1:h M3 in G major (G2 B2), copied as the whole bar.
+    // G2:h B2:h in G major, copied as the whole bar.
     select(&mut session, IN_G, 0, BASS, 0);
     session.handle(Command::ExtendRight);
     session.handle(Command::CopyNotes);
     expect_done(&session);
-    assert_eq!(session.take_clipboard_text().as_deref(), Some("P1:h M3:h"));
-    // Into C major's "Bars" bar 3: C2 E2, the same scale steps.
+    assert_eq!(session.take_clipboard_text().as_deref(), Some("G2:h B2:h"));
+    // Into C major's "Bars" bar 3: the same notes, G2 B2, as composed.
     select(&mut session, BARS, 2, BASS, 4);
     session.handle(Command::PasteNotes);
     expect_done(&session);
-    expect_text(&session, "| P1:w | P4:h / | P1:h M3:h |");
+    expect_text(&session, "| C2:w | F2:h F2:h | G2:h B2:h |");
 }
 
 #[test]
-fn notes_are_wrapped_in_a_triplet_and_unwrapped() {
+fn a_function_gives_its_freed_time_to_the_end_of_the_bar_and_is_deleted_whole() {
     let mut session: Session = session();
     select(&mut session, LENGTHS, 0, BASS, 0);
     session.handle(Command::ExtendRight);
@@ -244,22 +242,189 @@ fn notes_are_wrapped_in_a_triplet_and_unwrapped() {
     assert!(session.text_entry().is_some());
     session.handle(Command::Commit);
     expect_done(&session);
-    // Three quarters in the time of a half; the quarter after it is
-    // written in full, and a quarter rest fills the bar.
-    expect_text(&session, "| trp(P1:q P5:q M3:q) r:q P5:q | P1:w |");
+    // Three quarters in the time of a half: the quarter freed goes to the
+    // rests at the end of the bar, after the last P5.
+    expect_text(&session, "| trp(C2:q G2:q E2:q) G2:q r:q | C2:w |");
+    // Delete on a note inside the triplet removes the whole function; its
+    // time joins the rests at the end, on the beat: a quarter rest on beat
+    // 2, a half rest on beats 3 and 4.
     select(&mut session, LENGTHS, 0, BASS, 1);
-    session.handle(Command::UnwrapFunction);
+    session.handle(Command::DeleteNotes { backspace: false });
     expect_done(&session);
-    // Written out, the three notes take a quarter more: the rest after
-    // them gives it.
-    expect_text(&session, "| P1:q P5:q M3:q P5:q | P1:w |");
-    // With no rest after it, a triplet written out overfills its bar and
-    // is held until it fits.
-    select(&mut session, KEPT, 0, BASS, 0);
-    session.handle(Command::UnwrapFunction);
-    assert_eq!(
-        session.held_description().as_deref(),
-        Some("Bar 1 is over by a quarter note")
+    expect_text(&session, "| G2:q r:q r:h | C2:w |");
+}
+
+#[test]
+fn a_function_needing_more_time_than_the_rests_at_the_end_is_refused() {
+    let mut session: Session = session();
+    // "Kept": | trp(P1:q M3:q P5:q) P5:h |, no rests at the end. P5:h in
+    // fitW would need a half note more.
+    let before: String = session.document().text().to_string();
+    select(&mut session, KEPT, 0, BASS, 3);
+    session.handle(Command::WrapFunction);
+    for _ in 0..4 {
+        session.handle(Command::Right);
+    }
+    session.handle(Command::Commit);
+    let message: &Message = session.message().unwrap();
+    assert_eq!(message.kind, MessageKind::Problem, "{}", message.text);
+    assert!(
+        message.text.contains("more than the rests at the end"),
+        "{}",
+        message.text
+    );
+    assert_eq!(session.document().text(), before);
+}
+
+#[test]
+fn an_octave_move_on_a_chord_writes_its_shift() {
+    // "Lengths": the Keys line is | I:w | V:w |. A chord moved an octave
+    // writes its shift in its brackets (Song Notation, section 4), so the
+    // staff shows it moved; moving it back takes the shift off, and the next
+    // chord is left where its clef places it.
+    let mut session: Session = session();
+    let keys = |session: &Session| -> String {
+        session
+            .document()
+            .text()
+            .lines()
+            .find(|line| line.trim_start().starts_with("line \"Keys\""))
+            .unwrap()
+            .trim()
+            .to_string()
+    };
+    select(&mut session, LENGTHS, 0, 0, 0);
+    for (step, wanted) in [
+        (1, "line \"Keys\"  | I[+P8]:w | V:w |"),
+        (-1, "line \"Keys\"  | I:w | V:w |"),
+        (-1, "line \"Keys\"  | I[-P8]:w | V:w |"),
+        (1, "line \"Keys\"  | I:w | V:w |"),
+    ] {
+        session.handle(Command::Move(Step::Octave(step)));
+        expect_done(&session);
+        assert_eq!(keys(&session), wanted);
+    }
+}
+
+#[test]
+fn a_new_section_is_composed_from_its_rests() {
+    // No chord anywhere yet: R gives the section's tonic, the I chord on the
+    // lead, its root C on the bass, and the clef's middle line (B4) on the
+    // MIDI note beat, which has no key.
+    let text: &str = include_str!("../../../../songs_canonical/composer/new_section.song");
+    let document: SongDocument = SongDocument::new("new_section.song", text.to_string()).unwrap();
+    let libraries: Libraries =
+        Libraries::read("p.library", PROGRESSIONS, "r.library", RHYTHMS).unwrap();
+    let mut session: Session = Session::new(document, libraries);
+    session.handle(Command::SetMode(Mode::SectionEditor));
+    let line_of = |session: &Session, track: &str| -> String {
+        let header: String = format!("line \"{track}\"");
+        session
+            .document()
+            .text()
+            .lines()
+            .find(|line| line.trim_start().starts_with(&header))
+            .unwrap()
+            .to_string()
+    };
+    // The bass first, while the lead has no chord: a quarter, then R.
+    for (track, name, wanted) in [
+        (1, "Bass", "line \"Bass\"  | C2:q r:q r:h |"),
+        (2, "Beat", "line \"Beat\"  | B4:q r:q r:h |"),
+        (0, "Keys", "line \"Keys\"  | I:q r:q r:h |"),
+    ] {
+        select(&mut session, 0, 0, track, 0);
+        session.handle(Command::Length(LengthKey::Value(BaseValue::Quarter)));
+        expect_done(&session);
+        session.handle(Command::ToggleRest);
+        expect_done(&session);
+        assert_eq!(line_of(&session, name).trim(), wanted);
+    }
+}
+
+#[test]
+fn a_bass_bar_is_composed_from_its_rests() {
+    // "Empty": the Bass bar is a whole rest. A musician's keys, one at a time.
+    let mut session: Session = session();
+    let bass = |session: &Session| -> String {
+        session
+            .document()
+            .text()
+            .lines()
+            .rev()
+            .find(|line| line.trim_start().starts_with("line \"Bass\""))
+            .unwrap()
+            .to_string()
+    };
+    select(&mut session, EMPTY, 0, BASS, 0);
+    // 4: a quarter rest, and the rest of the bar stays free.
+    session.handle(Command::Length(LengthKey::Value(BaseValue::Quarter)));
+    expect_done(&session);
+    assert!(
+        bass(&session).ends_with("| r:q r:q r:h |"),
+        "{}",
+        bass(&session)
+    );
+    // R: the rest becomes the lead's root, C2, placed by the bass clef.
+    session.handle(Command::ToggleRest);
+    expect_done(&session);
+    assert!(
+        bass(&session).ends_with("| C2:q r:q r:h |"),
+        "{}",
+        bass(&session)
+    );
+    // I: a copy after it; its time comes from the rests at the end.
+    session.handle(Command::InsertNote { before: false });
+    expect_done(&session);
+    assert!(
+        bass(&session).ends_with("| C2:q C2:q r:h |"),
+        "{}",
+        bass(&session)
+    );
+    // Ctrl+Up: the copy a scale step up, D (M2).
+    session.handle(Command::Move(Step::Diatonic(1)));
+    expect_done(&session);
+    assert!(
+        bass(&session).ends_with("| C2:q D2:q r:h |"),
+        "{}",
+        bass(&session)
+    );
+    // . on the D: a dotted quarter, the eighth from the end; an eighth
+    // rest finishes beat 3, a quarter rest is beat 4.
+    session.handle(Command::Length(LengthKey::Dots));
+    expect_done(&session);
+    assert!(
+        bass(&session).ends_with("| C2:q D2:q. r:e r:q |"),
+        "{}",
+        bass(&session)
+    );
+    // 8 keeps the dot: a dotted eighth, the time back to the end.
+    session.handle(Command::Length(LengthKey::Value(BaseValue::Eighth)));
+    expect_done(&session);
+    // A sixteenth rest finishes beat 2, a half rest takes beats 3 and 4.
+    assert!(
+        bass(&session).ends_with("| C2:q D2:e. r:sx r:h |"),
+        "{}",
+        bass(&session)
+    );
+    // Delete the C: the D moves to beat 1, the time joins the end.
+    select(&mut session, EMPTY, 0, BASS, 0);
+    session.handle(Command::DeleteNotes { backspace: false });
+    expect_done(&session);
+    assert!(
+        bass(&session).ends_with("| D2:e. r:sx r:q r:h |"),
+        "{}",
+        bass(&session)
+    );
+    // Delete on the quarter rest after the D: the time from beat 2 to the
+    // bar's end is written again on the beat, so the bar reads the same.
+    select(&mut session, EMPTY, 0, BASS, 2);
+    session.handle(Command::DeleteNotes { backspace: false });
+    expect_done(&session);
+    assert!(
+        bass(&session).ends_with("| D2:e. r:sx r:q r:h |"),
+        "{}",
+        bass(&session)
     );
 }
 
@@ -269,11 +434,11 @@ fn the_octave_annotation_goes_round() {
     select(&mut session, LENGTHS, 0, BASS, 2);
     session.handle(Command::OctaveAnnotation);
     expect_done(&session);
-    expect_text(&session, "| P1:q P5 +8va M3 P5 |");
+    expect_text(&session, "| C2:q G2:q +8va E2:q G2:q |");
     session.handle(Command::OctaveAnnotation);
-    expect_text(&session, "| P1:q P5 -8va M3 P5 |");
+    expect_text(&session, "| C2:q G2:q -8va E2:q G2:q |");
     session.handle(Command::OctaveAnnotation);
-    expect_text(&session, "| P1:q P5 loco M3 P5 |");
+    expect_text(&session, "| C2:q G2:q loco E2:q G2:q |");
     session.handle(Command::OctaveAnnotation);
     assert_eq!(session.document().text(), SONG);
 }
@@ -287,24 +452,24 @@ fn an_element_is_edited_as_text() {
     session.handle(Command::Commit);
     // Not accepted: the field stays open to fix.
     assert!(session.text_entry().is_some());
-    for _ in 0..3 {
+    // The field holds "G2:qx": clear it and type the new element.
+    for _ in 0..5 {
         session.handle(Command::EntryKey(EntryKey::Backspace));
     }
-    session.type_text("M6");
+    session.type_text("A2:q");
     session.handle(Command::Commit);
     expect_done(&session);
-    expect_text(&session, "| P1:q M6 M3 P5 |");
+    expect_text(&session, "| C2:q A2:q E2:q G2:q |");
 }
 
 #[test]
-fn the_first_edit_of_an_empty_track_writes_its_line() {
+fn the_first_note_of_a_track_of_rests_is_placed_from_its_tonic() {
     let mut session: Session = session();
     select(&mut session, EMPTY, 0, BASS, 0);
     session.handle(Command::Length(LengthKey::Value(BaseValue::Quarter)));
     expect_done(&session);
     session.handle(Command::ToggleRest);
     expect_done(&session);
-    // A new line's tonic is the one nearest the middle of the bass staff
-    // (D3): C3.
-    expect_text(&session, "line \"Bass\"  tonic_octave 3  | P1:q r:h. |");
+    // The root is placed by the bass clef: C at its floor, C2.
+    expect_text(&session, "line \"Bass\"  | C2:q r:q r:h |");
 }

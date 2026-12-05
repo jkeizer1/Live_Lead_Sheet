@@ -1,5 +1,6 @@
 //! Layout (vocabulary to instance records) and GPU drawing. Takes a surface and the stream only.
 
+pub mod bar_spacing;
 pub mod block_on;
 pub mod canvas;
 pub mod error;

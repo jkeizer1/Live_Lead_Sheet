@@ -1,0 +1,34 @@
+# Canonical test song: crates/song_text/src/song_file.rs, test `an_entry_plays_its_own_tempo_its_sections_or_the_current_song_tempo`.
+# Every way an entry gets its tempo: the count-in and an entry with no tempo play the current song tempo, use_section_tempo_default plays the section's own, a tempo on the entry its own, and a tempo line changes the current song tempo.
+song "Entry tempo choices"
+
+track "Clock"
+  type clock_and_transport
+
+track "Beat"
+  type mono_voice
+  notes midi_note
+  clef treble
+
+track "Bass"
+  type mono_voice
+  notes pitched
+  clef bass
+  lead
+
+section "Count-in"  count-in  meter 4/4  tempo 140 beats/min
+  line "Beat"  | C4:q> C4:q C4:q C4:q |
+
+section "A"  key C major  meter 4/4  tempo 120 beats/min
+  line "Bass"  | C2:w |
+
+song_composition
+  key C major  meter 4/4  tempo 100 beats/min
+  "Count-in"
+  "A"
+  "A"  use_section_tempo_default
+  "A"  tempo 150 beats/min
+  tempo 90 beats/min
+  "A"
+  "A"  use_section_tempo_default
+song_composition_close

@@ -22,8 +22,10 @@ use vocabulary::duration::Duration;
 use vocabulary::instant::Instant;
 use vocabulary::ticks::TICKS_PER_QUARTER_NOTE;
 
+/// The MIDI Timing Clock (F8) sends 24 clock pulses per quarter note.
+const CLOCK_PULSES_PER_QUARTER_NOTE: u64 = 24;
 /// 5040 ticks/q ÷ 24 clock pulses/q = 210 ticks/clock pulse.
-const TICKS_PER_CLOCK_PULSE: u64 = 210;
+const TICKS_PER_CLOCK_PULSE: u64 = TICKS_PER_QUARTER_NOTE / CLOCK_PULSES_PER_QUARTER_NOTE;
 const NANOSECONDS_PER_MINUTE: u128 = 60_000_000_000;
 const MILLI_QUARTERS_PER_QUARTER_NOTE: u128 = 1000;
 pub const FIRST_PULSE_DELAY: Duration = Duration::from_ms(1000);

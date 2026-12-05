@@ -14,7 +14,7 @@ track "Bass"
   clef bass
 section "A"
   key C major  meter 4/4
-  line "Keys"  tonic_octave 4  | I:w |
+  line "Keys"  | I:w |
   tempo 120 beats/min
   | V:w |
 

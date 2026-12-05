@@ -1,0 +1,74 @@
+# Demo song for the Live Lead Sheet: a two-bar count-in, then a two-bar
+# verse that plays twice. It names no port, channel or device; Demo.studio
+# says where each track goes.
+# Tossed 24 Nov 2026 (line 16): jim was here
+song "Demo1"
+chord_numeral_standard key_dependent
+
+track "Piano"
+  type poly_voice
+  notes pitched
+  clef treble
+  lead 
+
+track "Bass"
+  type mono_voice
+  notes pitched
+  clef bass
+
+track "Beat"
+  type mono_voice
+  notes midi_note
+  clef treble
+
+track "Clock"
+  type clock_and_transport
+
+#track "Cues"
+#  type cue_control
+#  cue "Start SQ-1"  destination "SQ-1"  start
+
+song_composition
+  key C major  meter 4/4  tempo 140 beats/min
+  "Count-in"
+  "Verse1"
+song_composition_close
+
+section "Count-in"  count-in
+  meter 4/4  tempo 140 beats/min
+  line "Beat"  | C5:q> C4:q C3:q C2:q |
+  line "Piano"  | r:w |
+  line "Bass"  | r:w |
+
+# C – G – Am – F
+section "Verse ONE"
+  key C major  meter 4/4  tempo 140 beats/min
+  line "Piano"  sample_source  | ii7 | V7 | i7 | i7 |
+  line "Piano"  | ?:h ?:q ?:q | ?:h> ?:h | ?:q ?:e ?:e ?:q ?:e ?:e | ?:q> ?:q ?:q ?:q |
+  line "Bass"  | D3:q.> D3:e r:h | G3:q G3:q B2:q B2:q | E2:q E2:q E2:h | C2:q> C2:q C2:q> C2:e C2:e |
+  line "Beat"  | D4:q> D4:q D4:q> D4:q | C4:q E4:q C4:q C4:q | C4:q E4:q A4:q C5:q | C4:q C4:q C4:q C4:q |
+
+# G – Am
+section "Verse1"
+  key C major  meter 4/4  tempo 140 beats/min
+
+#                G                        Am
+  line "Piano"  | +8va vi[C3 E3 A3]:q.> IV:sx r:sx r:h | loco r:w | -8va vi:h>> vi:h loco | iii:e r:e r:q r:h | ii:q_ IV:q IV:q r:q |
+  line "Bass"  | A2:h F2:h | loco r:w | A2:h C3:h | r:w |
+               | r:w |
+  line "Beat"  | C4:q> C4:q C5:q> C5:q | r:w | C4:e> C5:e F5:e C5:e C5:e A4:e F4:e C4:e | r:w | r:w |
+
+section "Verse THREE"
+  key C major  meter 4/4  tempo 140 beats/min
+#                Baug                    Dm                 
+  line "Piano"  | vii°:h /:h               | ii:h  /:h               | 
+  line "Bass"  | B2:q.> B2:e r:h | D3:h D4:h |
+  line "Beat"  | C4:q> C4:q C4:q> C4:q           | C4:q C4:q C4:q C4:q             |
+
+section "Verse CLOSE"
+  key F major  meter 4/4  tempo 140 beats/min
+#                Baug                    Dm                 
+  line "Piano"  | iii:h /:h | I:h ii:h |
+  line "Bass"  | A2:q.> A2:e r:h | F2:q> F2:q G2:q G2:q |
+  line "Beat"  | E4:q> E4:q E4:q> E4:q | C4:q C4:q C4:q C4:q |
+

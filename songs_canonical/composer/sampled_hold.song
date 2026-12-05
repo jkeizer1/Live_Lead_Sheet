@@ -23,6 +23,6 @@ song_composition_close
 
 section "Verse"  key C major
   meter 4/4
-  line "Keys"  tonic_octave 4  | I:w |
-  line "Bass"  tonic_octave 2  sample_source  | P1 P5 |
-  line "Bass"                 | :w |
+  line "Keys"  | I:w |
+  line "Bass"  sample_source  | C2 G2 |
+  line "Bass"                 | ?:w |

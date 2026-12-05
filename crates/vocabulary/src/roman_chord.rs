@@ -196,6 +196,19 @@ impl Inversion {
     pub const fn number(self) -> u8 {
         self.number
     }
+
+    /// As written in a chord's brackets: `1stInversion`, `2ndInversion`,
+    /// `3rdInversion`, `4thInversion`.
+    #[must_use]
+    pub fn word(self) -> String {
+        let suffix: &str = match self.number {
+            1 => "st",
+            2 => "nd",
+            3 => "rd",
+            _ => "th",
+        };
+        format!("{}{suffix}Inversion", self.number)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -216,6 +229,251 @@ impl fmt::Display for InversionError {
 }
 
 impl std::error::Error for InversionError {}
+
+/// An open voicing: the chord spread over more than an octave, as the
+/// standard drop voicings do (Song Notation, section 4, "Open voicings").
+/// From a close voicing, notes counted from the top are lowered an octave.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum OpenVoicing {
+    /// The classical open triad: the same as `Drop2` on a triad.
+    Open,
+    /// The second note from the top lowered an octave.
+    Drop2,
+    /// The third note from the top lowered an octave.
+    Drop3,
+    /// The second and the fourth notes from the top lowered an octave.
+    Drop2And4,
+}
+
+impl OpenVoicing {
+    /// As written in the files: `open`, `drop2`, `drop3`, `drop2and4`.
+    #[must_use]
+    pub const fn word(self) -> &'static str {
+        match self {
+            OpenVoicing::Open => "open",
+            OpenVoicing::Drop2 => "drop2",
+            OpenVoicing::Drop3 => "drop3",
+            OpenVoicing::Drop2And4 => "drop2and4",
+        }
+    }
+
+    #[must_use]
+    pub fn from_word(word: &str) -> Option<OpenVoicing> {
+        match word {
+            "open" => Some(OpenVoicing::Open),
+            "drop2" => Some(OpenVoicing::Drop2),
+            "drop3" => Some(OpenVoicing::Drop3),
+            "drop2and4" => Some(OpenVoicing::Drop2And4),
+            _ => None,
+        }
+    }
+
+    /// The notes lowered, counted from the top of the close voicing: 2 is
+    /// the second note from the top.
+    #[must_use]
+    pub const fn dropped_from_top(self) -> &'static [usize] {
+        match self {
+            OpenVoicing::Open | OpenVoicing::Drop2 => &[2],
+            OpenVoicing::Drop3 => &[3],
+            OpenVoicing::Drop2And4 => &[2, 4],
+        }
+    }
+
+    /// Whether the voicing suits a chord of `note_count` notes: the drop
+    /// voicings are for chords of four notes, `open` and `drop2` for
+    /// triads too.
+    #[must_use]
+    pub const fn suits(self, note_count: u8) -> bool {
+        match self {
+            OpenVoicing::Open => note_count == 3,
+            OpenVoicing::Drop2 => note_count == 3 || note_count == 4,
+            OpenVoicing::Drop3 | OpenVoicing::Drop2And4 => note_count == 4,
+        }
+    }
+}
+
+/// A chord numeral as an element writes it, with what its brackets say:
+/// `ii7`, `V7[1stInversion]`, `IM7[drop2]`, `vi[+P8]`,
+/// `ii7[1stInversion drop2 +P8]` (Song Notation, section 4). The clef
+/// places it; this says which chord tone is lowest, how it is spread and
+/// whether it moves an octave from the clef's place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct VoicedChord {
+    chord: RomanChord,
+    inversion: Option<Inversion>,
+    open: Option<OpenVoicing>,
+    /// `+P8` is 1, `-P8` is -1, none is 0.
+    octave_shift_octaves: i8,
+}
+
+impl VoicedChord {
+    /// The chord in close position, root position, where the clef places
+    /// it.
+    #[must_use]
+    pub const fn plain(chord: RomanChord) -> VoicedChord {
+        VoicedChord {
+            chord,
+            inversion: None,
+            open: None,
+            octave_shift_octaves: 0,
+        }
+    }
+
+    /// # Errors
+    ///
+    /// When the open voicing does not suit the chord's number of notes, or
+    /// the shift is more than one octave.
+    pub fn new(
+        chord: RomanChord,
+        inversion: Option<Inversion>,
+        open: Option<OpenVoicing>,
+        octave_shift_octaves: i8,
+    ) -> Result<VoicedChord, VoicedChordError> {
+        if let Some(open) = open
+            && !open.suits(chord.kind().note_count())
+        {
+            return Err(VoicedChordError::OpenVoicingDoesNotSuit { chord, open });
+        }
+        if !(-1..=1).contains(&octave_shift_octaves) {
+            return Err(VoicedChordError::ShiftTooFar {
+                octave_shift_octaves,
+            });
+        }
+        Ok(VoicedChord {
+            chord,
+            inversion,
+            open,
+            octave_shift_octaves,
+        })
+    }
+
+    #[must_use]
+    pub const fn chord(self) -> RomanChord {
+        self.chord
+    }
+
+    #[must_use]
+    pub const fn inversion(self) -> Option<Inversion> {
+        self.inversion
+    }
+
+    #[must_use]
+    pub const fn open(self) -> Option<OpenVoicing> {
+        self.open
+    }
+
+    #[must_use]
+    pub const fn octave_shift_octaves(self) -> i8 {
+        self.octave_shift_octaves
+    }
+
+    /// The same chord with another numeral, keeping its brackets; `None`
+    /// when an inversion or open voicing does not suit the new chord.
+    #[must_use]
+    pub fn with_chord(self, chord: RomanChord) -> Option<VoicedChord> {
+        let inversion: Option<Inversion> = match self.inversion {
+            None => None,
+            Some(inversion) => Some(Inversion::new(inversion.number(), chord.kind()).ok()?),
+        };
+        VoicedChord::new(chord, inversion, self.open, self.octave_shift_octaves).ok()
+    }
+
+    /// The same chord moved `octaves` further from the clef's place.
+    ///
+    /// # Errors
+    ///
+    /// When the shift would be more than one octave.
+    pub fn shifted(self, octaves: i8) -> Result<VoicedChord, VoicedChordError> {
+        VoicedChord::new(
+            self.chord,
+            self.inversion,
+            self.open,
+            self.octave_shift_octaves + octaves,
+        )
+    }
+
+    /// The same chord in `inversion` (none for root position).
+    #[must_use]
+    pub const fn with_inversion(self, inversion: Option<Inversion>) -> VoicedChord {
+        VoicedChord { inversion, ..self }
+    }
+
+    /// The words in its brackets, in the order inversion, voicing, shift:
+    /// `1stInversion drop2 +P8`; empty when it has none.
+    #[must_use]
+    pub fn bracket_words(self) -> String {
+        let mut words: Vec<String> = Vec::new();
+        if let Some(inversion) = self.inversion {
+            words.push(inversion.word());
+        }
+        if let Some(open) = self.open {
+            words.push(open.word().to_string());
+        }
+        match self.octave_shift_octaves {
+            1 => words.push(String::from("+P8")),
+            -1 => words.push(String::from("-P8")),
+            _ => {}
+        }
+        words.join(" ")
+    }
+}
+
+impl From<RomanChord> for VoicedChord {
+    fn from(chord: RomanChord) -> VoicedChord {
+        VoicedChord::plain(chord)
+    }
+}
+
+/// As written in a song line: `ii7`, `V7[1stInversion drop2 +P8]`.
+impl fmt::Display for VoicedChord {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let words: String = self.bracket_words();
+        if words.is_empty() {
+            write!(f, "{}", self.chord)
+        } else {
+            write!(f, "{}[{words}]", self.chord)
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VoicedChordError {
+    OpenVoicingDoesNotSuit {
+        chord: RomanChord,
+        open: OpenVoicing,
+    },
+    ShiftTooFar {
+        octave_shift_octaves: i8,
+    },
+}
+
+impl fmt::Display for VoicedChordError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            VoicedChordError::OpenVoicingDoesNotSuit { chord, open } => write!(
+                f,
+                "{chord} has {} notes, and {} is for chords of {}. Write drop2, drop3 or \
+                 drop2and4 on a chord of four notes, open or drop2 on a triad",
+                chord.kind().note_count(),
+                open.word(),
+                match open {
+                    OpenVoicing::Open => "three notes",
+                    OpenVoicing::Drop2 => "three or four notes",
+                    OpenVoicing::Drop3 | OpenVoicing::Drop2And4 => "four notes",
+                }
+            ),
+            VoicedChordError::ShiftTooFar {
+                octave_shift_octaves,
+            } => write!(
+                f,
+                "a chord moves at most one octave from the clef's place (+P8 or -P8), not \
+                 {octave_shift_octaves}"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for VoicedChordError {}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct RomanChord {

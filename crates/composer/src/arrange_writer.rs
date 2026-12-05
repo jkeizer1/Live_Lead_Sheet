@@ -12,7 +12,8 @@ use crate::composition_edits::{
     set_start_setting,
 };
 use crate::edits::{
-    duplicate_entry, remove_entry, set_entry_key, set_entry_repeat, set_entry_tempo,
+    duplicate_entry, remove_entry, set_entry_key, set_entry_repeat, set_entry_section_tempo,
+    set_entry_tempo,
 };
 use crate::key_signature::key_text;
 use crate::song_source::{CompositionRowSource, EntryKeyChoice, SongSource};
@@ -30,6 +31,64 @@ fn change_at(source: &SongSource, line_index: usize) -> Option<(Option<String>, 
             }
             _ => None,
         })
+}
+
+/// A song key or tempo, as written.
+enum SongValue<'a> {
+    Key(&'a str),
+    Tempo(&'a str),
+}
+
+/// The song's key or tempo from composition row `row` on, written where
+/// the row above it allows: the start's value when the row follows the
+/// start, the change line's when a change line is just above, or a new
+/// change line after the entry above.
+fn song_value_above(
+    text: &str,
+    source: &SongSource,
+    row: usize,
+    value: SongValue<'_>,
+) -> Result<String, String> {
+    let above: usize = row
+        .checked_sub(1)
+        .ok_or_else(|| String::from("the song's start has no row above it"))?;
+    let written: &CompositionRowSource = source
+        .composition
+        .as_ref()
+        .and_then(|composition| composition.rows.get(above))
+        .ok_or_else(|| format!("the composition has no row {}", above + 1))?;
+    match (written, value) {
+        // The start's key transposes no entry (Song Notation, section 5),
+        // and a change line before the first entry would belong to the
+        // start.
+        (CompositionRowSource::Start, SongValue::Key(_)) => Err(String::from(
+            "the first entry plays its section's key; a key change can only start at a later \
+             entry. Choose Entry Key to play this one in another key",
+        )),
+        (CompositionRowSource::Start, SongValue::Tempo(words)) => {
+            set_start_setting(text, source, "tempo", words)
+        }
+        (CompositionRowSource::Change(change), SongValue::Key(words)) => set_change(
+            text,
+            source,
+            change.index,
+            Some(words),
+            change.tempo_words.as_deref(),
+        ),
+        (CompositionRowSource::Change(change), SongValue::Tempo(words)) => set_change(
+            text,
+            source,
+            change.index,
+            change.key_words.as_deref(),
+            Some(words),
+        ),
+        (CompositionRowSource::Entry(_), SongValue::Key(words)) => {
+            add_change_after(text, source, above, Some(words), None)
+        }
+        (CompositionRowSource::Entry(_), SongValue::Tempo(words)) => {
+            add_change_after(text, source, above, None, Some(words))
+        }
+    }
 }
 
 fn entry_name(source: &SongSource, entry: usize) -> String {
@@ -148,11 +207,18 @@ pub fn write_arrange_edit(
                 format!("Entry \"{name}\" plays its Section Key (use_section_key_default)"),
             ))
         }
+        ArrangeEdit::EntryUseSectionTempoDefault { entry } => {
+            let name: String = entry_name(source, *entry);
+            Ok((
+                set_entry_section_tempo(text, source, *entry)?,
+                format!("Entry \"{name}\" plays its section's tempo (use_section_tempo_default)"),
+            ))
+        }
         ArrangeEdit::EntryTempo { entry, tempo_words } => {
             let name: String = entry_name(source, *entry);
             let what: String = match tempo_words {
                 Some(words) => format!("Entry \"{name}\" plays at {words}"),
-                None => format!("Entry \"{name}\" plays at the tempo it inherits"),
+                None => format!("Entry \"{name}\" plays at the current song tempo"),
             };
             Ok((
                 set_entry_tempo(text, source, *entry, tempo_words.clone())?,
@@ -207,10 +273,28 @@ pub fn write_arrange_edit(
                 format!("Entry \"{name}\" written again after itself"),
             ))
         }
-        ArrangeEdit::AddChange { after_row, key } => Ok((
-            add_change_after(text, source, *after_row, *key)?,
-            String::from("Key change added. Choose its key, or give it a tempo"),
-        )),
+        ArrangeEdit::SongKeyFromHere { entry, row, key } => {
+            let name: String = entry_name(source, *entry);
+            // The entry's line is rewritten in place, so every line index
+            // of `source` still holds for the line above it.
+            let cleared: String = set_entry_key(text, source, *entry, EntryKeyChoice::Inherited)?;
+            Ok((
+                song_value_above(&cleared, source, *row, SongValue::Key(&key_text(*key)))?,
+                format!("From entry \"{name}\" on, the song is in {key}"),
+            ))
+        }
+        ArrangeEdit::SongTempoFromHere {
+            entry,
+            row,
+            tempo_words,
+        } => {
+            let name: String = entry_name(source, *entry);
+            let cleared: String = set_entry_tempo(text, source, *entry, None)?;
+            Ok((
+                song_value_above(&cleared, source, *row, SongValue::Tempo(tempo_words))?,
+                format!("From entry \"{name}\" on, the song plays at {tempo_words}"),
+            ))
+        }
         ArrangeEdit::AddEntry {
             after_row,
             section_name,

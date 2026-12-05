@@ -171,14 +171,19 @@ mod tests {
         )
     }
 
+    const HALF_TICKS: u64 = crate::ticks::TICKS_PER_HALF_NOTE;
+    const QUARTER_TICKS: u64 = crate::ticks::TICKS_PER_QUARTER_NOTE;
+    const EIGHTH_TICKS: u64 = crate::ticks::TICKS_PER_EIGHTH_NOTE;
+    const SIXTEENTH_TICKS: u64 = crate::ticks::TICKS_PER_SIXTEENTH_NOTE;
+
     #[test]
     fn pulse_and_bar_lengths_match_the_reference_table() {
-        assert_eq!(lengths_ticks(4, 4), (5040, 20_160));
-        assert_eq!(lengths_ticks(3, 4), (5040, 15_120));
-        assert_eq!(lengths_ticks(6, 8), (2520, 15_120));
-        assert_eq!(lengths_ticks(5, 4), (5040, 25_200));
-        assert_eq!(lengths_ticks(7, 8), (2520, 17_640));
-        assert_eq!(lengths_ticks(2, 2), (10_080, 20_160));
+        assert_eq!(lengths_ticks(4, 4), (QUARTER_TICKS, 4 * QUARTER_TICKS));
+        assert_eq!(lengths_ticks(3, 4), (QUARTER_TICKS, 3 * QUARTER_TICKS));
+        assert_eq!(lengths_ticks(6, 8), (EIGHTH_TICKS, 6 * EIGHTH_TICKS));
+        assert_eq!(lengths_ticks(5, 4), (QUARTER_TICKS, 5 * QUARTER_TICKS));
+        assert_eq!(lengths_ticks(7, 8), (EIGHTH_TICKS, 7 * EIGHTH_TICKS));
+        assert_eq!(lengths_ticks(2, 2), (HALF_TICKS, 2 * HALF_TICKS));
     }
 
     #[test]
@@ -198,19 +203,19 @@ mod tests {
     #[test]
     fn beats_match_the_reference_table() {
         // Simple time: the beat is one pulse.
-        assert_eq!(beat_ticks(4, 4), 5040);
-        assert_eq!(beat_ticks(3, 8), 2520);
-        assert_eq!(beat_ticks(2, 2), 10_080);
-        assert_eq!(beat_ticks(5, 4), 5040);
-        assert_eq!(beat_ticks(7, 8), 2520);
-        assert_eq!(beat_ticks(3, 4), 5040);
+        assert_eq!(beat_ticks(4, 4), QUARTER_TICKS);
+        assert_eq!(beat_ticks(3, 8), EIGHTH_TICKS);
+        assert_eq!(beat_ticks(2, 2), HALF_TICKS);
+        assert_eq!(beat_ticks(5, 4), QUARTER_TICKS);
+        assert_eq!(beat_ticks(7, 8), EIGHTH_TICKS);
+        assert_eq!(beat_ticks(3, 4), QUARTER_TICKS);
         // Compound time: the beat is three pulses, a dotted note.
-        assert_eq!(beat_ticks(6, 8), 7560);
-        assert_eq!(beat_ticks(9, 8), 7560);
-        assert_eq!(beat_ticks(12, 8), 7560);
-        assert_eq!(beat_ticks(9, 4), 15_120);
-        assert_eq!(beat_ticks(12, 16), 3780);
-        assert_eq!(beat_ticks(9, 16), 3780);
+        assert_eq!(beat_ticks(6, 8), 3 * EIGHTH_TICKS);
+        assert_eq!(beat_ticks(9, 8), 3 * EIGHTH_TICKS);
+        assert_eq!(beat_ticks(12, 8), 3 * EIGHTH_TICKS);
+        assert_eq!(beat_ticks(9, 4), 3 * QUARTER_TICKS);
+        assert_eq!(beat_ticks(12, 16), 3 * SIXTEENTH_TICKS);
+        assert_eq!(beat_ticks(9, 16), 3 * SIXTEENTH_TICKS);
     }
 
     #[test]

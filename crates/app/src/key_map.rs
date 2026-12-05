@@ -204,7 +204,6 @@ fn section_editor_key(code: KeyCode, shift: bool, control: bool, alt: bool) -> O
             KeyCode::Backquote => mark(MarkKey::Tie),
             KeyCode::Digit5 => Some(Command::RepeatSigns),
             KeyCode::Digit9 => Some(Command::WrapFunction),
-            KeyCode::Digit0 => Some(Command::UnwrapFunction),
             KeyCode::BracketLeft => Some(Command::RepeatGroupPlays(-1)),
             KeyCode::BracketRight => Some(Command::RepeatGroupPlays(1)),
             KeyCode::KeyI => Some(Command::InsertNote { before: true }),
@@ -223,6 +222,8 @@ fn section_editor_key(code: KeyCode, shift: bool, control: bool, alt: bool) -> O
         KeyCode::Equal => Some(Command::Length(LengthKey::Double)),
         KeyCode::Quote => mark(MarkKey::Staccato),
         KeyCode::KeyI | KeyCode::Insert => Some(Command::InsertNote { before: false }),
+        // The section settings form, as S opens it in F1.
+        KeyCode::KeyS => Some(Command::AskSectionSettings),
         KeyCode::Delete => Some(Command::DeleteNotes { backspace: false }),
         KeyCode::Backspace => Some(Command::DeleteNotes { backspace: true }),
         KeyCode::Home => Some(Command::NoteEdge {
@@ -273,7 +274,8 @@ fn is_function_key(code: KeyCode) -> bool {
 
 /// F1's keys. With a dialog open only the editing keys are F1's; the rest
 /// type text. Without one, the arrows move through the cells, + and -
-/// change plays and tempo, and letters add rows.
+/// change plays and tempo, K and T open the key and tempo dialogs, S the
+/// section settings form, and other letters add rows.
 fn arrange_key(code: KeyCode, shift: bool, alt: bool, dialog: bool) -> Option<ArrangeKey> {
     let editing: Option<ArrangeKey> = match code {
         KeyCode::ArrowUp => Some(ArrangeKey::Up),
@@ -287,8 +289,6 @@ fn arrange_key(code: KeyCode, shift: bool, alt: bool, dialog: bool) -> Option<Ar
         KeyCode::Home => Some(ArrangeKey::Home),
         KeyCode::End => Some(ArrangeKey::End),
         KeyCode::Tab => Some(ArrangeKey::NextField),
-        // In an entry's key picker: use_section_key_default.
-        KeyCode::KeyS if dialog => Some(ArrangeKey::UseSectionKeyDefault),
         _ => None,
     };
     if dialog {
@@ -300,9 +300,11 @@ fn arrange_key(code: KeyCode, shift: bool, alt: bool, dialog: bool) -> Option<Ar
         // Shift+= types +, as does the keypad's +.
         KeyCode::Equal | KeyCode::NumpadAdd => Some(ArrangeKey::Plus),
         KeyCode::Minus | KeyCode::NumpadSubtract => Some(ArrangeKey::Minus),
+        // K is the key and T the tempo, with or without Shift.
+        KeyCode::KeyK => Some(ArrangeKey::KeyDialog),
+        KeyCode::KeyT => Some(ArrangeKey::TempoDialog),
         KeyCode::KeyN => Some(ArrangeKey::NewSection),
         KeyCode::KeyE => Some(ArrangeKey::AddEntry),
-        KeyCode::KeyK => Some(ArrangeKey::AddChange),
         KeyCode::KeyD => Some(ArrangeKey::Duplicate),
         KeyCode::KeyM => Some(ArrangeKey::ToggleMute),
         KeyCode::KeyS => Some(ArrangeKey::SectionSettings),

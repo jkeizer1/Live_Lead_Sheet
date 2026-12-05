@@ -27,10 +27,9 @@ pub enum SpellingProblem {
     TripletNotComplete,
     /// A chord with no key in effect; the song file refuses this, so it is
     /// reported rather than guessed if it ever arrives.
-    ChordWithoutKey,
-    /// A chord on a line with no `tonic_octave`; the song file refuses this
-    /// too.
-    ChordWithoutTonic,
+    /// A chord numeral on a line whose notes are not pitched; the song file
+    /// refuses this too.
+    ChordWithoutPlace,
     /// A sounding element that plays nothing; the song file refuses this too.
     NothingWritten,
     Voicing(VoicingError),
@@ -55,13 +54,9 @@ impl fmt::Display for SpellingError {
                 "a triplet is not complete in the bar, so it cannot be drawn. Check the trp \
                  group; the song still plays"
             ),
-            SpellingProblem::ChordWithoutKey => {
-                write!(f, "a chord with no key in effect. Add a key to the section")
-            }
-            SpellingProblem::ChordWithoutTonic => write!(
+            SpellingProblem::ChordWithoutPlace => write!(
                 f,
-                "a chord on a line with no tonic_octave. Write it after the track's name, \
-                 e.g. tonic_octave 4"
+                "a chord numeral on a track whose notes are midi_note. Write the notes, e.g. C4"
             ),
             SpellingProblem::NothingWritten => {
                 write!(f, "a note that plays nothing. Write what it plays")
@@ -98,7 +93,14 @@ mod tests {
 
     #[test]
     fn a_length_is_told_as_a_fraction_of_a_quarter_note() {
-        assert_eq!(fraction_of_a_quarter(1008), "1/5 of a quarter note");
-        assert_eq!(fraction_of_a_quarter(2880), "4/7 of a quarter note");
+        const QUARTER_TICKS: u64 = vocabulary::ticks::TICKS_PER_QUARTER_NOTE;
+        assert_eq!(
+            fraction_of_a_quarter(QUARTER_TICKS / 5),
+            "1/5 of a quarter note"
+        );
+        assert_eq!(
+            fraction_of_a_quarter(4 * QUARTER_TICKS / 7),
+            "4/7 of a quarter note"
+        );
     }
 }

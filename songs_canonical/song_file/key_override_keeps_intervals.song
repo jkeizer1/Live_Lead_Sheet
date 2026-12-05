@@ -12,7 +12,7 @@ track "Bass"
   lead
 
 section "Riff"  key C major  meter 4/4
-  line "Bass"  tonic_octave 2  | P1:q A1 P5 -m2 |
+  line "Bass"  | C2:q C#2:q G2:q B1:q |
 
 song_composition
   key C major  meter 4/4  tempo 100 beats/min

@@ -1,6 +1,6 @@
 # Live Lead Sheet — Data Model
 
-Revision 1 — 1 Dec 2026
+Revision 4 — 5 Dec 2026
 
 The entities of the three kinds of file and their attributes: the song
 (`.song`), the studio configuration (`.studio`) and the libraries
@@ -79,9 +79,9 @@ Notes and chords to a device. `poly_voice` plays several notes at once;
 
 | Attribute | Formal name | Purpose | Values | Required |
 |---|---|---|---|---|
-| Notes | `notes` | Whether the notes are music (follow the key) or MIDI note numbers (never transposed). | `pitched`, `midi_note` | Yes, no default |
-| Clef | `clef` | The staff the music is composed on; its middle sets a new line's default Tonic octave. | `treble` (middle B4), `bass` (D3), `alto` (C4), `tenor` (A3), `percussion` (as treble), `grand` (C4, between the staves) | Yes |
-| Lead | `lead` | The song's harmony track; the chord symbols show its chords, and it carries the tempo marks. | Present or absent | Exactly one voice track |
+| Notes | `notes` | Whether the notes are music (transposed by a key override) or MIDI note numbers (never transposed). | `pitched`, `midi_note` | Yes, no default |
+| Clef | `clef` | The staff the music is composed on; its floor places a chord's lowest note (Song Notation, section 4). | `treble` (floor C4), `alto` (C3), `tenor` (C3), `bass` (C2), `grand` (C4), `percussion` (as treble) | Yes |
+| Lead | `lead` | The song's harmony track: the chord symbols show the chords of its voice layer 1 (which may hold notes too), and it carries the tempo marks. | Present or absent | Exactly one voice track |
 | Voice layer names | `voice_layer n "Name"` | Names for the track's voice layers. | Voice Layer Name (1.2.2) | No; a layer is called by its number |
 
 #### 1.2.2 Voice Layer Name
@@ -146,14 +146,20 @@ One section to play, how often, and in what key and tempo.
 |---|---|---|---|---|
 | Section | `"Name"` | The section played. | A section's name | Yes |
 | Repeat | `repeat n` | Total number of plays. | 0 (left out), 1, 2, … | No; 1 |
-| Section Key Override | `key` | Plays the section on another tonic, keeping its intervals. | Key (1.14), same mode as the Section Key | No |
+| Section Key Override | `key` | Plays the section transposed to another tonic, the nearest up or down. | Key (1.14), same mode as the Section Key | No |
 | Use Section Key Default | `use_section_key_default` | A command: play the Section Key, whatever Song Composition Key stands above. | Present or absent | No; not with Section Key Override |
 | Tempo override | `tempo` | This entry's tempo only. | Tempo (1.14) | No |
+| Use Section Tempo Default | `use_section_tempo_default` | A command: play the section's own tempo. | Present or absent | No; not with Tempo override |
 
 The key an entry plays in: its Section Key Override; else, with
 `use_section_key_default`, its Section Key; else the Song Composition Key
 of the last Key and Tempo Change above it; else its Section Key; else,
-for a section with none, the Song Composition Key it starts with.
+for the count-in, the Song Composition Key it starts with.
+
+The tempo an entry plays at: its Tempo override; else, with
+`use_section_tempo_default`, its section's own tempo; else the current
+song tempo, the Song Composition's starting tempo or that of the last Key
+and Tempo Change above it. The count-in plays the current song tempo.
 
 ### 1.5 Key and Tempo Change
 
@@ -162,7 +168,7 @@ it, until the next change. The meter cannot change here.
 
 | Attribute | Formal name | Purpose | Values | Required |
 |---|---|---|---|---|
-| Song Composition Key | `key` | A new Song Composition Key; overrides the Section Key of each entry below, keeping each section's mode. | Key (1.14) | One of the two |
+| Song Composition Key | `key` | A new Song Composition Key; overrides the Section Key of each entry below, transposing each section and keeping its mode. | Key (1.14) | One of the two |
 | Tempo | `tempo` | The tempo of each entry below. | Tempo (1.14) | One of the two |
 
 ### 1.6 Section
@@ -174,10 +180,10 @@ entry names it.
 |---|---|---|---|---|
 | Name | `section "Name"` | Unique in the song; named by entries. | Quoted text | Yes |
 | Count-in | `count-in` | Marks the count-in, played before the music. | Present or absent; 1 or 2 bars; first played section only | No |
-| Section Key | `key` | The key the section is composed in; its intervals and numerals are measured from its tonic. | Key (1.14) | When the section has a `notes pitched` line |
+| Section Key | `key` | The key the section is composed in; its numerals name chords in it. | Key (1.14) | Yes, except the count-in, which takes the Song Composition Key |
 | Meter | `meter` | The meter of every bar. | Meter (1.14) | Yes, unless a meter control line is given |
 | Beat grouping | `grouping` | How an irregular bar is grouped, for accents and beaming. | `2+2+3`, `3+2`, … | No; beat and pulse identical |
-| Tempo | `tempo` | The section's own tempo. | Tempo (1.14) | No; the composition's tempo |
+| Tempo | `tempo` | The section's own tempo; it plays where an entry asks for it (`use_section_tempo_default`). | Tempo (1.14) | No |
 | Lines | `line` | The section's music, one line per track and role. | Line (1.7) | Yes |
 | Length | (derived) | The number of bars; every line has the same. | Bars | — |
 
@@ -192,14 +198,13 @@ One track's music in one section.
 | Track | `line "Name"` | The track the line belongs to. | A declared track's name | Yes |
 | Voice layer | `voice_layer n` | Which layer of a voice track. | 1, 2, 3, … | No; 1 |
 | Role | `sample_source`, `dynamics`, or none | What the line does for its track (table below). | — | No; a voice layer line |
-| Tonic octave | `tonic_octave n` | The octave of the tonic a pitched line's intervals and chord numerals are measured from. The editor writes it for a new line: the tonic nearest the middle of the clef's staff. | Octave number | On a `notes pitched` line with notes or chords |
-| From lead | `from_lead` | A sample source line that takes the lead line's sample source (roots of chords, intervals as written). | Present or absent | No |
+| From lead | `from_lead` | A sample source line that takes the lead line's sample source (roots of chords, notes as written). | Present or absent | No |
 | Bars | `\| … \|` | The line's music. | Bar (1.8) | Yes, unless From lead |
 
 | Role | Track type | Its elements hold |
 |---|---|---|
-| Voice layer line, coupled | Voice | What plays and its length (`I:q`, `P5:h`). |
-| Voice layer line, rhythm | Voice | Lengths only (`:q`); what plays comes from the sample source. |
+| Voice layer line, coupled | Voice | What plays and its length (`I:q`, `G4:h`). |
+| Voice layer line, rhythm | Voice | The sample function and a length (`?:q`); what plays comes from the sample source. |
 | Sample source line | Voice | Chords or notes with no lengths, sharing each bar evenly. |
 | Dynamics line | Voice | Dynamics marks with lengths; one per track, covering all its layers. |
 | Cue placement line | Cue control | Cue names with lengths. |
@@ -252,26 +257,27 @@ One note or rest of a line.
 
 | Attribute | Formal name | Purpose | Values | Required |
 |---|---|---|---|---|
-| Contents | (before `:`) | What the element plays (table below). | — | No on a rhythm line; else Yes |
-| Length | (after `:`) | Its note value. | `w`, `h`, `q`, `e`, `sx`, `tx` | First element of a line; else carried from the one before |
-| Dots | `.`, `..`, `...` | Lengthen the note value by half, then quarter, then eighth. | 0 to 3 | No; carried with Length |
+| Contents | (before `:`) | What the element plays (table below). | — | Yes |
+| Length | (after `:`) | Its note value. | `w`, `h`, `q`, `e`, `sx`, `tx` | Yes, on every element |
+| Dots | `.`, `..`, `...`, ending the length | Lengthen the note value by half, then quarter, then eighth. | 0 to 3 | No |
 | Marks | `>`, `>>`, `<`, `<<`, `'`, `_`, `^` | Accent, marcato, softer, still softer, staccato, legato, fermata. | Any of them; never carried | No |
 | Tie | `~` | Joins the element to the next into one note. | Present or absent | No |
-| Octave annotation | `+8va`, `-8va`, `loco` | Moves this and what follows an octave from the line's Tonic octave. | Written before the element; in force until changed | No; `loco`, no move |
+| Octave annotation | `+8va`, `-8va`, `loco` | The print octave sign: this and what follows sound an octave above or below where they are written. | Written before the element; in force until changed | No; `loco`, sounds as written |
 
 | Contents | Written | On |
 |---|---|---|
-| Chord | `ii7` (Chord, 1.14) | `poly_voice`, `notes pitched` |
-| Chord with voicing | `ii7[P4 M6 m7]` | `poly_voice`, `notes pitched` |
-| Chord in inversion | `ii7[1stInversion]`, `[2ndInversion]`, … | `poly_voice`, `notes pitched` |
-| Notes | `[M2 P4 M6]` | `poly_voice` |
-| Interval | `P5`, `-P4`, `M9` (Interval, 1.14) | `notes pitched` |
-| Note name | `C2`, `F#2`, `Bb1` (Pitch, 1.14) | `notes midi_note` |
+| Chord | `ii7` (Chord, 1.14) | `poly_voice`, `notes pitched`, voice layer 1 |
+| Chord with voicing | `ii7[F4 A4 C5]` | `poly_voice`, `notes pitched`, voice layer 1 |
+| Chord in inversion | `ii7[1stInversion]`, `[2ndInversion]`, … | `poly_voice`, `notes pitched`, voice layer 1 |
+| Chord in an open voicing | `V7[drop2]`, `IM7[drop3]`, `IM7[drop2and4]`, `I[open]`; with an inversion and a shift, `ii7[1stInversion drop2 +P8]` | `poly_voice`, `notes pitched`, voice layer 1 |
+| Chord an octave away | `vi[+P8]`, `iii[1stInversion -P8]` | `poly_voice`, `notes pitched`, voice layer 1 |
+| Notes | `[D4 F4 A4]` | `poly_voice` |
+| Note name | `C2`, `F#2`, `Bb1` (Pitch, 1.14) | Any voice track |
 | Cue name | `"Start SQ-1"` | Cue placement line |
 | Dynamics mark | `pp`, `p`, `mp`, `mf`, `f`, `ff`, `<` (crescendo), `>` (diminuendo) | Dynamics line |
 | Rest | `r` | Any line |
-| Nothing | `:q` | Rhythm line (takes from the sample source) |
-| The same again | `/` | Any line but a cue placement line |
+| The sample function | `?:q` | Rhythm line (takes from the sample source) |
+| The chord again | `/:q` | After a chord element, on a `poly_voice` line |
 
 ### 1.13 Function Group
 
@@ -296,9 +302,8 @@ Values that several attributes take.
 | Key | `key C major` | A tonic and a mode. | Tonic: letter and accidental; mode `major`, `minor` (natural minor) |
 | Meter | `meter n/d` | The bar's pulses and pulse note. | d = 1, 2, 4, 8, 16; compound up to 12 on top |
 | Tempo | `tempo n beats/min`, `tempo n beats/s` | Beats per unit of time; the beat is the meter's. | More than 0; up to three decimals |
-| Chord | `bVII7`, `iiø7` | A Roman numeral step and a chord kind; its root sounds at that step above the line's tonic, in its Tonic octave. | Step `I`–`VII` with optional `b` or `#`; case for major or minor type; suffix from Song Notation, section 2 |
-| Interval | `P5`, `-m3` | A note's distance from the section's tonic, keeping its spelling. | Quality `P`, `M`, `m`, `A`, `d`; number 1, 2, …; `-` for below |
-| Pitch | `C4`, `F#2` | A staff position (C4 is middle C). | Letter, accidental `#` or `b`, octave |
+| Chord | `bVII7`, `iiø7` | A Roman numeral step and a chord kind; the track's clef places its lowest note (Song Notation, section 4). | Step `I`–`VII` with optional `b` or `#`; case for major or minor type; suffix from Song Notation, section 2 |
+| Pitch | `C4`, `F#2` | A note by its name: a staff position (C4 is middle C). | Letter, accidental `#` or `b`, octave |
 
 ## 2. The studio configuration (`.studio`)
 

@@ -31,20 +31,20 @@ song_composition_close
 
 section "Count-in"  count-in
   meter 3/8  tempo 100 beats/min
-  line "Beat"  | C5:e>  C2 /   |
+  line "Beat"  | C5:e>  C2:e C2:e   |
 
 section "Gate test"
   key C major  meter 3/8  tempo 100 beats/min
 #                  Phrase 1                                                                                         
-  line "Harmony"  tonic_octave 4  | I:q.            | IV:e   /   IV      |  vii°:q  /:e                         |
-                  | I:e. V          | IV:e       IV:q    |  vii°  /:e                         |
-                  | I:e. V          | IV7     IV         |  vii°:q  /:e                         |    
+  line "Harmony"  | I:q.            | IV:e   /:e   IV:e      |  vii°:q  /:e                         |
+                  | I:e. V:e.          | IV:e       IV:q    |  vii°:q  /:e                         |
+                  | I:e. V:e.          | IV7:e.     IV:e.         |  vii°:q  /:e                         |    
         
-  line "Bass"  tonic_octave 1     | P8:e> M10 P12     | P11>  M13  P15        |  P12    M9 M14                        |
-                  | P8> M10 P12       | P4>  M13  P15        |  P19    M9 M14                        |
-                  | P8> M10 P12       | P4>  M13  P22        |  P12    M9 M14                        |
+  line "Bass"  | C2:e> E2:e G2:e     | F2:e>  A2:e  C3:e        |  G2:e    D2:e B2:e                        |
+                  | C2:e> E2:e G2:e       | F1:e>  A2:e  C3:e        |  G3:e    D2:e B2:e                        |
+                  | C2:e> E2:e G2:e       | F1:e>  A2:e  C4:e        |  G2:e    D2:e B2:e                        |
 
-  line "Beat"     | C6:e> B3 /      | F6> A3 C2          |  C6:sx r C5> r C4 C5                | 
-                  | C6:e> B3 /      | C6> B3 C2          |  C6:sx r C5> r C4 C5                |
-                  | C6:e> B3 /      | C6> B3 C2          |  C6:sx r C5> r C4 C5                |
+  line "Beat"     | C6:e> B3:e B3:e      | F6:e> A3:e C2:e          |  C6:sx r:sx C5:sx> r:sx C4:sx C5:sx                | 
+                  | C6:e> B3:e B3:e      | C6:e> B3:e C2:e          |  C6:sx r:sx C5:sx> r:sx C4:sx C5:sx                |
+                  | C6:e> B3:e B3:e      | C6:e> B3:e C2:e          |  C6:sx r:sx C5:sx> r:sx C4:sx C5:sx                |
 

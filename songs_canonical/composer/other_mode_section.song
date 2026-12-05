@@ -22,9 +22,9 @@ track "Beat"
   clef treble
 
 section "Verse"  key C major  meter 4/4
-  line "Keys"  tonic_octave 4  | I:q ii7 V7 vi |
-  line "Bass"  tonic_octave 2  | P1:e M3 P5 M6 M7 A4 P5 P1 |
-  line "Beat"  | C4:q> / / / |
+  line "Keys"  | I:q ii7:q V7:q vi:q |
+  line "Bass"  | C2:e E2:e G2:e A2:e B2:e F#2:e G2:e C2:e |
+  line "Beat"  | C4:q> C4:q C4:q C4:q |
 
 song_composition
   key C major  meter 4/4  tempo 100 beats/min

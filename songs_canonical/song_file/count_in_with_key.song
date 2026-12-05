@@ -1,0 +1,29 @@
+# Canonical test song (deliberately wrong): crates/song_text/src/song_file.rs, test `the_count_in_takes_the_songs_key`.
+# The count-in writes a key of its own. The loader must refuse it at the section (line 19): the count-in takes the song's key.
+song "Count-in with a key"
+
+track "Clock"
+  type clock_and_transport
+
+track "Beat"
+  type mono_voice
+  notes midi_note
+  clef treble
+
+track "Bass"
+  type mono_voice
+  notes pitched
+  clef bass
+  lead
+
+section "Count-in"  count-in  key G major  meter 4/4
+  line "Beat"  | C4:q> C4:q C4:q C4:q |
+
+section "Riff"  key C major  meter 4/4
+  line "Bass"  | C2:w |
+
+song_composition
+  key C major  meter 4/4  tempo 100 beats/min
+  "Count-in"
+  "Riff"
+song_composition_close

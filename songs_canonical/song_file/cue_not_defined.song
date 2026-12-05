@@ -6,7 +6,7 @@ track "Clock"
 track "Cues"
   type cue_control
   cue "Go" destination "X" start
-section "A"
+section "A"  key C major
   meter 4/4  tempo 120 beats/min
   line "Cues" | "Stop":w |
 

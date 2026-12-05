@@ -13,7 +13,7 @@ track "Keys"
 
 section "inversions"
   key C major  meter 4/4  tempo 100 beats/min
-  line "Keys"  tonic_octave 4  | I[3rdInversion]:w |
+  line "Keys"  | I[3rdInversion]:w |
 
 song_composition
   key C major  meter 4/4  tempo 100 beats/min

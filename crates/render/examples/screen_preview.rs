@@ -41,7 +41,7 @@
 //! | `browser_down=N` | moves the browser's selection down N rows |
 //! | `browser_wheel=N` | scrolls the browser's view down N rows, as the wheel does |
 //! | `confirm` | asks the quit question |
-//! | `f1=KEYS` | F1 keys, comma separated: `up`, `down`, `left`, `right`, `enter`, `esc`, `plus`, `minus`, `delete`, `tab`, `new`, `entry`, `change`, `section` (the section settings form), `deletesection` |
+//! | `f1=KEYS` | F1 keys, comma separated: `up`, `down`, `left`, `right`, `enter`, `esc`, `plus`, `minus`, `delete`, `tab`, `new`, `entry`, `key` (the key dialog, K), `tempo` (the tempo dialog, T), `section` (the section settings form, S), `deletesection` |
 //! | `type=TEXT` | types TEXT into the open F1 dialog |
 
 use std::path::{Path, PathBuf};
@@ -426,6 +426,7 @@ fn run() -> Result<(), String> {
             "insert" => Some(Command::InsertNote { before: false }),
             "wrap" => Some(Command::WrapFunction),
             "text" => Some(Command::EditAsText),
+            "rest" => Some(Command::ToggleRest),
             "leave" => Some(Command::StepSection(1)),
             other if other.starts_with("f1=") => {
                 for name in other["f1=".len()..].split(',') {
@@ -442,7 +443,8 @@ fn run() -> Result<(), String> {
                         "tab" => ArrangeKey::NextField,
                         "new" => ArrangeKey::NewSection,
                         "entry" => ArrangeKey::AddEntry,
-                        "change" => ArrangeKey::AddChange,
+                        "key" => ArrangeKey::KeyDialog,
+                        "tempo" => ArrangeKey::TempoDialog,
                         "section" => ArrangeKey::SectionSettings,
                         "deletesection" => ArrangeKey::DeleteSection,
                         _ => return Err(format!("{name:?} is not an F1 key in {other:?}")),

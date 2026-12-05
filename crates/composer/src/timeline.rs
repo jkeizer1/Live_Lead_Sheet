@@ -3,8 +3,8 @@
 //! every voice track's elements with their written pitches. Built from the
 //! song as read, so the screen shows exactly what plays (EFS-5.8).
 
-use note_spelling::chord_pitches::{chord_pitches, inverted_chord_pitches};
 use note_spelling::note_value::NoteValue;
+use player::voicing::sounding_chord;
 use vocabulary::bar_meters::BarMeters;
 use vocabulary::interval::Interval;
 use vocabulary::key::Key;
@@ -12,13 +12,13 @@ use vocabulary::numeral_standard::NumeralStandard;
 use vocabulary::pitch::Pitch;
 use vocabulary::rhythm_pattern::{ElementKind, ElementMarks};
 use vocabulary::song::{
-    Clef, ElementContents, Line, LineElement, LineRole, Section, Song, Track, TrackKind,
-    TrackNotes, VoiceKind, VoiceLayerNumber,
+    ChordPlace, Clef, ElementContents, Line, LineElement, LineRole, Section, Song, Track,
+    TrackKind, TrackNotes, VoiceKind, VoiceLayerNumber,
 };
 use vocabulary::ticks::TICKS_PER_QUARTER_NOTE;
 use vocabulary::time_signature::TimeSignature;
 
-use crate::chord_symbol::{chord_symbol, inverted_chord_symbol, note_name_text, numeral_text};
+use crate::chord_symbol::{chord_symbol, note_name_text, numeral_text, voiced_chord_symbol};
 use crate::line_bars::{BarHarmony, harmony_of_line};
 use crate::line_edit::{WorkElement, WorkLine};
 use crate::line_text::{WrittenElement, WrittenSound};
@@ -55,6 +55,10 @@ pub struct ElementView {
     /// The written pitches it sounds, lowest first, octave annotation
     /// applied.
     pub pitches: Vec<Pitch>,
+    /// The octave annotation in force: +1 under `+8va`, −1 under `-8va`,
+    /// 0 at `loco`. The staff engraves the notes an octave nearer the
+    /// staff than they sound, under an 8va or 8vb line, as print does.
+    pub octave_shift_octaves: i8,
     /// What it plays in words: a chord symbol or the note names.
     pub label: String,
     /// The written value, when it has one; inside a triplet, the value
@@ -119,8 +123,8 @@ pub struct EntryView {
     /// The key the entry plays in, and whether the entry writes it itself.
     pub key: Option<Key>,
     pub key_written_on_entry: bool,
-    /// The key the section writes itself, which its intervals are measured
-    /// from; `None` for a section with none, or a muted entry never built.
+    /// The key the section writes itself, which its notes are composed in;
+    /// `None` for the count-in, or a muted entry never built.
     pub section_key: Option<Key>,
     /// The meter of the first bar; `None` for a muted entry whose section
     /// no other entry plays, so it was never built.
@@ -128,6 +132,9 @@ pub struct EntryView {
     /// Tempo in thousandths of a beat per minute.
     pub milli_beats_per_minute: u64,
     pub tempo_written_on_entry: bool,
+    /// The tempo the section writes itself, as written (`140 beats/min`);
+    /// it plays where an entry asks for it. `None` when it writes none.
+    pub section_tempo_words: Option<String>,
     /// The bars of one pass.
     pub bars: Vec<BarView>,
     /// Ticks from the start of the song to the entry's first pass; a muted
@@ -230,6 +237,7 @@ impl Timeline {
                     meter: None,
                     milli_beats_per_minute: 0,
                     tempo_written_on_entry: written.tempo_words.is_some(),
+                    section_tempo_words: None,
                     bars: Vec::new(),
                     start_ticks,
                     pass_length_ticks: 0,
@@ -242,6 +250,9 @@ impl Timeline {
                 entry.muted = true;
                 entry.repeat_count = 0;
             }
+            entry.section_tempo_words = source
+                .section(&written.section_name)
+                .and_then(|written_section| written_section.tempo_words.clone());
             start_ticks += entry.length_ticks();
             entries.push(entry);
         }
@@ -349,17 +360,17 @@ fn entry_view(
                 ..
             }
         );
-        // A chord numeral is placed from the tonic of the line that wrote
+        // A chord numeral is placed where the line that wrote it places
         // it: the line's own, or its sample source's.
         let speller: Speller = Speller {
             key,
             numeral_standard,
-            tonic: line.tonic(),
+            place: line.chord_place(),
         };
         let source_speller: Speller = Speller {
             key,
             numeral_standard,
-            tonic: source.and_then(Line::tonic),
+            place: source.and_then(Line::chord_place),
         };
         for (line_element_index, line_element) in line.elements().iter().enumerate() {
             let (bar_index, offset_ticks): (usize, u64) =
@@ -405,6 +416,7 @@ fn entry_view(
         meter: Some(section.time_signature()),
         milli_beats_per_minute: milli_beats_per_minute(section),
         tempo_written_on_entry: written.tempo_words.is_some(),
+        section_tempo_words: None,
         bars,
         start_ticks,
         pass_length_ticks: section.length_ticks(),
@@ -434,15 +446,12 @@ fn chord_views(
         .iter()
         .filter_map(|change| {
             let (symbol, numeral): (String, String) = match (&change.contents, key) {
-                (
-                    ElementContents::Chord(chord) | ElementContents::ChordWithNotes { chord, .. },
-                    Some(key),
-                ) => (
-                    chord_symbol(*chord, key, numeral_standard).ok()?,
-                    numeral_text(*chord),
+                (ElementContents::Chord(voiced), Some(key)) => (
+                    voiced_chord_symbol(*voiced, key, numeral_standard).ok()?,
+                    numeral_text(voiced.chord()),
                 ),
-                (ElementContents::InvertedChord { chord, inversion }, Some(key)) => (
-                    inverted_chord_symbol(*chord, *inversion, key, numeral_standard).ok()?,
+                (ElementContents::ChordWithNotes { chord, .. }, Some(key)) => (
+                    chord_symbol(*chord, key, numeral_standard).ok()?,
                     numeral_text(*chord),
                 ),
                 _ => return None,
@@ -460,9 +469,9 @@ fn chord_views(
 struct Speller {
     key: Option<Key>,
     numeral_standard: Option<NumeralStandard>,
-    /// The tonic of the line in its `tonic_octave`; a pitched line with
-    /// chords always has one (the song file refuses it otherwise).
-    tonic: Option<Pitch>,
+    /// Where the line places its chord numerals; a pitched line always has
+    /// one (the song file refuses a chord on any other).
+    place: Option<ChordPlace>,
 }
 
 impl Speller {
@@ -475,30 +484,14 @@ impl Speller {
                 .join(" ")
         };
         match (contents, self.key) {
-            (ElementContents::Chord(chord), Some(key)) => (
-                self.tonic
-                    .and_then(|tonic: Pitch| {
-                        chord_pitches(*chord, key, self.numeral_standard, tonic).ok()
+            (ElementContents::Chord(voiced), Some(key)) => (
+                self.place
+                    .and_then(|place: ChordPlace| {
+                        sounding_chord(*voiced, place, self.numeral_standard).ok()
                     })
                     .unwrap_or_default(),
-                chord_symbol(*chord, key, self.numeral_standard)
-                    .unwrap_or_else(|_| chord.to_string()),
-            ),
-            (ElementContents::InvertedChord { chord, inversion }, Some(key)) => (
-                self.tonic
-                    .and_then(|tonic: Pitch| {
-                        inverted_chord_pitches(
-                            *chord,
-                            key,
-                            self.numeral_standard,
-                            tonic,
-                            *inversion,
-                        )
-                        .ok()
-                    })
-                    .unwrap_or_default(),
-                inverted_chord_symbol(*chord, *inversion, key, self.numeral_standard)
-                    .unwrap_or_else(|_| chord.to_string()),
+                voiced_chord_symbol(*voiced, key, self.numeral_standard)
+                    .unwrap_or_else(|_| voiced.to_string()),
             ),
             (ElementContents::ChordWithNotes { chord, notes }, Some(key)) => (
                 notes.clone(),
@@ -560,6 +553,7 @@ fn element_view(
         rest,
         from_source: !rest && line_element.contents().is_none(),
         pitches,
+        octave_shift_octaves: shift,
         label,
         value: plain.or(triplet_value),
         triplet: triplet_value.is_some(),
@@ -603,7 +597,7 @@ pub fn work_views(
     let speller: Speller = Speller {
         key: section.key(),
         numeral_standard,
-        tonic: line.and_then(Line::tonic),
+        place: line.and_then(Line::chord_place),
     };
     let pitched: bool = matches!(
         track.kind(),
@@ -645,6 +639,7 @@ pub fn work_views(
                         from_source: written.sound == WrittenSound::FromSource,
                         non_diatonic: non_diatonic_flags(&pitches, section.key(), pitched),
                         pitches,
+                        octave_shift_octaves: written.octave_shift_octaves,
                         label,
                         value: NoteValue::from_ticks(written.length_ticks),
                         triplet: false,

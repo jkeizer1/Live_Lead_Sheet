@@ -73,6 +73,10 @@ impl fmt::Display for Counter {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vocabulary::ticks::{TICKS_PER_EIGHTH_NOTE, TICKS_PER_HALF_NOTE, TICKS_PER_QUARTER_NOTE};
+
+    const QUARTER_TICKS: u64 = TICKS_PER_QUARTER_NOTE;
+    const EIGHTH_TICKS: u64 = TICKS_PER_EIGHTH_NOTE;
 
     fn four_four() -> TimeSignature {
         TimeSignature::new(4, 4).unwrap()
@@ -81,11 +85,11 @@ mod tests {
     #[test]
     fn count_in_bars_are_named_and_the_music_starts_at_bar_1() {
         assert_eq!(
-            Counter::at(ScorePosition::from_ticks(15_120), four_four(), 1).to_string(),
+            Counter::at(ScorePosition::from_ticks(3 * QUARTER_TICKS), four_four(), 1).to_string(),
             "Count-in   Bar: 1   Beat: 4"
         );
         assert_eq!(
-            Counter::at(ScorePosition::from_ticks(20_160), four_four(), 1).to_string(),
+            Counter::at(ScorePosition::from_ticks(4 * QUARTER_TICKS), four_four(), 1).to_string(),
             "Bar: 1   Beat: 1"
         );
     }
@@ -98,14 +102,14 @@ mod tests {
 
     #[test]
     fn six_eight_counts_two_dotted_quarter_beats() {
-        // A 6/8 beat is a dotted quarter: 3 eighths × 2520 ticks = 7560 ticks.
-        // 2 eighths in (5040 ticks) is still beat 1; 3 eighths in, beat 2.
-        assert_eq!(beat_at(5040, 6, 8), 1);
-        assert_eq!(beat_at(7560, 6, 8), 2);
-        // 5 eighths in (12600 ticks): beat 2, in the same bar.
+        // A 6/8 beat is a dotted quarter, 3 eighths. 2 eighths in is still
+        // beat 1; 3 eighths in, beat 2.
+        assert_eq!(beat_at(2 * EIGHTH_TICKS, 6, 8), 1);
+        assert_eq!(beat_at(3 * EIGHTH_TICKS, 6, 8), 2);
+        // 5 eighths in: beat 2, in the same bar.
         assert_eq!(
             Counter::at(
-                ScorePosition::from_ticks(12_600),
+                ScorePosition::from_ticks(5 * EIGHTH_TICKS),
                 TimeSignature::new(6, 8).unwrap(),
                 0
             ),
@@ -120,12 +124,12 @@ mod tests {
     #[test]
     fn compound_meters_count_their_beats_and_simple_meters_their_lower_figure() {
         // The last eighth of a 9/8 and a 12/8 bar: 8 and 11 eighths in.
-        assert_eq!(beat_at(8 * 2520, 9, 8), 3);
-        assert_eq!(beat_at(11 * 2520, 12, 8), 4);
+        assert_eq!(beat_at(8 * EIGHTH_TICKS, 9, 8), 3);
+        assert_eq!(beat_at(11 * EIGHTH_TICKS, 12, 8), 4);
         // 3/8 and 5/8 are simple: one beat per eighth.
-        assert_eq!(beat_at(2 * 2520, 3, 8), 3);
-        assert_eq!(beat_at(4 * 2520, 5, 8), 5);
-        // 2/2: one beat per half note (10080 ticks).
-        assert_eq!(beat_at(10_080, 2, 2), 2);
+        assert_eq!(beat_at(2 * EIGHTH_TICKS, 3, 8), 3);
+        assert_eq!(beat_at(4 * EIGHTH_TICKS, 5, 8), 5);
+        // 2/2: one beat per half note.
+        assert_eq!(beat_at(TICKS_PER_HALF_NOTE, 2, 2), 2);
     }
 }

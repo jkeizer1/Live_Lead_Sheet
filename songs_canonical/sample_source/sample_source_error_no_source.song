@@ -14,7 +14,7 @@ track "Keys"
 
 section "A"
   key C major  meter 4/4  tempo 120 beats/min
-  line "Keys" | :w |
+  line "Keys" | ?:w |
 
 song_composition
   key C major  meter 4/4  tempo 100 beats/min

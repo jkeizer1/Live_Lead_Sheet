@@ -6,7 +6,7 @@
 //! chord of the same degree, for the musician to look at and edit; the
 //! entry then plays the new section, and the original is left as it is.
 
-use song_text::contents_text::{parse_chord, parse_interval};
+use song_text::contents_text::{parse_chord, parse_pitch};
 use vocabulary::interval::{Interval, nearest_tonic};
 use vocabulary::key::{Key, Mode};
 use vocabulary::numeral_standard::NumeralStandard;
@@ -18,7 +18,11 @@ use crate::arrange_editor::key_from_words;
 use crate::chord_moves::chord_in_mode;
 use crate::composition_edits::section_name_problem;
 use crate::edits::{set_entry_section, with_numeral_standard};
-use crate::song_source::{EntryKeyChoice, LineSource, SectionSource, SongSource};
+use crate::song_source::{EntryKeyChoice, SectionSource, SongSource};
+
+/// The octave the two tonics are measured in; any octave gives the same
+/// notes.
+const MEASURING_OCTAVE: i8 = 4;
 
 /// Characters that end a word of a line (Song Notation, sections 3 and 4):
 /// spaces, barlines, brackets, the colon and the marks.
@@ -93,9 +97,6 @@ pub fn section_in_other_mode(
         for index in line_source.first_index..=line_source.last_index {
             let line: &mut String = &mut block[index - first];
             *line = change.line(line, pitched)?;
-            if index == line_source.first_index && pitched {
-                *line = change.tonic_octave(line, line_source)?;
-            }
         }
     }
     let mut new_lines: Vec<String> = lines
@@ -145,7 +146,7 @@ struct ModeChange {
 }
 
 impl ModeChange {
-    /// One text line of a line, its intervals and chords moved; every other
+    /// One text line of a line, its notes and chords moved; every other
     /// word as written. A MIDI note track's notes do not move.
     fn line(&self, line: &str, pitched: bool) -> Result<String, String> {
         let mut out: String = String::with_capacity(line.len());
@@ -171,11 +172,11 @@ impl ModeChange {
         if word.is_empty() || word.starts_with('"') {
             return Ok(word.to_string());
         }
-        if pitched && let Ok(interval) = parse_interval(word) {
-            let moved: Interval = interval
-                .in_mode(self.from.mode(), self.to.mode())
-                .map_err(|error| format!("{word} in {}: {error}", self.to))?;
-            return Ok(moved.to_string());
+        if pitched
+            && word.starts_with(|first: char| "ABCDEFG".contains(first))
+            && let Ok(pitch) = parse_pitch(word)
+        {
+            return Ok(self.note(pitch, word)?.to_string());
         }
         if let Ok(chord) = parse_chord(word) {
             let moved: RomanChord = chord_in_mode(
@@ -189,29 +190,16 @@ impl ModeChange {
         Ok(word.to_string())
     }
 
-    /// `tonic_octave n` for the new tonic nearest the old one, as a key
-    /// override takes it (Song Notation, section 4).
-    fn tonic_octave(&self, line: &str, line_source: &LineSource) -> Result<String, String> {
-        let words: Vec<&str> = line.split_whitespace().collect();
-        let Some(position) = words.iter().position(|word: &&str| *word == "tonic_octave") else {
-            return Ok(line.to_string());
-        };
-        let octave: i8 = words
-            .get(position + 1)
-            .and_then(|word: &&str| word.parse::<i8>().ok())
-            .ok_or_else(|| {
-                format!(
-                    "line \"{}\": its tonic_octave is not a number",
-                    line_source.track_name
-                )
-            })?;
-        let new_tonic: Pitch =
-            nearest_tonic(Pitch::new(self.from.tonic(), octave), self.to.tonic());
-        Ok(line.replacen(
-            &format!("tonic_octave {octave}"),
-            &format!("tonic_octave {}", new_tonic.octave()),
-            1,
-        ))
+    /// A note on its scale step in the new mode, from the new tonic
+    /// nearest the old one, as a key override moves the section (Song
+    /// Notation, section 5); a chromatic note keeps its alteration.
+    fn note(&self, pitch: Pitch, word: &str) -> Result<Pitch, String> {
+        let old_tonic: Pitch = Pitch::new(self.from.tonic(), MEASURING_OCTAVE);
+        let new_tonic: Pitch = nearest_tonic(old_tonic, self.to.tonic());
+        Interval::between(old_tonic, pitch)
+            .and_then(|interval: Interval| interval.in_mode(self.from.mode(), self.to.mode()))
+            .and_then(|interval: Interval| interval.from_tonic(new_tonic))
+            .map_err(|error| format!("{word} in {}: {error}", self.to))
     }
 }
 
@@ -235,16 +223,16 @@ mod tests {
         let text: String =
             section_in_other_mode(OTHER_MODE, &source, &song, 1, "Verse (A minor)", a_minor)
                 .unwrap();
-        // The copy, after the original: each note on its scale step from A
-        // (A1, the tonic nearest C2; the chords from A3, nearest C4), the
-        // chromatic A4 kept, the chords on
-        // their degrees with the dominant kept, the beat as it was.
+        // The copy, after the original: each note on its scale step from A,
+        // the tonic nearest C (C2 becomes A1, E2 the minor third C2), the
+        // chromatic F♯ kept as the augmented fourth D♯, the chords on their
+        // degrees with the dominant kept, the beat as it was.
         assert!(text.contains(
-            "section \"Verse (A minor)\"  key A minor  meter 4/4\n  line \"Keys\"  tonic_octave 3  | i:q iiø7 V7 VI |\n  line \"Bass\"  tonic_octave 1  | P1:e m3 P5 m6 m7 A4 P5 P1 |\n  line \"Beat\"  | C4:q> / / / |"
+            "section \"Verse (A minor)\"  key A minor  meter 4/4\n  line \"Keys\"  | i:q iiø7:q V7:q VI:q |\n  line \"Bass\"  | A1:e C2:e E2:e F2:e G2:e D#2:e E2:e A1:e |\n  line \"Beat\"  | C4:q> C4:q C4:q C4:q |"
         ), "{text}");
         // The original is unchanged, and the second entry plays the copy.
         assert!(text.contains(
-            "section \"Verse\"  key C major  meter 4/4\n  line \"Keys\"  tonic_octave 4  | I:q ii7 V7 vi |"
+            "section \"Verse\"  key C major  meter 4/4\n  line \"Keys\"  | I:q ii7:q V7:q vi:q |"
         ));
         assert!(text.contains("  \"Verse\"\n  \"Verse (A minor)\"\nsong_composition_close"));
         // Minor numerals need the song to say how it counts them.

@@ -45,14 +45,14 @@ pub enum ArrangeKey {
     NewSection,
     /// An entry for a section the song already has (E).
     AddEntry,
-    /// A key change line after the selected entry (K).
-    AddChange,
     /// The selected entry written again after itself (D).
     Duplicate,
     /// The selected entry left out (repeat 0) or played once again (M).
     ToggleMute,
-    /// In an entry's key picker: `use_section_key_default`, play the Section Key (S).
-    UseSectionKeyDefault,
+    /// The selected row's key dialog (K).
+    KeyDialog,
+    /// The selected row's tempo dialog (T).
+    TempoDialog,
     /// The section settings form for the selected entry's section (S).
     SectionSettings,
     /// Delete the selected entry's section and every entry that plays it,
@@ -74,8 +74,8 @@ pub enum ArrangeTarget {
     },
     /// The "the composition's key" choice: no key of its own.
     NoKey,
-    /// An entry's "Use Section Key Default" choice (`use_section_key_default`).
-    UseSectionKeyDefault,
+    /// A choice of an entry's key or tempo dialog.
+    EntryChoice(EntryValueChoice),
     MeterPreset {
         pulses_per_bar: u8,
         pulses_per_whole_note: u8,
@@ -276,6 +276,73 @@ pub enum DialogPlace {
     Cell { row: usize, column: ArrangeColumn },
 }
 
+/// What an entry's key or tempo dialog (K, T) sets: the entry's own value,
+/// its section's, the current song value, or the song's value from this
+/// entry on (a change line above it).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EntryValueChoice {
+    Entry,
+    Section,
+    CurrentSong,
+    SongFromHere,
+}
+
+const ENTRY_VALUE_CHOICES: [EntryValueChoice; 4] = [
+    EntryValueChoice::Entry,
+    EntryValueChoice::Section,
+    EntryValueChoice::CurrentSong,
+    EntryValueChoice::SongFromHere,
+];
+
+/// The choices of an entry's key or tempo dialog, with the values the
+/// section and the song give there, as written (`C major`, `90 beats/min`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EntryChoices {
+    pub entry: usize,
+    pub entry_name: String,
+    pub chosen: EntryValueChoice,
+    /// `None`: the section has no value of its own; that choice is closed.
+    pub section_words: Option<String>,
+    /// The song's value above the entry (its start or the last change line).
+    pub song_words: Option<String>,
+}
+
+impl EntryChoices {
+    /// The next choice up or down, past a closed Section choice.
+    fn step(&mut self, delta: isize) {
+        let mut place: usize = ENTRY_VALUE_CHOICES
+            .iter()
+            .position(|choice: &EntryValueChoice| *choice == self.chosen)
+            .unwrap_or(0);
+        loop {
+            let Some(next) = place
+                .checked_add_signed(delta)
+                .filter(|next: &usize| *next < ENTRY_VALUE_CHOICES.len())
+            else {
+                return;
+            };
+            place = next;
+            if ENTRY_VALUE_CHOICES[place] != EntryValueChoice::Section
+                || self.section_words.is_some()
+            {
+                self.chosen = ENTRY_VALUE_CHOICES[place];
+                return;
+            }
+        }
+    }
+
+    /// A value typed or picked: it is the entry's own unless it is the
+    /// song's from here.
+    fn value_given(&mut self) {
+        if matches!(
+            self.chosen,
+            EntryValueChoice::Section | EntryValueChoice::CurrentSong
+        ) {
+            self.chosen = EntryValueChoice::Entry;
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewSectionForm {
     pub name: TextField,
@@ -324,13 +391,15 @@ pub enum ArrangeDialog {
     Tempo {
         place: DialogPlace,
         field: TextField,
+        /// An entry's dialog: what the tempo is for.
+        entry: Option<EntryChoices>,
     },
     Key {
         place: DialogPlace,
         choice: KeyChoice,
         can_clear: bool,
-        /// An entry's picker: it may write `use_section_key_default`.
-        can_use_section_key_default: bool,
+        /// An entry's dialog: what the key is for.
+        entry: Option<EntryChoices>,
     },
     Meter {
         place: DialogPlace,
@@ -372,6 +441,10 @@ pub enum ArrangeEdit {
     EntryUseSectionKeyDefault {
         entry: usize,
     },
+    /// `use_section_tempo_default` on an entry: its section's own tempo.
+    EntryUseSectionTempoDefault {
+        entry: usize,
+    },
     /// A copy of the entry's section in `key`, the other mode, named
     /// `new_name`, which the entry then plays.
     SectionInOtherMode {
@@ -402,9 +475,19 @@ pub enum ArrangeEdit {
         delta: isize,
     },
     Duplicate(usize),
-    AddChange {
-        after_row: usize,
+    /// The song's key from this entry on: the start's key, the change line
+    /// just above the entry, or a new change line there; the entry's own
+    /// key goes, so it plays it too.
+    SongKeyFromHere {
+        entry: usize,
+        row: usize,
         key: Key,
+    },
+    /// The song's tempo from this entry on, as for the key.
+    SongTempoFromHere {
+        entry: usize,
+        row: usize,
+        tempo_words: String,
     },
     AddEntry {
         after_row: usize,
@@ -474,6 +557,82 @@ impl ArrangeContext<'_> {
                     self.entry_view(entry.entry_index).and_then(|view| view.key)
                 }
             })
+    }
+}
+
+impl ArrangeContext<'_> {
+    /// The song's value above `row` (the key or the tempo, as `value`
+    /// reads it from the start or a change line): what an entry there
+    /// plays when it has no value of its own.
+    fn song_words_above(
+        &self,
+        row: usize,
+        value: impl Fn(&ArrangeRow) -> Option<String>,
+    ) -> Option<String> {
+        self.rows[..row.min(self.rows.len())]
+            .iter()
+            .rev()
+            .find_map(value)
+    }
+
+    /// An entry's key dialog choices; `None` for the start or a change line.
+    fn key_choices(&self, row: usize) -> Option<EntryChoices> {
+        let ArrangeRow::Entry(entry) = self.rows.get(row)? else {
+            return None;
+        };
+        let section_words: Option<String> = self
+            .entry_view(entry.entry_index)
+            .and_then(|view: &EntryView| view.section_key)
+            .map(|key: Key| key.to_string());
+        Some(EntryChoices {
+            entry: entry.entry_index,
+            entry_name: entry.section_name.clone(),
+            chosen: chosen_of(entry.key_origin),
+            section_words: section_words.clone(),
+            // The last key line above; the start's key transposes nothing,
+            // so with no key line above the entry plays its section's key
+            // (Song Notation, section 5), and a count-in the start's.
+            song_words: self
+                .song_words_above(row, |above: &ArrangeRow| match above {
+                    ArrangeRow::Change(change) => change.key_words.clone(),
+                    ArrangeRow::Start(_) | ArrangeRow::Entry(_) => None,
+                })
+                .or_else(|| section_words.map(|words| format!("{words} (no key line above)")))
+                .or_else(|| match self.rows.first() {
+                    Some(ArrangeRow::Start(start)) => start.key_words.clone(),
+                    _ => None,
+                }),
+        })
+    }
+
+    /// An entry's tempo dialog choices; `None` for the start or a change
+    /// line.
+    fn tempo_choices(&self, row: usize) -> Option<EntryChoices> {
+        let ArrangeRow::Entry(entry) = self.rows.get(row)? else {
+            return None;
+        };
+        Some(EntryChoices {
+            entry: entry.entry_index,
+            entry_name: entry.section_name.clone(),
+            chosen: chosen_of(entry.tempo_origin),
+            section_words: self
+                .entry_view(entry.entry_index)
+                .and_then(|view: &EntryView| view.section_tempo_words.clone()),
+            song_words: self.song_words_above(row, |above: &ArrangeRow| match above {
+                ArrangeRow::Start(start) => start.tempo_words.clone(),
+                ArrangeRow::Change(change) => change.tempo_words.clone(),
+                ArrangeRow::Entry(_) => None,
+            }),
+        })
+    }
+}
+
+/// The choice an entry's dialog opens on: where its value comes from now.
+fn chosen_of(origin: Origin) -> EntryValueChoice {
+    match origin {
+        Origin::Entry => EntryValueChoice::Entry,
+        Origin::Section => EntryValueChoice::Section,
+        Origin::Composition => EntryValueChoice::CurrentSong,
     }
 }
 
@@ -571,6 +730,19 @@ impl ArrangeEditor {
             }
             ArrangeKey::NewSection => self.open_new_section(context),
             ArrangeKey::SectionSettings => return self.open_section_settings(context),
+            ArrangeKey::KeyDialog | ArrangeKey::TempoDialog => {
+                let wanted: ArrangeColumn = if key == ArrangeKey::KeyDialog {
+                    ArrangeColumn::Key
+                } else {
+                    ArrangeColumn::Tempo
+                };
+                let row: &ArrangeRow = context.rows.get(self.row)?;
+                if !row.columns().contains(&wanted) {
+                    return say_problem("Select an entry or a change line first.");
+                }
+                self.column = wanted;
+                return self.open_cell(context);
+            }
             ArrangeKey::DeleteSection => return self.ask_delete_section(context),
             ArrangeKey::AddEntry => {
                 if context.section_names.is_empty() {
@@ -581,24 +753,6 @@ impl ArrangeEditor {
                     names: context.section_names.clone(),
                     chosen: 0,
                 });
-            }
-            ArrangeKey::AddChange => {
-                let Some(key) = context.key_at(self.row) else {
-                    return say_problem("There is no key here to start the change from.");
-                };
-                if matches!(context.rows.get(self.row), Some(ArrangeRow::Start(_))) {
-                    return say_problem(
-                        "A key or tempo change goes after an entry. Select an entry first.",
-                    );
-                }
-                self.column = ArrangeColumn::Key;
-                return edit(
-                    ArrangeEdit::AddChange {
-                        after_row: self.row,
-                        key,
-                    },
-                    Some(self.row + 1),
-                );
             }
             ArrangeKey::Duplicate => {
                 let Some(entry) = self.selected_entry(context.rows) else {
@@ -626,8 +780,7 @@ impl ArrangeEditor {
             | ArrangeKey::Backspace
             | ArrangeKey::Home
             | ArrangeKey::End
-            | ArrangeKey::NextField
-            | ArrangeKey::UseSectionKeyDefault => {}
+            | ArrangeKey::NextField => {}
         }
         None
     }
@@ -789,11 +942,12 @@ impl ArrangeEditor {
                     },
                     KeyChoice::of,
                 );
+                let entry: Option<EntryChoices> = context.key_choices(self.row);
                 self.dialog = Some(ArrangeDialog::Key {
                     place,
                     choice,
-                    can_clear: !matches!(row, ArrangeRow::Start(_)),
-                    can_use_section_key_default: matches!(row, ArrangeRow::Entry(_)),
+                    can_clear: matches!(row, ArrangeRow::Change(_)),
+                    entry,
                 });
                 None
             }
@@ -818,9 +972,11 @@ impl ArrangeEditor {
             }
             (_, ArrangeColumn::Tempo) => {
                 let milli: Option<u64> = self.tempo_here(context);
+                let entry: Option<EntryChoices> = context.tempo_choices(self.row);
                 self.dialog = Some(ArrangeDialog::Tempo {
                     place,
                     field: TextField::new(&milli.map_or_else(String::new, beats_per_minute_text)),
+                    entry,
                 });
                 None
             }
@@ -896,7 +1052,7 @@ impl ArrangeEditor {
                 );
                 Self::write_tempo(row, Some(words))
             }
-            (_, ArrangeColumn::Key) => say_problem("Press Enter or click the key to choose one."),
+            (_, ArrangeColumn::Key) => say_problem("Press K, or click the key, to choose one."),
             (_, ArrangeColumn::Meter) => {
                 say_problem("Press Enter or click the meter to choose one.")
             }
@@ -927,24 +1083,19 @@ impl ArrangeEditor {
         }
     }
 
-    /// A click on an entry's "Use Section Key Default" choice.
-    fn click_use_section_key_default(
-        &mut self,
-        context: &ArrangeContext<'_>,
-    ) -> Option<ArrangeRequest> {
-        let ArrangeDialog::Key {
-            can_use_section_key_default: true,
-            place: DialogPlace::Cell { row, column },
-            ..
-        } = self.dialog.as_ref()?
-        else {
-            return None;
-        };
-        let (row, column): (usize, ArrangeColumn) = (*row, *column);
-        self.dialog = None;
-        self.row = row;
-        self.column = column;
-        Self::write_use_section_key_default(context.rows.get(row)?)
+    /// `use_section_tempo_default` on an entry's row.
+    fn write_use_section_tempo_default(row: &ArrangeRow) -> Option<ArrangeRequest> {
+        match row {
+            ArrangeRow::Entry(entry) => edit(
+                ArrangeEdit::EntryUseSectionTempoDefault {
+                    entry: entry.entry_index,
+                },
+                None,
+            ),
+            ArrangeRow::Start(_) | ArrangeRow::Change(_) => {
+                say_problem("Use Section Tempo Default is for an entry only.")
+            }
+        }
     }
 
     /// `use_section_key_default` on an entry's row.
@@ -1044,15 +1195,23 @@ impl ArrangeEditor {
             ArrangeDialog::Rename { field, .. } | ArrangeDialog::OtherModeSection { field, .. } => {
                 field.insert(typed);
             }
-            ArrangeDialog::Tempo { field, .. } => type_tempo(field, typed),
+            ArrangeDialog::Tempo { field, entry, .. } => {
+                type_tempo(field, typed);
+                if let Some(entry) = entry {
+                    entry.value_given();
+                }
+            }
             ArrangeDialog::Meter { choice, .. } => match typed {
                 "+" => choice.upper(1),
                 "-" => choice.upper(-1),
                 _ => {}
             },
-            ArrangeDialog::Key { choice, .. } => {
+            ArrangeDialog::Key { choice, entry, .. } => {
                 if typed == " " || typed.eq_ignore_ascii_case("m") {
                     choice.toggle_mode();
+                    if let Some(entry) = entry {
+                        entry.value_given();
+                    }
                 }
             }
             ArrangeDialog::AddEntry { .. } | ArrangeDialog::ConfirmDeleteSection { .. } => {}
@@ -1095,24 +1254,41 @@ impl ArrangeEditor {
         }
         let dialog: &mut ArrangeDialog = self.dialog.as_mut()?;
         match dialog {
-            ArrangeDialog::Rename { field, .. }
-            | ArrangeDialog::Tempo { field, .. }
-            | ArrangeDialog::OtherModeSection { field, .. } => {
+            ArrangeDialog::Tempo {
+                entry: Some(entry), ..
+            } if matches!(key, ArrangeKey::Up | ArrangeKey::Down) => {
+                entry.step(if key == ArrangeKey::Up { -1 } else { 1 });
+            }
+            ArrangeDialog::Tempo { field, entry, .. } => {
+                edit_field(field, key);
+                if matches!(key, ArrangeKey::Backspace | ArrangeKey::Delete)
+                    && let Some(entry) = entry
+                {
+                    entry.value_given();
+                }
+            }
+            ArrangeDialog::Rename { field, .. } | ArrangeDialog::OtherModeSection { field, .. } => {
                 edit_field(field, key);
             }
             ArrangeDialog::Key {
+                entry: Some(entry),
+                choice,
+                ..
+            } => match key {
+                ArrangeKey::Up => entry.step(-1),
+                ArrangeKey::Down => entry.step(1),
+                ArrangeKey::Left | ArrangeKey::Right => {
+                    choice.step(if key == ArrangeKey::Left { -1 } else { 1 });
+                    entry.value_given();
+                }
+                _ => {}
+            },
+            ArrangeDialog::Key {
                 choice,
                 can_clear,
-                can_use_section_key_default,
                 place,
+                entry: None,
             } => match key {
-                ArrangeKey::UseSectionKeyDefault if *can_use_section_key_default => {
-                    let DialogPlace::Cell { row, column } = *place;
-                    self.dialog = None;
-                    self.row = row;
-                    self.column = column;
-                    return Self::write_use_section_key_default(context.rows.get(row)?);
-                }
                 ArrangeKey::Left => choice.step(-1),
                 ArrangeKey::Right => choice.step(1),
                 ArrangeKey::Up | ArrangeKey::Down => choice.toggle_mode(),
@@ -1237,13 +1413,32 @@ impl ArrangeEditor {
                 },
                 None,
             ),
-            ArrangeDialog::Tempo { place, field } => match tempo_words_from_typed(field.text()) {
+            ArrangeDialog::Tempo {
+                place,
+                field,
+                entry: Some(entry),
+            } => self.confirm_entry_tempo(place, field, entry, context),
+            ArrangeDialog::Tempo {
+                place,
+                field,
+                entry: None,
+            } => match tempo_words_from_typed(field.text()) {
                 Ok(words) => self.cell_edit(place, CellValue::Tempo(Some(words)), context),
                 Err(problem) => {
-                    self.dialog = Some(ArrangeDialog::Tempo { place, field });
+                    self.dialog = Some(ArrangeDialog::Tempo {
+                        place,
+                        field,
+                        entry: None,
+                    });
                     say_problem(&format!("{problem}."))
                 }
             },
+            ArrangeDialog::Key {
+                place,
+                choice,
+                can_clear,
+                entry: Some(entry),
+            } => self.confirm_entry_key(place, choice, can_clear, entry, context),
             ArrangeDialog::Key { place, choice, .. } => {
                 self.cell_edit(place, CellValue::Key(Some(choice.key())), context)
             }
@@ -1269,6 +1464,107 @@ impl ArrangeEditor {
                 )
             }
             ArrangeDialog::NewSection(form) => self.confirm_section_form(form),
+        }
+    }
+
+    /// Enter in an entry's key dialog: the choice it shows, written.
+    fn confirm_entry_key(
+        &mut self,
+        place: DialogPlace,
+        choice: KeyChoice,
+        can_clear: bool,
+        entry: EntryChoices,
+        context: &ArrangeContext<'_>,
+    ) -> Option<ArrangeRequest> {
+        let DialogPlace::Cell { row, column } = place;
+        match entry.chosen {
+            EntryValueChoice::Entry => {
+                self.cell_edit(place, CellValue::Key(Some(choice.key())), context)
+            }
+            EntryValueChoice::Section if entry.section_words.is_none() => {
+                let problem: String = format!(
+                    "Section \"{}\" has no key of its own. Choose another, or set one with S.",
+                    entry.entry_name
+                );
+                self.dialog = Some(ArrangeDialog::Key {
+                    place,
+                    choice,
+                    can_clear,
+                    entry: Some(entry),
+                });
+                say_problem(&problem)
+            }
+            EntryValueChoice::Section => {
+                self.row = row;
+                self.column = column;
+                Self::write_use_section_key_default(context.rows.get(row)?)
+            }
+            EntryValueChoice::CurrentSong => self.cell_edit(place, CellValue::Key(None), context),
+            EntryValueChoice::SongFromHere => {
+                self.row = row;
+                self.column = column;
+                edit(
+                    ArrangeEdit::SongKeyFromHere {
+                        entry: entry.entry,
+                        row,
+                        key: choice.key(),
+                    },
+                    None,
+                )
+            }
+        }
+    }
+
+    /// Enter in an entry's tempo dialog: the choice it shows, written.
+    fn confirm_entry_tempo(
+        &mut self,
+        place: DialogPlace,
+        field: TextField,
+        entry: EntryChoices,
+        context: &ArrangeContext<'_>,
+    ) -> Option<ArrangeRequest> {
+        let DialogPlace::Cell { row, column } = place;
+        let typed: Result<String, String> = tempo_words_from_typed(field.text());
+        let problem: Option<String> = match (entry.chosen, &typed) {
+            (EntryValueChoice::Entry | EntryValueChoice::SongFromHere, Err(problem)) => {
+                Some(format!("{problem}."))
+            }
+            (EntryValueChoice::Section, _) if entry.section_words.is_none() => Some(format!(
+                "Section \"{}\" has no tempo of its own. Choose another, or set one with S.",
+                entry.entry_name
+            )),
+            _ => None,
+        };
+        if let Some(problem) = problem {
+            self.dialog = Some(ArrangeDialog::Tempo {
+                place,
+                field,
+                entry: Some(entry),
+            });
+            return say_problem(&problem);
+        }
+        self.row = row;
+        self.column = column;
+        match (entry.chosen, typed) {
+            (EntryValueChoice::Entry, Ok(words)) => {
+                self.cell_edit(place, CellValue::Tempo(Some(words)), context)
+            }
+            (EntryValueChoice::Section, _) => {
+                Self::write_use_section_tempo_default(context.rows.get(row)?)
+            }
+            (EntryValueChoice::CurrentSong, _) => {
+                self.cell_edit(place, CellValue::Tempo(None), context)
+            }
+            (EntryValueChoice::SongFromHere, Ok(tempo_words)) => edit(
+                ArrangeEdit::SongTempoFromHere {
+                    entry: entry.entry,
+                    row,
+                    tempo_words,
+                },
+                None,
+            ),
+            // Refused above.
+            (EntryValueChoice::Entry | EntryValueChoice::SongFromHere, Err(_)) => None,
         }
     }
 
@@ -1320,6 +1616,53 @@ impl ArrangeEditor {
         }
     }
 
+    /// A click on a choice of an entry's key or tempo dialog; a closed
+    /// Section choice stays unchosen.
+    fn choose_entry_value(&mut self, choice: EntryValueChoice) {
+        if let Some(
+            ArrangeDialog::Key {
+                entry: Some(entry), ..
+            }
+            | ArrangeDialog::Tempo {
+                entry: Some(entry), ..
+            },
+        ) = self.dialog.as_mut()
+            && (choice != EntryValueChoice::Section || entry.section_words.is_some())
+        {
+            entry.chosen = choice;
+        }
+    }
+
+    /// A click on a key in the key grid: the key picker's choice, written
+    /// at once; in an entry's dialog the choice waits for OK, since the
+    /// choice above the keys says what the key is for.
+    fn click_key(
+        &mut self,
+        choice: KeyChoice,
+        context: &ArrangeContext<'_>,
+    ) -> Option<ArrangeRequest> {
+        match self.dialog.as_mut()? {
+            ArrangeDialog::Key {
+                choice: chosen,
+                entry,
+                ..
+            } => {
+                *chosen = choice;
+                if let Some(entry) = entry {
+                    entry.value_given();
+                    return None;
+                }
+                self.confirm(context)
+            }
+            ArrangeDialog::NewSection(form) => {
+                form.key = Some(choice);
+                form.field = FormField::Key;
+                None
+            }
+            _ => None,
+        }
+    }
+
     /// A click.
     pub fn click(
         &mut self,
@@ -1349,21 +1692,12 @@ impl ArrangeEditor {
             }
             ArrangeTarget::KeyChoice { fifths, minor } => {
                 let mode: Mode = if minor { Mode::Minor } else { Mode::Major };
-                let choice: KeyChoice = KeyChoice { fifths, mode };
-                match self.dialog.as_mut()? {
-                    ArrangeDialog::Key { choice: chosen, .. } => {
-                        *chosen = choice;
-                        self.confirm(context)
-                    }
-                    ArrangeDialog::NewSection(form) => {
-                        form.key = Some(choice);
-                        form.field = FormField::Key;
-                        None
-                    }
-                    _ => None,
-                }
+                self.click_key(KeyChoice { fifths, mode }, context)
             }
-            ArrangeTarget::UseSectionKeyDefault => self.click_use_section_key_default(context),
+            ArrangeTarget::EntryChoice(choice) => {
+                self.choose_entry_value(choice);
+                None
+            }
             ArrangeTarget::NoKey => match self.dialog.as_mut()? {
                 ArrangeDialog::Key {
                     can_clear: true,

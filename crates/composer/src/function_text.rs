@@ -10,13 +10,14 @@ use song_text::line_places::ElementPlace;
 use song_text::rhythm_bar::ElementForm;
 use vocabulary::song::{Line, Section};
 use vocabulary::ticks::{TICKS_PER_QUARTER_NOTE, TICKS_PER_WHOLE_NOTE};
+use vocabulary::time_signature::TimeSignature;
 
 use crate::line_bars::written_bars_of_line;
 use crate::line_edit::{
     LineInText, TextEdit, apply_edits, check_written, element_text, line_in_text, rests,
 };
 use crate::line_text::{NoteSpelling, WrittenBar, WrittenElement, WrittenSound};
-use crate::session_music::{FIRST_LAYER, Target, line_of, spelling_for, written_tonic};
+use crate::session_music::{FIRST_LAYER, Target, line_of, spelling_for};
 use crate::song_document::read_song;
 
 /// A function a selection of notes can be wrapped in (Song Notation,
@@ -78,20 +79,6 @@ fn line_and_places<'a>(target: &Target<'a>) -> Result<(&'a Line, LineInText), St
     )?
     .ok_or_else(|| format!("could not find the line of \"{}\"", target.track.name()))?;
     Ok((line, in_text))
-}
-
-/// How the target's line writes its notes.
-fn spelling_of(target: &Target<'_>) -> Result<NoteSpelling, String> {
-    let written = written_tonic(target.section, target.track.name(), FIRST_LAYER);
-    let has_pitches: bool = written.is_some();
-    Ok(spelling_for(
-        target.track,
-        target.section.key(),
-        target.section.own_key(),
-        written,
-        has_pitches,
-    )?
-    .0)
 }
 
 /// A byte range of a part, as a range in its text line.
@@ -194,15 +181,51 @@ pub fn cycle_octave_annotation(
     ))
 }
 
+/// Of the elements `after_selection` (line indices, in order), the single
+/// rests at the end of the bar.
+fn end_rests_of(
+    after_selection: &[usize],
+    flat: &[&WrittenElement],
+    places: &[ElementPlace],
+) -> Vec<usize> {
+    let mut end_rests: Vec<usize> = after_selection
+        .iter()
+        .copied()
+        .rev()
+        .take_while(|index: &usize| {
+            flat[*index].sound == WrittenSound::Rest
+                && places[*index].span.form == ElementForm::Single
+        })
+        .collect();
+    end_rests.reverse();
+    end_rests
+}
+
+/// The words of the rests at the end of a bar of `meter`, `rest_ticks` long
+/// and running to the bar's end, written on the beat.
+fn end_rests_text(
+    meter: TimeSignature,
+    bar_length_ticks: u64,
+    rest_ticks: u64,
+    spelling: NoteSpelling,
+) -> Result<Vec<String>, String> {
+    rests(meter, bar_length_ticks - rest_ticks, bar_length_ticks, 0)?
+        .iter()
+        .map(|rest| element_text(&rest.written, spelling))
+        .collect()
+}
+
 /// The song text with elements `first` to `last` wrapped in `function`.
-/// The notes keep their pitches and the function fits their lengths; the
-/// bar's time left over is filled with rests after the function. `euclid`
+/// The notes keep their pitches and the function fits their lengths. Like
+/// a note, the function takes the time it adds from the rests at the end
+/// of the bar, and time it frees joins them. `euclid`
 /// spreads the first note's pitch over the whole bar, `hits_and_steps`.
 ///
 /// # Errors
 ///
-/// When the notes are not single notes in one bar, hold a tie, would make
-/// the bar too long, or the text would not read back.
+/// When the notes are not single notes in one bar, hold a tie, need more
+/// time than the rests at the end of the bar give, or the text would not
+/// read back.
 pub fn wrap_in_function(
     target: &Target<'_>,
     first: usize,
@@ -211,7 +234,7 @@ pub fn wrap_in_function(
     hits_and_steps: Option<(usize, usize)>,
 ) -> Result<String, String> {
     let (line, in_text) = line_and_places(target)?;
-    let spelling: NoteSpelling = spelling_of(target)?;
+    let spelling: NoteSpelling = spelling_for(target.section, target.track);
     let places: &[ElementPlace] = &in_text.places.elements;
     let bars: Vec<WrittenBar> = written_bars_of_line(line, target.section.bar_meters());
     let flat: Vec<&WrittenElement> = bars.iter().flat_map(|bar| bar.elements.iter()).collect();
@@ -254,48 +277,98 @@ pub fn wrap_in_function(
             function.word()
         ));
     }
-    let new_bar_ticks: u64 = bar_length_ticks - selected_ticks + group_ticks;
-    if new_bar_ticks > bar_length_ticks {
+    // The rests at the end of the bar, after the selection (Editor Cheat
+    // Sheet, "What the bar does").
+    let after_selection: Vec<usize> = bar_elements
+        .iter()
+        .copied()
+        .filter(|index: &usize| *index > last)
+        .collect();
+    let end_rests: Vec<usize> = end_rests_of(&after_selection, &flat, places);
+    let end_rests_ticks: u64 = end_rests
+        .iter()
+        .map(|index| flat[*index].length_ticks)
+        .sum();
+    // The rests at the end after the wrap: ticks = end rests + selected −
+    // function; the function may use all of those rests and no more.
+    let Some(new_end_rests_ticks) = (end_rests_ticks + selected_ticks).checked_sub(group_ticks)
+    else {
         return Err(format!(
-            "{} would make bar {} longer than its meter by {}. Shorten the notes first",
+            "{} would make bar {} longer than its meter by {}, more than the rests at the end of \
+             the bar give. Shorten or delete a note after it first",
             function.word(),
             bar_index + 1,
-            song_text::length_words::describe_length(new_bar_ticks - bar_length_ticks).description
+            song_text::length_words::describe_length(
+                group_ticks - selected_ticks - end_rests_ticks
+            )
+            .description
         ));
-    }
-    let padding: Vec<String> = rests(bar_length_ticks - new_bar_ticks, 0)?
-        .iter()
-        .map(|rest| element_text(&rest.written, spelling))
-        .collect::<Result<_, String>>()?;
-    let mut replacement: String = group_text;
-    for rest in &padding {
-        replacement.push(' ');
-        replacement.push_str(rest);
-    }
+    };
     let start: usize = selected[0].span.token.start;
     let end: usize = selected[selected.len() - 1].span.token.end;
     let (text_index, range) = in_line(&in_text, selected[0].part_index, &(start..end));
     let mut edits: Vec<TextEdit> = vec![TextEdit {
         text_index,
         range,
-        text: replacement,
+        text: group_text,
     }];
-    // The element after the selection took its length, or with `/` its
-    // notes, from the last selected note: written out in full.
-    if let Some(next) = places.get(last + 1)
-        && next.span.form == ElementForm::Single
-        && (!next.span.writes_length || next.span.plays_same)
-    {
-        let (text_index, range) = in_line(&in_text, next.part_index, &next.span.token);
-        edits.push(TextEdit {
-            text_index,
-            range,
-            text: element_text(flat[last + 1], spelling)?,
-        });
-    }
+    let end_rests_words: Vec<String> = end_rests_text(
+        target.section.bar_meters().meter_of_bar(bar_index),
+        bar_length_ticks,
+        new_end_rests_ticks,
+        spelling,
+    )?;
+    edits.push(end_rests_edit(
+        &in_text,
+        places,
+        &end_rests,
+        after_selection.last().copied().unwrap_or(last),
+        &end_rests_words,
+    ));
     let new_text: String = apply_edits(target.text, edits)?;
     check_other_bars(target, &new_text, &bars, bar_index)?;
     Ok(new_text)
+}
+
+/// The edit that writes the rests at the end of a bar again as `rests`: in
+/// place of the rests `end_rests`, or, with none, after the bar's last
+/// element, `last_of_bar`. With no rests left the old ones go, with the
+/// space before them.
+fn end_rests_edit(
+    in_text: &LineInText,
+    places: &[ElementPlace],
+    end_rests: &[usize],
+    last_of_bar: usize,
+    rests: &[String],
+) -> TextEdit {
+    let (part_index, range): (usize, Range<usize>) =
+        if let (Some(first), Some(last)) = (end_rests.first(), end_rests.last()) {
+            (
+                places[*first].part_index,
+                places[*first].span.token.start..places[*last].span.token.end,
+            )
+        } else {
+            let end: usize = places[last_of_bar].span.token.end;
+            (places[last_of_bar].part_index, end..end)
+        };
+    let bars: &str = &in_text.parts[part_index].bars;
+    let (range, text): (Range<usize>, String) = if rests.is_empty() {
+        // The space before the old rests goes with them.
+        (
+            bars[..range.start].trim_end().len()..range.end,
+            String::new(),
+        )
+    } else if range.is_empty() {
+        (range, format!(" {}", rests.join(" ")))
+    } else {
+        (range, rests.join(" "))
+    };
+    let (text_index, range) = in_line(in_text, part_index, &range);
+    TextEdit {
+        text_index,
+        range,
+        text,
+    }
 }
 
 /// Whether the selected notes can be wrapped: single notes of one bar,
@@ -315,7 +388,8 @@ fn check_wrappable(selected: &[ElementPlace], notes: &[&WrittenElement]) -> Resu
         .any(|place| place.span.form != ElementForm::Single)
     {
         return Err(String::from(
-            "the selection holds a function already. Unwrap it first ())",
+            "the selection holds a function already. Select notes outside it, or edit the \
+             function as text (E)",
         ));
     }
     if notes.iter().any(|element| element.tied_to_next) {
@@ -343,7 +417,7 @@ fn group_of(
                     "euclid spreads a note. Select a note, not a rest",
                 ));
             }
-            WrittenSound::FromSource => String::new(),
+            WrittenSound::FromSource => String::from("?"),
             WrittenSound::Plays(contents) => crate::line_text::contents_text(contents, spelling)
                 .map_err(|error| error.to_string())?,
         };

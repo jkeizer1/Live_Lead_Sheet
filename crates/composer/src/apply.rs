@@ -16,13 +16,13 @@
 
 use std::fmt;
 
-use note_spelling::chord_pitches::{chord_pitches, inverted_chord_pitches};
+use player::voicing::sounding_chord;
 use vocabulary::bar_meters::BarMeters;
-use vocabulary::key::Key;
 use vocabulary::numeral_standard::NumeralStandard;
 use vocabulary::pitch::Pitch;
 use vocabulary::rhythm_pattern::{ElementKind, ElementMarks, RhythmPattern};
-use vocabulary::song::ElementContents;
+use vocabulary::roman_chord::VoicedChord;
+use vocabulary::song::{ChordPlace, ElementContents};
 use vocabulary::time_signature::TimeSignature;
 
 use crate::line_bars::BarHarmony;
@@ -102,9 +102,9 @@ impl RhythmBars {
 pub enum ApplyTarget {
     /// The chords themselves: a harmony track.
     Chords,
-    /// The root of each chord, placed from the bass line's tonic in its
-    /// `tonic_octave`: a bass line.
-    Roots { tonic: Pitch },
+    /// The root of each chord, placed by the bass line's clef: a bass
+    /// line. An inversion gives its bass note, as a bass player reads C/E.
+    Roots { place: ChordPlace },
     /// Nothing before the colon: a rhythm line that takes its chords from
     /// the track's sample source.
     FromSource,
@@ -167,7 +167,6 @@ pub fn apply(
     bar_meters: &BarMeters,
     first_bar_index: usize,
     target: ApplyTarget,
-    key: Option<Key>,
     numeral_standard: Option<NumeralStandard>,
 ) -> Result<Applied, ApplyError> {
     let mut bars: Vec<WrittenBar> = Vec::with_capacity(harmony.len());
@@ -213,7 +212,6 @@ pub fn apply(
                     Some(contents) => WrittenSound::Plays(played(
                         &contents,
                         target,
-                        key,
                         numeral_standard,
                         bar_number,
                     )?),
@@ -268,40 +266,30 @@ pub fn apply(
 pub(crate) fn played(
     contents: &ElementContents,
     target: ApplyTarget,
-    key: Option<Key>,
     numeral_standard: Option<NumeralStandard>,
     bar_number: usize,
 ) -> Result<ElementContents, ApplyError> {
-    let ApplyTarget::Roots { tonic } = target else {
+    let ApplyTarget::Roots { place } = target else {
         return Ok(contents.clone());
     };
-    let no_key = || ApplyError::NoRoot {
-        bar_number,
-        why: String::from("the section has no key"),
+    // The bass of the chord: its root, or the inversion's bass note,
+    // placed by the bass line's clef in the section's own key and moved
+    // with its notes. Its open voicing and octave shift are the harmony
+    // line's, not the bass line's.
+    let bass_of = |voiced: VoicedChord| -> Result<Option<Pitch>, ApplyError> {
+        let plain: VoicedChord =
+            VoicedChord::plain(voiced.chord()).with_inversion(voiced.inversion());
+        Ok(sounding_chord(plain, place, numeral_standard)
+            .map_err(|error| ApplyError::NoRoot {
+                bar_number,
+                why: error.to_string(),
+            })?
+            .first()
+            .copied())
     };
     let root: Option<Pitch> = match contents {
-        ElementContents::Chord(chord) | ElementContents::ChordWithNotes { chord, .. } => {
-            let key: Key = key.ok_or_else(no_key)?;
-            chord_pitches(*chord, key, numeral_standard, tonic)
-                .map_err(|error| ApplyError::NoRoot {
-                    bar_number,
-                    why: error.to_string(),
-                })?
-                .first()
-                .copied()
-        }
-        ElementContents::InvertedChord { chord, inversion } => {
-            // The bass of an inversion is its lowest note, as a bass player
-            // reads C/E.
-            let key: Key = key.ok_or_else(no_key)?;
-            inverted_chord_pitches(*chord, key, numeral_standard, tonic, *inversion)
-                .map_err(|error| ApplyError::NoRoot {
-                    bar_number,
-                    why: error.to_string(),
-                })?
-                .first()
-                .copied()
-        }
+        ElementContents::Chord(voiced) => bass_of(*voiced)?,
+        ElementContents::ChordWithNotes { chord, .. } => bass_of(VoicedChord::plain(*chord))?,
         ElementContents::Notes(notes) => notes.first().copied(),
         ElementContents::Dynamic(_) | ElementContents::Cue(_) => None,
     };
@@ -318,7 +306,6 @@ pub(crate) fn played(
 pub fn source_bars(
     harmony: &[BarHarmony],
     target: ApplyTarget,
-    key: Option<Key>,
     numeral_standard: Option<NumeralStandard>,
 ) -> Vec<Vec<ElementContents>> {
     harmony
@@ -328,7 +315,7 @@ pub fn source_bars(
             bar.changes
                 .iter()
                 .filter_map(|change| {
-                    played(&change.contents, target, key, numeral_standard, index + 1).ok()
+                    played(&change.contents, target, numeral_standard, index + 1).ok()
                 })
                 .collect()
         })
@@ -342,7 +329,7 @@ mod tests {
     use crate::line_text::{NoteSpelling, line_text};
     use song_text::contents_text::parse_chord;
     use song_text::rhythm_library::{RhythmLibraryEntry, parse_rhythm_library};
-    use vocabulary::key::Mode;
+    use vocabulary::key::{Key, Mode};
     use vocabulary::pitch::{Accidental, NoteLetter, NoteName};
 
     const LIBRARY: &str =
@@ -375,16 +362,8 @@ mod tests {
     fn written(target: ApplyTarget, rhythm_name: &str) -> String {
         let meters: BarMeters = BarMeters::uniform(TimeSignature::new(4, 4).unwrap());
         let harmony: Vec<BarHarmony> = harmony_of_progression(&ii_v(), &meters, 0, 1);
-        let applied: Applied = apply(
-            &rhythm(rhythm_name),
-            &harmony,
-            &meters,
-            0,
-            target,
-            Some(c_major()),
-            None,
-        )
-        .unwrap();
+        let applied: Applied =
+            apply(&rhythm(rhythm_name), &harmony, &meters, 0, target, None).unwrap();
         line_text("", "line \"X\"", &applied.bars, NoteSpelling::NoteNames)
             .unwrap()
             .join("\n")
@@ -400,7 +379,11 @@ mod tests {
         assert_eq!(
             written(
                 ApplyTarget::Roots {
-                    tonic: Pitch::new(NoteName::new(NoteLetter::C, Accidental::Natural), 2)
+                    place: ChordPlace {
+                        clef: vocabulary::song::Clef::Bass,
+                        own_key: c_major(),
+                        transposition: vocabulary::transposition::Transposition::none(c_major()),
+                    }
                 },
                 "Rest, half, quarter"
             ),
@@ -408,11 +391,11 @@ mod tests {
         );
         assert_eq!(
             written(ApplyTarget::Chords, "Quarter-note pulses"),
-            "line \"X\"  | ii7:q> / V7 / |"
+            "line \"X\"  | ii7:q> /:q V7:q /:q |"
         );
         assert_eq!(
             written(ApplyTarget::FromSource, "Quarter-note pulses"),
-            "line \"X\"  | :q> :q :q :q |"
+            "line \"X\"  | ?:q> ?:q ?:q ?:q |"
         );
     }
 
@@ -426,7 +409,6 @@ mod tests {
             &meters,
             0,
             ApplyTarget::Chords,
-            Some(c_major()),
             None,
         )
         .unwrap();

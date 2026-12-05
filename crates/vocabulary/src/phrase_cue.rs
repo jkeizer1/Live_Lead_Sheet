@@ -183,12 +183,13 @@ mod tests {
     fn transport_cue_is_made() {
         let cue: PhraseCue = PhraseCue::new(
             "Start SQ-1",
-            ScorePosition::from_ticks(20_160),
+            // The start of bar 2 of 4/4.
+            ScorePosition::from_ticks(crate::ticks::TICKS_PER_WHOLE_NOTE),
             port(),
             ControlCueMessage::Transport(TransportMessage::Start),
         )
         .unwrap();
-        assert_eq!(cue.position().ticks(), 20_160);
+        assert_eq!(cue.position().ticks(), crate::ticks::TICKS_PER_WHOLE_NOTE);
         assert_eq!(cue.port().as_str(), "SQ-1");
     }
 

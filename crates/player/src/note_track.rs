@@ -318,6 +318,12 @@ mod tests {
     use vocabulary::rhythm_pattern::{AccentLevel, ElementMarks, RhythmElement};
     use vocabulary::time_signature::TimeSignature;
 
+    const WHOLE_TICKS: u64 = vocabulary::ticks::TICKS_PER_WHOLE_NOTE;
+    const HALF_TICKS: u64 = vocabulary::ticks::TICKS_PER_HALF_NOTE;
+    const QUARTER_TICKS: u64 = vocabulary::ticks::TICKS_PER_QUARTER_NOTE;
+    const EIGHTH_TICKS: u64 = vocabulary::ticks::TICKS_PER_EIGHTH_NOTE;
+    const DOTTED_QUARTER_TICKS: u64 = 3 * EIGHTH_TICKS;
+
     fn four_four() -> TimeSignature {
         TimeSignature::new(4, 4).unwrap()
     }
@@ -376,21 +382,39 @@ mod tests {
             four_four(),
             1,
             vec![
-                element(0, 7560, ElementKind::Sounding, accent, false),
-                element(7560, 2520, ElementKind::Sounding, ElementMarks::NONE, false),
-                element(10_080, 10_080, ElementKind::Rest, ElementMarks::NONE, false),
+                element(
+                    0,
+                    DOTTED_QUARTER_TICKS,
+                    ElementKind::Sounding,
+                    accent,
+                    false,
+                ),
+                element(
+                    DOTTED_QUARTER_TICKS,
+                    EIGHTH_TICKS,
+                    ElementKind::Sounding,
+                    ElementMarks::NONE,
+                    false,
+                ),
+                element(
+                    HALF_TICKS,
+                    HALF_TICKS,
+                    ElementKind::Rest,
+                    ElementMarks::NONE,
+                    false,
+                ),
             ],
         )
         .unwrap();
-        let track: NoteTrack = track_of(&charleston, 40_320).unwrap();
+        let track: NoteTrack = track_of(&charleston, 2 * WHOLE_TICKS).unwrap();
         // The written lengths are the gate lengths.
         assert_eq!(
             starts_lengths_velocities(&track),
             vec![
-                (0, 7560, 127),
-                (7560, 2520, 64),
-                (20_160, 7560, 127),
-                (27_720, 2520, 64)
+                (0, DOTTED_QUARTER_TICKS, 127),
+                (DOTTED_QUARTER_TICKS, EIGHTH_TICKS, 64),
+                (WHOLE_TICKS, DOTTED_QUARTER_TICKS, 127),
+                (WHOLE_TICKS + DOTTED_QUARTER_TICKS, EIGHTH_TICKS, 64)
             ]
         );
     }
@@ -403,28 +427,43 @@ mod tests {
             four_four(),
             2,
             vec![
-                element(0, 17_640, ElementKind::Rest, ElementMarks::NONE, false),
                 element(
-                    17_640,
-                    2520,
+                    0,
+                    WHOLE_TICKS - EIGHTH_TICKS,
+                    ElementKind::Rest,
+                    ElementMarks::NONE,
+                    false,
+                ),
+                element(
+                    WHOLE_TICKS - EIGHTH_TICKS,
+                    EIGHTH_TICKS,
                     ElementKind::Sounding,
                     ElementMarks::NONE,
                     true,
                 ),
                 element(
-                    20_160,
-                    5040,
+                    WHOLE_TICKS,
+                    QUARTER_TICKS,
                     ElementKind::Sounding,
                     ElementMarks::NONE,
                     false,
                 ),
-                element(25_200, 15_120, ElementKind::Rest, ElementMarks::NONE, false),
+                element(
+                    WHOLE_TICKS + QUARTER_TICKS,
+                    3 * QUARTER_TICKS,
+                    ElementKind::Rest,
+                    ElementMarks::NONE,
+                    false,
+                ),
             ],
         )
         .unwrap();
-        let track: NoteTrack = track_of(&anticipation, 40_320).unwrap();
-        // 2520 ticks + 5040 ticks = 7560 ticks, one note.
-        assert_eq!(starts_lengths_velocities(&track), vec![(17_640, 7560, 64)]);
+        let track: NoteTrack = track_of(&anticipation, 2 * WHOLE_TICKS).unwrap();
+        // An eighth and a quarter: one note, a dotted quarter long.
+        assert_eq!(
+            starts_lengths_velocities(&track),
+            vec![(WHOLE_TICKS - EIGHTH_TICKS, DOTTED_QUARTER_TICKS, 64)]
+        );
     }
 
     #[test]
@@ -435,10 +474,10 @@ mod tests {
             four_four(),
             1,
             vec![
-                element(0, 10_080, ElementKind::Sounding, staccato, false),
+                element(0, HALF_TICKS, ElementKind::Sounding, staccato, false),
                 element(
-                    10_080,
-                    10_080,
+                    HALF_TICKS,
+                    HALF_TICKS,
                     ElementKind::Sounding,
                     ElementMarks::NONE,
                     false,
@@ -446,11 +485,16 @@ mod tests {
             ],
         )
         .unwrap();
-        // A stretch of 15000 ticks cuts the second note at 15000 - 10080 = 4920 ticks.
-        let track: NoteTrack = track_of(&notes, 15_000).unwrap();
+        // A stretch that ends off the beat, 120 ticks before beat 4, cuts the
+        // second note there.
+        let stretch_ticks: u64 = 3 * QUARTER_TICKS - 120;
+        let track: NoteTrack = track_of(&notes, stretch_ticks).unwrap();
         assert_eq!(
             starts_lengths_velocities(&track),
-            vec![(0, 5040, 64), (10_080, 4920, 64)]
+            vec![
+                (0, QUARTER_TICKS, 64),
+                (HALF_TICKS, stretch_ticks - HALF_TICKS, 64)
+            ]
         );
     }
 
@@ -467,28 +511,28 @@ mod tests {
             vec![
                 element(
                     0,
-                    5040,
+                    QUARTER_TICKS,
                     ElementKind::Sounding,
                     marked(AccentLevel::Accent),
                     false,
                 ),
                 element(
-                    5040,
-                    5040,
+                    QUARTER_TICKS,
+                    QUARTER_TICKS,
                     ElementKind::Sounding,
                     marked(AccentLevel::Marcato),
                     false,
                 ),
                 element(
-                    10_080,
-                    5040,
+                    2 * QUARTER_TICKS,
+                    QUARTER_TICKS,
                     ElementKind::Sounding,
                     marked(AccentLevel::Soft),
                     false,
                 ),
                 element(
-                    15_120,
-                    5040,
+                    3 * QUARTER_TICKS,
+                    QUARTER_TICKS,
                     ElementKind::Sounding,
                     marked(AccentLevel::Softer),
                     false,
@@ -496,14 +540,14 @@ mod tests {
             ],
         )
         .unwrap();
-        let track: NoteTrack = track_of(&rhythm, 20_160).unwrap();
+        let track: NoteTrack = track_of(&rhythm, WHOLE_TICKS).unwrap();
         assert_eq!(
             starts_lengths_velocities(&track),
             vec![
-                (0, 5040, 127),
-                (5040, 5040, 111),
-                (10_080, 5040, 40),
-                (15_120, 5040, 17),
+                (0, QUARTER_TICKS, 127),
+                (QUARTER_TICKS, QUARTER_TICKS, 111),
+                (2 * QUARTER_TICKS, QUARTER_TICKS, 40),
+                (3 * QUARTER_TICKS, QUARTER_TICKS, 17),
             ]
         );
     }

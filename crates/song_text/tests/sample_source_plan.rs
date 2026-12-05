@@ -33,8 +33,12 @@ const CHORD_WITHOUT_LENGTH: &str = include_str!(
 );
 
 /// Ticks in a quarter note, and in a 4/4 bar.
-const QUARTER: u64 = 5040;
+const QUARTER: u64 = vocabulary::ticks::TICKS_PER_QUARTER_NOTE;
 const BAR: u64 = 4 * QUARTER;
+/// A source bar of three chords gives each a third of the bar.
+const THIRD_OF_BAR: u64 = BAR / 3;
+/// Where the third chord (V) of the shared bar starts, from the bar's start.
+const V_START: u64 = 2 * THIRD_OF_BAR;
 
 // The sections of sample_source_cases.song: (index, first bar counted from 0,
 // number of bars).
@@ -83,7 +87,7 @@ fn case_keys_notes((first_bar, bar_count): (u64, u64)) -> Vec<TimedNote> {
 
 #[test]
 fn a_source_bar_is_shared_evenly_between_its_elements() {
-    // 20160 ticks/bar ÷ 3 = 6720 ticks each.
+    // A third of the bar each.
     let source: Line = source_line(SHARED_BAR);
     let places: Vec<(u64, u64)> = source
         .elements()
@@ -99,9 +103,9 @@ fn a_source_bar_is_shared_evenly_between_its_elements() {
         places,
         vec![
             (0, BAR),
-            (BAR, 6720),
-            (BAR + 6720, 6720),
-            (BAR + 13_440, 6720)
+            (BAR, THIRD_OF_BAR),
+            (BAR + THIRD_OF_BAR, THIRD_OF_BAR),
+            (BAR + V_START, THIRD_OF_BAR)
         ]
     );
 }
@@ -116,19 +120,20 @@ fn an_element_over_one_chord_is_one_stretch() {
 
 #[test]
 fn an_element_follows_the_source_when_it_changes_while_sounding() {
-    // A half note from beat 3 of bar 2 (10080 ticks into the bar) runs from
-    // the second IV into V, which starts 13440 ticks into the bar.
+    // A half note from beat 3 of bar 2 runs from the second IV into V, which
+    // starts two thirds of the way into the bar.
     let source: Line = source_line(SHARED_BAR);
     let start_ticks: u64 = BAR + 2 * QUARTER;
     let stretches: Vec<HeldStretch> = held_stretches(&source, start_ticks, 2 * QUARTER);
     assert_eq!(stretches.len(), 2, "{stretches:?}");
+    let on_iv_ticks: u64 = V_START - 2 * QUARTER;
     assert_eq!(
         (stretches[0].start_ticks, stretches[0].length_ticks),
-        (start_ticks, 3360)
+        (start_ticks, on_iv_ticks)
     );
     assert_eq!(
         (stretches[1].start_ticks, stretches[1].length_ticks),
-        (BAR + 13_440, 2 * QUARTER - 3360)
+        (BAR + V_START, 2 * QUARTER - on_iv_ticks)
     );
     assert_ne!(stretches[0].contents, stretches[1].contents);
 }
@@ -136,15 +141,15 @@ fn an_element_follows_the_source_when_it_changes_while_sounding() {
 #[test]
 fn the_same_chord_twice_is_not_a_change() {
     let source: Line = source_line(SHARED_BAR);
-    let stretches: Vec<HeldStretch> = held_stretches(&source, BAR, 13_440);
+    let stretches: Vec<HeldStretch> = held_stretches(&source, BAR, V_START);
     assert_eq!(stretches.len(), 1, "{stretches:?}");
-    assert_eq!(stretches[0].length_ticks, 13_440);
+    assert_eq!(stretches[0].length_ticks, V_START);
 }
 
 #[test]
 fn an_element_takes_the_chord_held_when_it_starts() {
-    // A quarter note on beat 4 of bar 2 is inside V, which started at 13440
-    // ticks into the bar.
+    // A quarter note on beat 4 of bar 2 is inside V, which started two
+    // thirds of the way into the bar.
     let source: Line = source_line(SHARED_BAR);
     let start_ticks: u64 = BAR + 3 * QUARTER;
     let stretches: Vec<HeldStretch> = held_stretches(&source, start_ticks, QUARTER);
@@ -197,8 +202,8 @@ fn the_keys_follow_the_chord_source_and_split_where_it_changes() {
             // Bar 2, IV IV V: a half note on IV, then a half note that
             // starts on IV and moves to V a third of the way into the bar.
             (BAR, 2 * QUARTER),
-            (BAR + 2 * QUARTER, 3360),
-            (BAR + 13_440, 2 * QUARTER - 3360),
+            (BAR + 2 * QUARTER, V_START - 2 * QUARTER),
+            (BAR + V_START, 4 * QUARTER - V_START),
             // Bar 3, vi: four quarter notes.
             (2 * BAR, QUARTER),
             (2 * BAR + QUARTER, QUARTER),
@@ -227,8 +232,8 @@ fn the_chord_before_and_after_the_change_is_the_one_the_source_holds() {
     // F4 and G4.
     assert_eq!(notes_at(0), vec![60, 64, 67]);
     assert_eq!(notes_at(BAR + 2 * QUARTER), notes_at(BAR));
-    assert_ne!(notes_at(BAR + 13_440), notes_at(BAR + 2 * QUARTER));
-    assert_eq!(notes_at(BAR + 13_440), notes_at(3 * BAR));
+    assert_ne!(notes_at(BAR + V_START), notes_at(BAR + 2 * QUARTER));
+    assert_eq!(notes_at(BAR + V_START), notes_at(3 * BAR));
 }
 
 #[test]
@@ -241,9 +246,9 @@ fn a_mono_bass_follows_its_note_source() {
         .map(|note: &TimedNote| (note.start_ticks, note.note.value()))
         .collect();
     // C2 on each beat of bar 1. Bar 2 is F2 F2 G2, a third of the bar each
-    // (G2 starts 13440 ticks in). Beats 1 and 2 are inside F2. Beat 3 starts
-    // at 10080 ticks inside the second F2 and runs into G2, so it splits at
-    // 13440 ticks. Beat 4 is inside G2. The Demo studio's octave_offset is 1
+    // (G2 starts two thirds in). Beats 1 and 2 are inside F2. Beat 3 starts
+    // inside the second F2 and runs into G2, so it splits where G2 starts.
+    // Beat 4 is inside G2. The Demo studio's octave_offset is 1
     // octaves, so C2 (MIDI 36) sounds as 48, F2 (41) as 53 and G2 (43) as 55.
     assert_eq!(
         first_pass,
@@ -255,7 +260,7 @@ fn a_mono_bass_follows_its_note_source() {
             (BAR, 53),
             (BAR + QUARTER, 53),
             (BAR + 2 * QUARTER, 53),
-            (BAR + 13_440, 55),
+            (BAR + V_START, 55),
             (BAR + 3 * QUARTER, 55),
         ]
     );
@@ -406,10 +411,10 @@ fn a_rest_on_the_rhythm_line_closes_the_gate_so_a_change_inside_it_is_not_heard(
 fn a_tied_rhythm_element_samples_once_then_holds_one_gate_and_follows_the_source() {
     // Two tied half notes make one whole-bar note over IV IV V. It samples
     // the source once, at its start, and the tie adds no second start: the
-    // only other note is the follow to V at 13440 ticks into the bar.
+    // only other note is the follow to V, two thirds of the way into the bar.
     assert_eq!(
         places(&case_keys_notes(TIED_HALF_NOTES)),
-        vec![(0, 13_440), (13_440, BAR - 13_440)]
+        vec![(0, V_START), (V_START, BAR - V_START)]
     );
 }
 
@@ -435,10 +440,10 @@ fn slash_bass(first_bar: u64, bar_count: u64) -> Vec<(u64, u8)> {
 }
 
 #[test]
-fn a_slash_on_a_rhythm_line_samples_the_source_again() {
-    // `:q / / /` over D2 A2 F2 D2, then `:w` over G2. The Bass octave_offset
-    // is 1 octave: D2 (MIDI 38) sounds as 50, A2 (45) as 57, F2 (41) as 53,
-    // G2 (43) as 55. Each `/` takes what the source holds at its own place.
+fn each_rhythm_element_samples_the_source_at_its_own_place() {
+    // `?:q ?:q ?:q ?:q` over D2 A2 F2 D2, then `?:w` over G2. The Bass
+    // octave_offset is 1 octave: D2 (MIDI 38) sounds as 50, A2 (45) as 57,
+    // F2 (41) as 53, G2 (43) as 55.
     assert_eq!(
         slash_bass(0, 2),
         vec![
@@ -452,9 +457,9 @@ fn a_slash_on_a_rhythm_line_samples_the_source_again() {
 }
 
 #[test]
-fn a_slash_after_a_written_note_plays_that_note_again() {
-    // `G3:q / :q /` over D2 A2 F2 D2: G3 (MIDI 55, sounds as 67) twice, then
-    // `:q` samples F2 (53) and the `/` after it samples D2 (50).
+fn a_written_note_on_a_rhythm_line_plays_itself() {
+    // `-P4:q -P4:q ?:q ?:q` over D2 A2 F2 D2: G3 (MIDI 55, sounds as 67)
+    // twice, then the two `?:q` sample F2 (53) and D2 (50).
     assert_eq!(
         slash_bass(2, 1),
         vec![(0, 67), (QUARTER, 67), (2 * QUARTER, 53), (3 * QUARTER, 50)]
@@ -462,12 +467,11 @@ fn a_slash_after_a_written_note_plays_that_note_again() {
 }
 
 #[test]
-fn a_slash_first_on_a_rhythm_line_is_refused() {
+fn a_slash_on_a_rhythm_line_is_refused() {
     let errors: Vec<String> = errors_of(SLASH_FIRST_FILE, SLASH_FIRST);
     assert_eq!(errors.len(), 1, "{errors:?}");
     assert!(
-        errors[0].contains("a / plays the note before it")
-            && errors[0].contains(":q to take it from a sample_source line"),
+        errors[0].contains("a / repeats a chord only, not a rhythm element. Write ?:q again"),
         "{}",
         errors[0]
     );

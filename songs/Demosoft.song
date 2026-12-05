@@ -31,6 +31,6 @@ song_composition_close
 
 section "Verse"
   key C major  meter 4/4  tempo 140 beats/min
-  line "Keys"  tonic_octave 4  | I:h /                  | V  /                |  vi /          | -m2:w       |
-  line "Beat"  | C4:q< / / / | C4:q<< / / / | C4:q / / / | C4:q> / / / |
+  line "Keys"  | I:h /:h                  | V:h  /:h                |  vi:h /:h          | B3:w       |
+  line "Beat"  | C4:q< C4:q C4:q C4:q | C4:q<< C4:q C4:q C4:q | C4:q C4:q C4:q C4:q | C4:q> C4:q C4:q C4:q |
 

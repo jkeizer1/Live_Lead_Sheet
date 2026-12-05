@@ -1,5 +1,5 @@
 # Read by crates/composer (session/edit_tests.rs, the tests of F3 bar editing).
-# One section per case, found by its name: lengths, rests, kept text (a comment, a function, repeat signs), bars, a second key, an empty track.
+# One section per case, found by its name: lengths, rests, kept text (a comment, a function, repeat signs), bars, a second key, a track of rests not yet composed.
 song "Bar editing"
 
 track "Clock"
@@ -29,36 +29,37 @@ song_composition_close
 
 section "Lengths"  key C major
   meter 4/4
-  line "Keys"  tonic_octave 4  | I:w | V:w |
-  line "Bass"  tonic_octave 2  | P1:q P5 M3 P5 | P1:w |
+  line "Keys"  | I:w | V:w |
+  line "Bass"  | C2:q G2:q E2:q G2:q | C2:w |
 
 section "Rests"  key C major
   meter 4/4
-  line "Keys"  tonic_octave 4  | I:w |
-  line "Bass"  tonic_octave 2  | P1:q r:q r:h |
+  line "Keys"  | I:w |
+  line "Bass"  | C2:q r:q r:h |
 
 section "Kept"  key C major
   meter 4/4
-  line "Keys"  tonic_octave 4  | I:w | IV:w |
-  line "Bass"  tonic_octave 2  | trp(P1:q M3 P5) P5:h |
+  line "Keys"  | I:w | IV:w |
+  line "Bass"  | trp(C2:q E2:q G2:q) G2:h |
 # a comment between the text lines of the bass line, which stays
-                               | P4:q / / / |
+               | F2:q F2:q F2:q F2:q |
 
 section "Repeated"  key C major
   meter 4/4
-  line "Keys"  tonic_octave 4  |% I:w | V:w %|
-  line "Bass"  tonic_octave 2  |% P1:h P5 | P5:w %|
+  line "Keys"  |% I:w | V:w %|
+  line "Bass"  |% C2:h G2:h | G2:w %|
 
 section "Bars"  key C major
   meter 4/4
-  line "Keys"  tonic_octave 4  | I:w | IV:w | V:w |
-  line "Bass"  tonic_octave 2  | P1:w | P4:h / | P5:w |
+  line "Keys"  | I:w | IV:w | V:w |
+  line "Bass"  | C2:w | F2:h F2:h | G2:w |
 
 section "In G"  key G major
   meter 4/4
-  line "Keys"  tonic_octave 4  | I:w |
-  line "Bass"  tonic_octave 2  | P1:h M3 |
+  line "Keys"  | I:w |
+  line "Bass"  | G2:h B2:h |
 
 section "Empty"  key C major
   meter 4/4
-  line "Keys"  tonic_octave 4  | I:w |
+  line "Keys"  | I:w |
+  line "Bass"  | r:w |

@@ -26,8 +26,12 @@ use vocabulary::score_position::ScorePosition;
 
 use crate::note_track::{NoteTrack, TimedNote};
 
-/// 5040 ticks/q ÷ 24 clock pulses/q.
-pub const TICKS_PER_CLOCK_PULSE: u64 = 210;
+/// The MIDI Timing Clock (F8) sends 24 clock pulses per quarter note.
+const CLOCK_PULSES_PER_QUARTER_NOTE: u64 = 24;
+
+/// 5040 ticks/q ÷ 24 clock pulses/q = 210 ticks/clock pulse.
+pub const TICKS_PER_CLOCK_PULSE: u64 =
+    vocabulary::ticks::TICKS_PER_QUARTER_NOTE / CLOCK_PULSES_PER_QUARTER_NOTE;
 
 /// One MIDI message to send.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -361,6 +365,12 @@ mod tests {
     use super::*;
     use vocabulary::time_signature::TimeSignature;
 
+    const WHOLE_TICKS: u64 = vocabulary::ticks::TICKS_PER_WHOLE_NOTE;
+    const HALF_TICKS: u64 = vocabulary::ticks::TICKS_PER_HALF_NOTE;
+    const QUARTER_TICKS: u64 = vocabulary::ticks::TICKS_PER_QUARTER_NOTE;
+    const EIGHTH_TICKS: u64 = vocabulary::ticks::TICKS_PER_EIGHTH_NOTE;
+    const SIXTEENTH_TICKS: u64 = vocabulary::ticks::TICKS_PER_SIXTEENTH_NOTE;
+
     fn port(name: &str) -> OutputPortName {
         OutputPortName::new(name).unwrap()
     }
@@ -374,7 +384,7 @@ mod tests {
         let notes: Vec<TimedNote> = (0..4)
             .map(|beat_index: u64| TimedNote {
                 start_ticks: beat_index * four_four().beat_length().ticks(),
-                length_ticks: 1260,
+                length_ticks: SIXTEENTH_TICKS,
                 note: NoteNumber::new(60).unwrap(),
                 velocity: Velocity::new(if beat_index == 0 { 127 } else { 64 }).unwrap(),
                 legato_to_next: false,
@@ -395,14 +405,14 @@ mod tests {
             &port("Clock"),
             &[four_notes()],
             &[],
-            ScoreLength::from_ticks(20_160),
+            ScoreLength::from_ticks(WHOLE_TICKS),
         )
         .unwrap();
         let clock_pulses: usize = events
             .iter()
             .filter(|event: &&ScheduledEvent| event.action == OutputAction::ClockPulse)
             .count();
-        // 20160 ticks ÷ 210 ticks/clock pulse = 96 clock pulses.
+        // 1 w × 4 q/w × 24 clock pulses/q = 96 clock pulses.
         assert_eq!(clock_pulses, 96);
         let velocities: Vec<u8> = events
             .iter()
@@ -418,7 +428,7 @@ mod tests {
     fn start_comes_before_the_clock_pulse_at_the_same_position() {
         let start: PhraseCue = PhraseCue::new(
             "Start SQ-1",
-            ScorePosition::from_ticks(20_160),
+            ScorePosition::from_ticks(WHOLE_TICKS),
             port("SQ-1"),
             ControlCueMessage::Transport(TransportMessage::Start),
         )
@@ -429,8 +439,8 @@ mod tests {
             port("Beat pulse"),
             MidiChannel::new(15).unwrap(),
             vec![TimedNote {
-                start_ticks: 20_160,
-                length_ticks: 1260,
+                start_ticks: WHOLE_TICKS,
+                length_ticks: SIXTEENTH_TICKS,
                 note: NoteNumber::new(60).unwrap(),
                 velocity: Velocity::new(127).unwrap(),
                 legato_to_next: false,
@@ -441,12 +451,12 @@ mod tests {
             &port("Clock"),
             &[next_bar],
             &[cues],
-            ScoreLength::from_ticks(40_320),
+            ScoreLength::from_ticks(2 * WHOLE_TICKS),
         )
         .unwrap();
         let at_bar_2: Vec<OutputAction> = events
             .iter()
-            .filter(|event: &&ScheduledEvent| event.position.ticks() == 20_160)
+            .filter(|event: &&ScheduledEvent| event.position.ticks() == WHOLE_TICKS)
             .map(|event: &ScheduledEvent| event.action)
             .collect();
         assert_eq!(
@@ -465,9 +475,11 @@ mod tests {
 
     #[test]
     fn a_note_reaching_past_the_end_is_cut_and_one_after_it_is_left_out() {
+        // Lengths off the beat on purpose: a note starting 120 ticks before
+        // beat 4 and nearly a half note long reaches past the bar's end.
         let note = |start_ticks: u64| TimedNote {
             start_ticks,
-            length_ticks: 10_000,
+            length_ticks: HALF_TICKS - 80,
             note: NoteNumber::new(60).unwrap(),
             velocity: Velocity::new(64).unwrap(),
             legato_to_next: false,
@@ -476,14 +488,14 @@ mod tests {
             "Beat",
             port("Beat pulse"),
             MidiChannel::new(15).unwrap(),
-            vec![note(15_000), note(20_160)],
+            vec![note(3 * QUARTER_TICKS - 120), note(WHOLE_TICKS)],
         )
         .unwrap();
         let events: Vec<ScheduledEvent> = schedule(
             &port("Clock"),
             &[track],
             &[],
-            ScoreLength::from_ticks(20_160),
+            ScoreLength::from_ticks(WHOLE_TICKS),
         )
         .unwrap();
         let offs: Vec<u64> = events
@@ -491,14 +503,14 @@ mod tests {
             .filter(|event: &&ScheduledEvent| matches!(event.action, OutputAction::NoteOff { .. }))
             .map(|event: &ScheduledEvent| event.position.ticks())
             .collect();
-        assert_eq!(offs, vec![20_160]);
+        assert_eq!(offs, vec![WHOLE_TICKS]);
     }
 
     #[test]
     fn a_note_off_comes_before_the_same_note_on_at_one_position() {
         let note = |start_ticks: u64| TimedNote {
             start_ticks,
-            length_ticks: 5040,
+            length_ticks: QUARTER_TICKS,
             note: NoteNumber::new(60).unwrap(),
             velocity: Velocity::new(64).unwrap(),
             legato_to_next: false,
@@ -507,32 +519,32 @@ mod tests {
             "Bass",
             port("Bass"),
             MidiChannel::new(2).unwrap(),
-            vec![note(0), note(5040)],
+            vec![note(0), note(QUARTER_TICKS)],
         )
         .unwrap();
         let events: Vec<ScheduledEvent> = schedule(
             &port("Clock"),
             &[track],
             &[],
-            ScoreLength::from_ticks(10_080),
+            ScoreLength::from_ticks(HALF_TICKS),
         )
         .unwrap();
-        let at_5040: Vec<&OutputAction> = events
+        let at_beat_2: Vec<&OutputAction> = events
             .iter()
             .filter(|event: &&ScheduledEvent| {
-                event.position.ticks() == 5040 && event.action != OutputAction::ClockPulse
+                event.position.ticks() == QUARTER_TICKS && event.action != OutputAction::ClockPulse
             })
             .map(|event: &ScheduledEvent| &event.action)
             .collect();
-        assert!(matches!(at_5040[0], OutputAction::TouchingNoteOff { .. }));
-        assert!(matches!(at_5040[1], OutputAction::NoteOn { .. }));
+        assert!(matches!(at_beat_2[0], OutputAction::TouchingNoteOff { .. }));
+        assert!(matches!(at_beat_2[1], OutputAction::NoteOn { .. }));
     }
 
     #[test]
     fn a_note_off_where_no_note_starts_is_a_plain_note_off() {
         let note = |start_ticks: u64| TimedNote {
             start_ticks,
-            length_ticks: 2520,
+            length_ticks: EIGHTH_TICKS,
             note: NoteNumber::new(60).unwrap(),
             velocity: Velocity::new(64).unwrap(),
             legato_to_next: false,
@@ -541,14 +553,14 @@ mod tests {
             "Bass",
             port("Bass"),
             MidiChannel::new(2).unwrap(),
-            vec![note(0), note(5040)],
+            vec![note(0), note(QUARTER_TICKS)],
         )
         .unwrap();
         let events: Vec<ScheduledEvent> = schedule(
             &port("Clock"),
             &[track],
             &[],
-            ScoreLength::from_ticks(10_080),
+            ScoreLength::from_ticks(HALF_TICKS),
         )
         .unwrap();
         let offs: Vec<(u64, bool)> = events
@@ -559,14 +571,17 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(offs, vec![(2520, false), (7560, false)]);
+        assert_eq!(
+            offs,
+            vec![(EIGHTH_TICKS, false), (QUARTER_TICKS + EIGHTH_TICKS, false)]
+        );
     }
 
     #[test]
     fn a_touching_note_off_carries_the_note_start_and_the_studio_gap() {
         let note = |start_ticks: u64| TimedNote {
             start_ticks,
-            length_ticks: 5040,
+            length_ticks: QUARTER_TICKS,
             note: NoteNumber::new(60).unwrap(),
             velocity: Velocity::new(64).unwrap(),
             legato_to_next: false,
@@ -575,7 +590,7 @@ mod tests {
             "Bass",
             port("Bass"),
             MidiChannel::new(2).unwrap(),
-            vec![note(0), note(5040)],
+            vec![note(0), note(QUARTER_TICKS)],
         )
         .unwrap()
         .with_retrigger_gap(Duration::from_ms(8));
@@ -583,7 +598,7 @@ mod tests {
             &port("Clock"),
             &[track],
             &[],
-            ScoreLength::from_ticks(10_080),
+            ScoreLength::from_ticks(HALF_TICKS),
         )
         .unwrap();
         let touching: Vec<OutputAction> = events
@@ -597,8 +612,8 @@ mod tests {
             note_on_position: ScorePosition::from_ticks(0),
             retrigger_gap: Duration::from_ms(8),
         };
-        // The note ending at 10080 ticks, the end of the stretch, touches
-        // no note and stays a plain note-off.
+        // The note ending on beat 3, the end of the stretch, touches no
+        // note and stays a plain note-off.
         assert_eq!(touching, vec![expected]);
     }
 
@@ -610,7 +625,7 @@ mod tests {
             MidiChannel::new(2).unwrap(),
             vec![TimedNote {
                 start_ticks: 0,
-                length_ticks: 5040,
+                length_ticks: QUARTER_TICKS,
                 note: NoteNumber::new(60).unwrap(),
                 velocity: Velocity::new(64).unwrap(),
                 legato_to_next: false,
@@ -622,7 +637,7 @@ mod tests {
             &port("Clock"),
             &[track],
             &[],
-            ScoreLength::from_ticks(10_080),
+            ScoreLength::from_ticks(HALF_TICKS),
         )
         .unwrap();
         for event in &events {
@@ -643,7 +658,7 @@ mod tests {
     fn a_legato_note_off_follows_the_note_on_it_joins_and_takes_no_lead() {
         let note = |start_ticks: u64, pitch: u8, legato_to_next: bool| TimedNote {
             start_ticks,
-            length_ticks: 5040,
+            length_ticks: QUARTER_TICKS,
             note: NoteNumber::new(pitch).unwrap(),
             velocity: Velocity::new(64).unwrap(),
             legato_to_next,
@@ -654,19 +669,19 @@ mod tests {
             "Bass",
             port("Bass"),
             MidiChannel::new(2).unwrap(),
-            vec![note(0, 60, true), note(5040, 62, false)],
+            vec![note(0, 60, true), note(QUARTER_TICKS, 62, false)],
         )
         .unwrap();
         let events: Vec<ScheduledEvent> = schedule(
             &port("Clock"),
             &[track],
             &[],
-            ScoreLength::from_ticks(10_080),
+            ScoreLength::from_ticks(HALF_TICKS),
         )
         .unwrap();
-        let at_5040: Vec<(&str, u8)> = events
+        let at_beat_2: Vec<(&str, u8)> = events
             .iter()
-            .filter(|event: &&ScheduledEvent| event.position.ticks() == 5040)
+            .filter(|event: &&ScheduledEvent| event.position.ticks() == QUARTER_TICKS)
             .filter_map(|event: &ScheduledEvent| match event.action {
                 OutputAction::NoteOn { note, .. } => Some(("on", note.value())),
                 OutputAction::LegatoNoteOff { note, .. } => Some(("legato off", note.value())),
@@ -676,14 +691,15 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(at_5040, vec![("on", 62), ("legato off", 60)]);
+        assert_eq!(at_beat_2, vec![("on", 62), ("legato off", 60)]);
     }
 
     #[test]
     fn cue_past_the_end_is_refused() {
         let late: PhraseCue = PhraseCue::new(
             "Too late",
-            ScorePosition::from_ticks(40_321),
+            // 1 tick past the end of two bars.
+            ScorePosition::from_ticks(2 * WHOLE_TICKS + 1),
             port("SQ-1"),
             ControlCueMessage::Transport(TransportMessage::Stop),
         )
@@ -694,7 +710,7 @@ mod tests {
                 &port("Clock"),
                 &[],
                 &[track],
-                ScoreLength::from_ticks(40_320)
+                ScoreLength::from_ticks(2 * WHOLE_TICKS)
             )
             .is_err()
         );

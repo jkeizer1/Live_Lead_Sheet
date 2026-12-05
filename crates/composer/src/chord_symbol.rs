@@ -1,17 +1,17 @@
 //! A chord numeral named as a lead sheet names it, in a key (EFS-1.5a):
 //! `ii7` in C major is Dm7, `V7` in E♭ major is B♭7, `I` in its first
-//! inversion is C/E. The root's letter comes from the same spelling the
-//! staff uses (`note_spelling`), so the symbol and the noteheads agree.
+//! inversion is C/E. The root's letter comes from the same voicing the
+//! staff draws (`player::voicing`), so the symbol and the noteheads agree.
 
-use note_spelling::chord_pitches::{chord_pitches, inverted_chord_pitches};
-use player::voicing::VoicingError;
+use player::voicing::{VoicingError, placed_chord};
 use vocabulary::key::Key;
 use vocabulary::numeral_standard::NumeralStandard;
 use vocabulary::pitch::{Accidental, NoteName, Pitch};
-use vocabulary::roman_chord::{ChordKind, Inversion, RomanChord};
+use vocabulary::roman_chord::{ChordKind, RomanChord, VoicedChord};
+use vocabulary::song::Clef;
 
-/// Any octave does for naming: the letters are the same in every octave.
-const NAMING_OCTAVE: i8 = 4;
+/// Any clef does for naming: the letters are the same in every octave.
+const NAMING_CLEF: Clef = Clef::Treble;
 
 /// A note name with the music's own sharp and flat signs: F♯, B♭.
 #[must_use]
@@ -65,8 +65,12 @@ pub fn chord_symbol(
     key: Key,
     numeral_standard: Option<NumeralStandard>,
 ) -> Result<String, VoicingError> {
-    let naming_tonic: Pitch = Pitch::new(key.tonic(), NAMING_OCTAVE);
-    let pitches: Vec<Pitch> = chord_pitches(chord, key, numeral_standard, naming_tonic)?;
+    let pitches: Vec<Pitch> = placed_chord(
+        VoicedChord::plain(chord),
+        key,
+        numeral_standard,
+        NAMING_CLEF,
+    )?;
     Ok(match pitches.first() {
         Some(root) => format!(
             "{}{}",
@@ -77,26 +81,24 @@ pub fn chord_symbol(
     })
 }
 
-/// The symbol of a chord in an inversion: the chord, a slash, and the note
-/// in the bass (C/E).
+/// The symbol of a chord as its brackets voice it: in an inversion, the
+/// chord, a slash, and the note in the bass (C/E); otherwise the chord's
+/// own symbol, since an open voicing or an octave shift keeps the root
+/// lowest.
 ///
 /// # Errors
 ///
 /// When the chord cannot be voiced.
-pub fn inverted_chord_symbol(
-    chord: RomanChord,
-    inversion: Inversion,
+pub fn voiced_chord_symbol(
+    voiced: VoicedChord,
     key: Key,
     numeral_standard: Option<NumeralStandard>,
 ) -> Result<String, VoicingError> {
-    let name: String = chord_symbol(chord, key, numeral_standard)?;
-    let pitches: Vec<Pitch> = inverted_chord_pitches(
-        chord,
-        key,
-        numeral_standard,
-        Pitch::new(key.tonic(), NAMING_OCTAVE),
-        inversion,
-    )?;
+    let name: String = chord_symbol(voiced.chord(), key, numeral_standard)?;
+    if voiced.inversion().is_none() {
+        return Ok(name);
+    }
+    let pitches: Vec<Pitch> = placed_chord(voiced, key, numeral_standard, NAMING_CLEF)?;
     Ok(match pitches.first() {
         Some(bass) => format!("{name}/{}", note_name_text(bass.name())),
         None => name,
@@ -124,7 +126,7 @@ mod tests {
     use super::*;
     use vocabulary::key::Mode;
     use vocabulary::pitch::NoteLetter;
-    use vocabulary::roman_chord::ScaleDegree;
+    use vocabulary::roman_chord::{Inversion, ScaleDegree};
 
     #[test]
     fn symbols_follow_the_lead_sheet_convention() {
@@ -155,9 +157,11 @@ mod tests {
         let first: Inversion = Inversion::new(1, ChordKind::Major).unwrap();
         let i: RomanChord =
             RomanChord::new(Accidental::Natural, ScaleDegree::First, ChordKind::Major);
-        assert_eq!(
-            inverted_chord_symbol(i, first, c_major, None).unwrap(),
-            "C/E"
-        );
+        let i_first: VoicedChord = VoicedChord::plain(i).with_inversion(Some(first));
+        assert_eq!(voiced_chord_symbol(i_first, c_major, None).unwrap(), "C/E");
+        // An open voicing keeps the root lowest, so it adds no slash.
+        let i_open: VoicedChord =
+            VoicedChord::new(i, None, Some(vocabulary::roman_chord::OpenVoicing::Open), 0).unwrap();
+        assert_eq!(voiced_chord_symbol(i_open, c_major, None).unwrap(), "C");
     }
 }
