@@ -53,7 +53,7 @@ section "Verse1"
   key C major  meter 4/4  tempo 140 beats/min
 
 #                G                        Am
-  line "Piano"  | +8va vi[C3 E3 A3]:q.> IV:sx r:sx r:h | loco r:w | -8va vi:h>> vi:h loco | iii:e r:e r:q r:h | ii:q_ IV:q IV:q r:q |
+  line "Piano"  | +8va vi[C4 E4 A4]:q.> IV:sx r:sx r:h | loco r:w | -8va vi:h>> vi:h loco | iii:e r:e r:q r:h | ii:q_ IV:q IV:q r:q |
   line "Bass"  | A2:h F2:h | loco r:w | A2:h C3:h | r:w |
                | r:w |
   line "Beat"  | C4:q> C4:q C5:q> C5:q | r:w | C4:e> C5:e F5:e C5:e C5:e A4:e F4:e C4:e | r:w | r:w |

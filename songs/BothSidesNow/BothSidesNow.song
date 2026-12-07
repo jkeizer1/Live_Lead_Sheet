@@ -1,0 +1,84 @@
+# Demo song for the Live Lead Sheet: a two-bar count-in, then a two-bar
+# verse that plays twice. It names no port, channel or device; Demo.studio
+# says where each track goes.
+# Tossed 24 Nov 2026 (line 16): jim was here
+song "BothSidesNow"
+chord_numeral_standard key_dependent
+
+track "Piano"
+  type poly_voice
+  notes pitched
+  clef treble
+  lead 
+
+track "Melody"
+  type mono_voice
+  notes pitched
+  clef treble
+
+track "Beat"
+  type mono_voice
+  notes midi_note
+  clef treble
+
+track "Clock"
+  type clock_and_transport
+
+#track "Cues"
+#  type cue_control
+#  cue "Start SQ-1"  destination "SQ-1"  start
+
+song_composition
+  key C major  meter 4/4  tempo 130 beats/min
+  "Count-in"
+  "Verses-Line1"  use_song_key
+  "Verses-Line2"  use_song_key
+  "Verses-Line3"  use_song_key
+  "Versus-Clouds"  use_song_key
+  key G major
+  "Verses-Line1"  use_song_key
+  "Verses-Line2"  use_song_key
+  "Verses-Line3"  use_song_key
+  "Versus-Clouds"  use_song_key
+  key F major  tempo 100 beats/min
+  "Verses-Line1"  use_song_key
+  "Verses-Line2"  use_song_key
+  "Verses-Line3"  use_song_key
+  "Versus-Clouds"  use_song_key
+  key C major  tempo 80 beats/min
+  "Versus-Clouds"
+song_composition_close
+
+section "Count-in"  count-in
+  meter 4/4
+  line "Beat"  | C5:q> C4:q C3:q C2:q |
+  line "Piano"  | r:w |
+  line "Melody"  | r:w |
+
+# C – G – Am – F
+# G – Am
+
+section "Verses-Line1"
+  meter 4/4  key C major
+  line "Piano"  | I:w | IV:h I:h | I:h iii:h | vi:h vi7:h | IV:w |
+  line "Melody"  | G4:q^ G4:q<< F4:q<< E4:q<< | F4:e^ G4:q.<< C4:q<< r:e D4:e | E4:q G4:q G4:q B4:q | B4:e C5:q. C5:q. C5:e | C5:q E5:q F4:q G4:q |
+  line "Beat"  | r:w | r:w | r:w | r:w | r:w |
+
+section "Verses-Line2"
+  meter 4/4  key C major
+  line "Piano"  | ii:w | V:w | V7:w | I:w | IV:h I:h |
+  line "Melody"  | F4:q< E4:q<< F4:q.<< G4:e> | G4:q G4:q F4:q G4:q | D4:h. r:e G4:e | G4:q. G4:e F4:q E4:q | F4:q G4:q C4:q. D4:e |
+  line "Beat"  | r:w | r:w | r:w | r:w | r:w |
+
+section "Verses-Line3"
+  meter 4/4  key C major
+  line "Piano"  | I:h iii:h | vi:h vi7:h | IV:w | ii:w | V:w< | V7:w<< |
+  line "Melody"  | E4:q G4:q G4:q B4:q | B4:e C5:q. C5:q. C5:e | C5:q E5:q F4:q G4:q | F4:q E4:q F4:q. G4:e | G4:q G4:q< F4:q<< G4:q<< | F4:h.<< r:q |
+  line "Beat"  | r:w | r:w | r:w | r:w | r:w | r:w |
+
+section "Versus-Clouds"
+  meter 4/4  key C major
+  line "Piano"  | I:w | IV:h I:h | IV:h I:h | IV:h I:h | V:h IV:h | I:h vi:h | IV:w | I:h IV:h | I:h IV:h | I:h IV:h | I:h IV:h |
+  line "Melody"  | r:e E5:e E5:e E5:e D5:q E5:q | F5:e E5:q. G4:q C5:q | F5:e E5:q. G4:q C5:q | F5:e E5:q. G4:q C5:q | B4:q. C5:e B4:q A4:q | G4:q. C4:e C4:q. G4:e | G4:q F4:q E4:q C4:q | C4:w_ | C4:h r:q E4:e D4:e | C4:w | r:w |
+  line "Beat"  | r:w | r:w | r:w | r:w | r:w | r:w | r:w | r:w | r:w | r:w | r:w |
+
