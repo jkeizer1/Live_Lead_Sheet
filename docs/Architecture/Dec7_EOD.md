@@ -1,5 +1,7 @@
 # Dec 7 end of day — handoff for the next session
 
+Revision 2 — 7 Dec 2026 (section 2a: next is the F3 marks review; the meter sprint waits)
+
 Revision 1 — 7 Dec 2026
 
 Written for Claude, to start the next session. Branch `f3-editing`; Jim
@@ -56,6 +58,34 @@ it in the same step.
 - **Documents updated:** Song Notation 40 (Q42 closed and carried out; Q43
   opened), EFS 27, Data Model 5, Architecture 28 (D-12), Editor Draft 11,
   Editor Keys Cheat Sheet 22, Editor Cheat Sheet 12, README 22.
+
+## 2a. Next: F3 marks — do they render and edit?
+
+Jim's focus for Dec 8, before the meter sprint: basic F3 functionality.
+Check every mark Song Notation defines, on the staves and on the dynamics
+line, and the rendering of repeat signs (a gap appears today).
+
+1. **Inventory.** List each mark from Song Notation, with where it is
+   specified, whether F3 renders it, and whether F3 edits it. At least:
+   - accents and marcato;
+   - ties;
+   - the legato mark `_`;
+   - the other marks of section 4, "Elements, contents and marks in a line";
+   - octave signs (`+8va`, `-8va`, `loco`);
+   - dynamics lines (levels, crescendo and diminuendo ramps);
+   - cues;
+   - tempo marks on the lead line;
+   - repeat signs (`|%2`) and their gap.
+2. **One test song** in `songs_canonical/` with every mark, one bar per mark
+   where possible, so Jim can open and look at it.
+3. **Render without a window:** the `render` example `screen_preview` draws
+   F3 for that song, so Claude can check each mark is placed; Jim judges the
+   look on screen.
+4. **Editing:** for each mark, the key that adds, changes or removes it,
+   checked against the Editor Keys Cheat Sheet.
+
+The result is a table of what renders and what edits; the gaps are fixed in
+order, with Jim.
 
 ## 2. Effect on the meter sprint (Dec 6, section 2)
 
