@@ -119,6 +119,19 @@ pub struct ChordPlace {
     pub transposition: Transposition,
 }
 
+impl ChordPlace {
+    /// Where the chords of a line placed by `clef` sound when an entry
+    /// plays a section composed in `own_key` in `entry_key`, of either mode.
+    #[must_use]
+    pub fn new(clef: Clef, own_key: Key, entry_key: Key) -> ChordPlace {
+        ChordPlace {
+            clef,
+            own_key,
+            transposition: Transposition::between(own_key, entry_key),
+        }
+    }
+}
+
 /// Where a cue goes, by name; the studio configuration maps the name to a
 /// port and channel.
 #[derive(Debug, Clone, PartialEq, Eq)]

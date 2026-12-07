@@ -10,6 +10,7 @@ pub mod instant;
 pub mod interval;
 pub mod key;
 pub mod midi_values;
+pub mod mode_change;
 pub mod numeral_standard;
 pub mod phrase_cue;
 pub mod pitch;

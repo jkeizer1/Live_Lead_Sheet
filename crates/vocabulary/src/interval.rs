@@ -170,10 +170,12 @@ impl Interval {
         }
     }
 
-    /// The same scale step in the other mode's scale, with the same
-    /// alteration (Editor Draft, "A key override in F1"): from major to
-    /// minor `M3` becomes `m3` and `A4` stays `A4`; a step the two scales
-    /// share keeps its interval.
+    /// The same scale step in the other mode's scale (Song Notation, section
+    /// 5; Q42). A note that already sounds the new scale's step keeps its
+    /// pitch: from minor to major `M7` (B♮ in C minor) stays `M7`, and from
+    /// major to minor `m7` (B♭ in C major) stays `m7`, never a double flat.
+    /// Any other note keeps its alteration on its step: from major to minor
+    /// `M3` becomes `m3` and `A4` stays `A4`.
     ///
     /// # Errors
     ///
@@ -185,6 +187,9 @@ impl Interval {
         // semitones of the scale's step + 12 semitones/octave × octaves.
         let scale_step =
             |mode: Mode| -> i16 { scale_of(mode)[step_in_octave] + SEMITONES_PER_OCTAVE * octaves };
+        if self.signed_semitones() == scale_step(to) {
+            return Ok(self);
+        }
         let alteration: i16 = self.signed_semitones() - scale_step(from);
         Interval::from_size(steps, scale_step(to) + alteration)
     }
@@ -547,6 +552,35 @@ mod tests {
                 .to_string(),
             "M3"
         );
+    }
+
+    #[test]
+    fn a_note_that_already_sounds_the_new_step_keeps_its_pitch() {
+        let to_major = |interval: Interval| {
+            interval
+                .in_mode(Mode::Minor, Mode::Major)
+                .unwrap()
+                .to_string()
+        };
+        let to_minor = |interval: Interval| {
+            interval
+                .in_mode(Mode::Major, Mode::Minor)
+                .unwrap()
+                .to_string()
+        };
+        // In C minor: B♮ and A♮ (raised seventh and sixth), E♮ (a Picardy
+        // third) are B, A and E in C major.
+        assert_eq!(to_major(up(IntervalQuality::Major, 7)), "M7");
+        assert_eq!(to_major(up(IntervalQuality::Major, 6)), "M6");
+        assert_eq!(to_major(up(IntervalQuality::Major, 3)), "M3");
+        // In C major: B♭, A♭ and E♭ (blue notes) stay in C minor.
+        assert_eq!(to_minor(up(IntervalQuality::Minor, 7)), "m7");
+        assert_eq!(to_minor(up(IntervalQuality::Minor, 6)), "m6");
+        assert_eq!(to_minor(up(IntervalQuality::Minor, 3)), "m3");
+        // Other chromatic notes keep their alteration: B♯ in C major (A7) is
+        // B♮ in C minor (M7); F♯ (A4) stays.
+        assert_eq!(to_minor(up(IntervalQuality::Augmented, 7)), "M7");
+        assert_eq!(to_major(up(IntervalQuality::Augmented, 4)), "A4");
     }
 
     #[test]
