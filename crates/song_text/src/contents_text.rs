@@ -5,6 +5,8 @@
 //! sections 2 and 4).
 
 use vocabulary::key::{Key, Mode};
+use vocabulary::mode_change::chord_in_mode;
+use vocabulary::numeral_standard::NumeralStandard;
 use vocabulary::pitch::{Accidental, NoteLetter, NoteName, Pitch};
 use vocabulary::roman_chord::{
     ChordKind, Inversion, InversionError, OpenVoicing, RomanChord, ScaleDegree, VoicedChord,
@@ -18,9 +20,46 @@ use vocabulary::transposition::Transposition;
 pub enum NoteReading {
     /// `notes midi_note`: note names, never transposed.
     MidiNotes,
-    /// `notes pitched`: note names and chord numerals, the notes moved by
-    /// `transposition` as the entry plays the section.
-    Pitched { transposition: Transposition },
+    /// `notes pitched`: note names and chord numerals, moved by
+    /// `transposition` as the entry plays the section. In the other mode a
+    /// chord numeral becomes the new scale's chord, written as the song's
+    /// `numeral_standard` counts.
+    Pitched {
+        transposition: Transposition,
+        numeral_standard: NumeralStandard,
+    },
+}
+
+/// A chord numeral as the line's entry plays it: the same numeral, or in
+/// the other mode the new scale's chord (Song Notation, section 5; Q42).
+fn played_chord(voiced: VoicedChord, reading: NoteReading) -> Result<VoicedChord, String> {
+    match reading {
+        NoteReading::MidiNotes => Ok(voiced),
+        NoteReading::Pitched {
+            transposition,
+            numeral_standard,
+        } => transposition
+            .chord(voiced, numeral_standard)
+            .map_err(|error| format!("{voiced} in this entry's key: {error}")),
+    }
+}
+
+/// A chord numeral written with its own notes (`ii7[D4 F4 A4 C5]`), named as
+/// the entry plays it; its notes move as every note does.
+fn played_numeral(chord: RomanChord, reading: NoteReading) -> Result<RomanChord, String> {
+    match reading {
+        NoteReading::MidiNotes => Ok(chord),
+        NoteReading::Pitched {
+            transposition,
+            numeral_standard,
+        } => chord_in_mode(
+            chord,
+            transposition.own_key().mode(),
+            transposition.entry_key().mode(),
+            numeral_standard,
+        )
+        .map_err(|error| format!("{chord} in this entry's key: {error}")),
+    }
 }
 
 /// A note as the line's track reads it: its name, moved as the entry plays
@@ -29,7 +68,7 @@ fn parse_note(text: &str, reading: NoteReading) -> Result<Pitch, String> {
     let written: Pitch = parse_pitch(text)?;
     match reading {
         NoteReading::MidiNotes => Ok(written),
-        NoteReading::Pitched { transposition } => {
+        NoteReading::Pitched { transposition, .. } => {
             let played: Pitch = transposition
                 .apply(written)
                 .map_err(|error| format!("{text} in this entry's key: {error}"))?;
@@ -356,16 +395,17 @@ pub fn parse_voice_contents(
             .and_then(|rest: &str| rest.strip_suffix(']'))
             .ok_or_else(|| format!("\"{text}\": close the brackets, e.g. ii7[1stInversion]"))?;
         if let Some(voiced) = chord_words(chord, inner) {
-            return Ok(ElementContents::Chord(voiced?));
+            return Ok(ElementContents::Chord(played_chord(voiced?, reading)?));
         }
         return Ok(ElementContents::ChordWithNotes {
-            chord,
+            chord: played_numeral(chord, reading)?,
             notes: parse_notes(&text[bracket..], reading)?,
         });
     }
-    Ok(ElementContents::Chord(VoicedChord::plain(parse_chord(
-        text,
-    )?)))
+    Ok(ElementContents::Chord(played_chord(
+        VoicedChord::plain(parse_chord(text)?),
+        reading,
+    )?))
 }
 
 #[cfg(test)]
@@ -431,6 +471,7 @@ mod tests {
     fn pitched_in(entry_key: Key) -> NoteReading {
         NoteReading::Pitched {
             transposition: Transposition::between(c_major(), entry_key),
+            numeral_standard: NumeralStandard::KeyDependent,
         }
     }
 

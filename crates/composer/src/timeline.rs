@@ -204,7 +204,7 @@ impl Timeline {
                 _ => None,
             })
             .collect();
-        let numeral_standard: Option<NumeralStandard> = song.numeral_standard();
+        let numeral_standard: NumeralStandard = song.numeral_standard();
         let written_entries: Vec<EntrySource> = source
             .composition
             .as_ref()
@@ -319,7 +319,7 @@ fn entry_view(
     written: &EntrySource,
     section: &Section,
     tracks: &[(&Track, TrackView)],
-    numeral_standard: Option<NumeralStandard>,
+    numeral_standard: NumeralStandard,
     start_ticks: u64,
 ) -> EntryView {
     let key: Option<Key> = section.key();
@@ -440,18 +440,18 @@ pub fn harmony_line<'a>(section: &'a Section, track_name: &str) -> Option<&'a Li
 fn chord_views(
     bar: &BarHarmony,
     key: Option<Key>,
-    numeral_standard: Option<NumeralStandard>,
+    numeral_standard: NumeralStandard,
 ) -> Vec<ChordView> {
     bar.changes
         .iter()
         .filter_map(|change| {
             let (symbol, numeral): (String, String) = match (&change.contents, key) {
                 (ElementContents::Chord(voiced), Some(key)) => (
-                    voiced_chord_symbol(*voiced, key, numeral_standard).ok()?,
+                    voiced_chord_symbol(*voiced, key, numeral_standard),
                     numeral_text(voiced.chord()),
                 ),
                 (ElementContents::ChordWithNotes { chord, .. }, Some(key)) => (
-                    chord_symbol(*chord, key, numeral_standard).ok()?,
+                    chord_symbol(*chord, key, numeral_standard),
                     numeral_text(*chord),
                 ),
                 _ => return None,
@@ -468,7 +468,7 @@ fn chord_views(
 /// What turns an element's contents into written pitches and words.
 struct Speller {
     key: Option<Key>,
-    numeral_standard: Option<NumeralStandard>,
+    numeral_standard: NumeralStandard,
     /// Where the line places its chord numerals; a pitched line always has
     /// one (the song file refuses a chord on any other).
     place: Option<ChordPlace>,
@@ -490,13 +490,11 @@ impl Speller {
                         sounding_chord(*voiced, place, self.numeral_standard).ok()
                     })
                     .unwrap_or_default(),
-                voiced_chord_symbol(*voiced, key, self.numeral_standard)
-                    .unwrap_or_else(|_| voiced.to_string()),
+                voiced_chord_symbol(*voiced, key, self.numeral_standard),
             ),
             (ElementContents::ChordWithNotes { chord, notes }, Some(key)) => (
                 notes.clone(),
-                chord_symbol(*chord, key, self.numeral_standard)
-                    .unwrap_or_else(|_| chord.to_string()),
+                chord_symbol(*chord, key, self.numeral_standard),
             ),
             (ElementContents::Notes(notes), _) => (notes.clone(), names(notes)),
             (ElementContents::Cue(name), _) => (Vec::new(), name.clone()),
@@ -587,7 +585,7 @@ fn non_diatonic_flags(pitches: &[Pitch], key: Option<Key>, pitched: bool) -> Vec
 pub fn work_views(
     section: &Section,
     track: &Track,
-    numeral_standard: Option<NumeralStandard>,
+    numeral_standard: NumeralStandard,
     work: &WorkLine,
 ) -> Vec<Vec<ElementView>> {
     let line: Option<&Line> = section.lines().iter().find(|line: &&Line| {

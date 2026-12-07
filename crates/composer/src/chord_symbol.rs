@@ -3,7 +3,7 @@
 //! inversion is C/E. The root's letter comes from the same voicing the
 //! staff draws (`player::voicing`), so the symbol and the noteheads agree.
 
-use player::voicing::{VoicingError, placed_chord};
+use player::voicing::placed_chord;
 use vocabulary::key::Key;
 use vocabulary::numeral_standard::NumeralStandard;
 use vocabulary::pitch::{Accidental, NoteName, Pitch};
@@ -56,53 +56,43 @@ pub const fn symbol_suffix(kind: ChordKind) -> &'static str {
 }
 
 /// The chord's symbol in `key`.
-///
-/// # Errors
-///
-/// When the chord cannot be voiced (its notes would lie outside MIDI).
-pub fn chord_symbol(
-    chord: RomanChord,
-    key: Key,
-    numeral_standard: Option<NumeralStandard>,
-) -> Result<String, VoicingError> {
+#[must_use]
+pub fn chord_symbol(chord: RomanChord, key: Key, numeral_standard: NumeralStandard) -> String {
     let pitches: Vec<Pitch> = placed_chord(
         VoicedChord::plain(chord),
         key,
         numeral_standard,
         NAMING_CLEF,
-    )?;
-    Ok(match pitches.first() {
+    );
+    match pitches.first() {
         Some(root) => format!(
             "{}{}",
             note_name_text(root.name()),
             symbol_suffix(chord.kind())
         ),
         None => chord.to_string(),
-    })
+    }
 }
 
 /// The symbol of a chord as its brackets voice it: in an inversion, the
 /// chord, a slash, and the note in the bass (C/E); otherwise the chord's
 /// own symbol, since an open voicing or an octave shift keeps the root
 /// lowest.
-///
-/// # Errors
-///
-/// When the chord cannot be voiced.
+#[must_use]
 pub fn voiced_chord_symbol(
     voiced: VoicedChord,
     key: Key,
-    numeral_standard: Option<NumeralStandard>,
-) -> Result<String, VoicingError> {
-    let name: String = chord_symbol(voiced.chord(), key, numeral_standard)?;
+    numeral_standard: NumeralStandard,
+) -> String {
+    let name: String = chord_symbol(voiced.chord(), key, numeral_standard);
     if voiced.inversion().is_none() {
-        return Ok(name);
+        return name;
     }
-    let pitches: Vec<Pitch> = placed_chord(voiced, key, numeral_standard, NAMING_CLEF)?;
-    Ok(match pitches.first() {
+    let pitches: Vec<Pitch> = placed_chord(voiced, key, numeral_standard, NAMING_CLEF);
+    match pitches.first() {
         Some(bass) => format!("{name}/{}", note_name_text(bass.name())),
         None => name,
-    })
+    }
 }
 
 /// The numeral as the screen shows it, with the music's sharp and flat
@@ -150,18 +140,19 @@ mod tests {
             ScaleDegree::Seventh,
             ChordKind::DominantSeventh,
         );
-        assert_eq!(chord_symbol(ii7, c_major, None).unwrap(), "Dm7");
-        assert_eq!(chord_symbol(v7, e_flat, None).unwrap(), "B♭7");
-        assert_eq!(chord_symbol(flat_seven, c_major, None).unwrap(), "B♭7");
+        let standard: NumeralStandard = NumeralStandard::KeyDependent;
+        assert_eq!(chord_symbol(ii7, c_major, standard), "Dm7");
+        assert_eq!(chord_symbol(v7, e_flat, standard), "B♭7");
+        assert_eq!(chord_symbol(flat_seven, c_major, standard), "B♭7");
         assert_eq!(numeral_text(flat_seven), "♭VII7");
         let first: Inversion = Inversion::new(1, ChordKind::Major).unwrap();
         let i: RomanChord =
             RomanChord::new(Accidental::Natural, ScaleDegree::First, ChordKind::Major);
         let i_first: VoicedChord = VoicedChord::plain(i).with_inversion(Some(first));
-        assert_eq!(voiced_chord_symbol(i_first, c_major, None).unwrap(), "C/E");
+        assert_eq!(voiced_chord_symbol(i_first, c_major, standard), "C/E");
         // An open voicing keeps the root lowest, so it adds no slash.
         let i_open: VoicedChord =
             VoicedChord::new(i, None, Some(vocabulary::roman_chord::OpenVoicing::Open), 0).unwrap();
-        assert_eq!(voiced_chord_symbol(i_open, c_major, None).unwrap(), "C");
+        assert_eq!(voiced_chord_symbol(i_open, c_major, standard), "C");
     }
 }

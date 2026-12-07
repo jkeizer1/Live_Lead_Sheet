@@ -8,7 +8,7 @@
 
 use song_text::contents_text::{parse_chord, parse_pitch};
 use vocabulary::interval::{Interval, nearest_tonic};
-use vocabulary::key::{Key, Mode};
+use vocabulary::key::Key;
 use vocabulary::numeral_standard::NumeralStandard;
 use vocabulary::pitch::Pitch;
 use vocabulary::roman_chord::RomanChord;
@@ -17,7 +17,7 @@ use vocabulary::song::{Song, Track, TrackKind, TrackNotes};
 use crate::arrange_editor::key_from_words;
 use crate::chord_moves::chord_in_mode;
 use crate::composition_edits::section_name_problem;
-use crate::edits::{set_entry_section, with_numeral_standard};
+use crate::edits::set_entry_section;
 use crate::song_source::{EntryKeyChoice, SectionSource, SongSource};
 
 /// The octave the two tonics are measured in; any octave gives the same
@@ -90,7 +90,7 @@ pub fn section_in_other_mode(
     let change: ModeChange = ModeChange {
         from: own_key,
         to: new_key,
-        numeral_standard: song.numeral_standard(),
+        numeral_standard: Some(song.numeral_standard()),
     };
     for line_source in &section.lines {
         let pitched: bool = is_pitched(song, &line_source.track_name);
@@ -109,20 +109,13 @@ pub fn section_in_other_mode(
     new_lines.splice(after..after, inserted);
     let written: String = new_lines.join("\n");
     let written_source: SongSource = SongSource::read(&written);
-    let mut result: String = set_entry_section(
+    set_entry_section(
         &written,
         &written_source,
         entry_index,
         new_name,
         EntryKeyChoice::Inherited,
-    )?;
-    // Minor numerals need the song to say how it counts them (Song
-    // Notation, section 5); the editor writes the key's own scale.
-    if new_key.mode() == Mode::Minor && song.numeral_standard().is_none() {
-        let result_source: SongSource = SongSource::read(&result);
-        result = with_numeral_standard(&result, &result_source, "key_dependent");
-    }
-    Ok(result)
+    )
 }
 
 fn is_pitched(song: &Song, track_name: &str) -> bool {
@@ -207,6 +200,7 @@ impl ModeChange {
 mod tests {
     use super::*;
     use crate::song_document::read_song;
+    use vocabulary::key::Mode;
     use vocabulary::pitch::{Accidental, NoteLetter, NoteName};
 
     const OTHER_MODE: &str =

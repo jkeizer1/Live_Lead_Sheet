@@ -1,0 +1,21 @@
+# Canonical test song (deliberately wrong): crates/song_text/tests/minor_key.rs, test `every_song_needs_the_standard`.
+# A song in C major only, with no chord_numeral_standard line. Every song declares one (an entry may play a section in minor), so the loader must refuse it at the song line and say what to add.
+song "Major key chords"
+
+track "Clock"
+  type clock_and_transport
+
+track "Keys"
+  type poly_voice
+  notes pitched
+  clef grand
+  lead
+
+section "C major"
+  key C major  meter 4/4  tempo 100 beats/min
+  line "Keys"  | I:w | IV:w | V:w | I:w |
+
+song_composition
+  key C major  meter 4/4  tempo 100 beats/min
+  "C major"
+song_composition_close

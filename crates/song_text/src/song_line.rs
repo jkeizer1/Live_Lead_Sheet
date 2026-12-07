@@ -361,6 +361,7 @@ mod tests {
                 );
                 NoteReading::Pitched {
                     transposition: vocabulary::transposition::Transposition::none(c_major),
+                    numeral_standard: vocabulary::numeral_standard::NumeralStandard::KeyDependent,
                 }
             }
             _ => NoteReading::MidiNotes,

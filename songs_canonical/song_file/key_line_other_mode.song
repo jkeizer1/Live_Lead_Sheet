@@ -1,23 +1,29 @@
-# Canonical test song (deliberately wrong): crates/song_text/src/song_file.rs, test `a_key_line_of_the_other_mode_is_refused_at_the_entry`.
-# A key line sets E minor above the second "Riff", which is in C major. The loader must refuse it at that entry (line 21) and say to write use_section_key_default or a major key.
+# Canonical test song: crates/song_text/src/song_file.rs, test `a_key_line_of_the_other_mode_plays_a_minor_section_in_major`.
+# "Riff" is in A minor; a key line sets C major above its second entry. The bass A G♯ F G is C B A B (the raised seventh G♯ already sounds C major's seventh step), and the chords i V7 VI vii° are I V7 vi vii°.
 song "Key line mode"
 chord_numeral_standard key_dependent
 
 track "Clock"
   type clock_and_transport
 
+track "Keys"
+  type poly_voice
+  notes pitched
+  clef grand
+  lead
+
 track "Bass"
   type mono_voice
   notes pitched
   clef bass
-  lead
 
-section "Riff"  key C major  meter 4/4
-  line "Bass"  | C2:w |
+section "Riff"  key A minor  meter 4/4
+  line "Keys"  | i:h V7:h | VI:h vii°:h |
+  line "Bass"  | A1:h G#1:h | F2:h G2:h |
 
 song_composition
   key C major  meter 4/4  tempo 100 beats/min
   "Riff"
-  key E minor
+  key C major
   "Riff"
 song_composition_close

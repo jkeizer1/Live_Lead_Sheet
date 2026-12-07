@@ -160,7 +160,7 @@ pub fn move_notes(
             target.section.name()
         )
     })?;
-    let standard: Option<NumeralStandard> = target.song.numeral_standard();
+    let standard: NumeralStandard = target.song.numeral_standard();
     let mut moved_count: usize = 0;
     for index in range.first..=range.last {
         let Some((bar_index, place)) = work.locate(index) else {

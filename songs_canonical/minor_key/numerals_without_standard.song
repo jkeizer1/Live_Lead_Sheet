@@ -1,5 +1,5 @@
-# Canonical test song (deliberately wrong): crates/song_text/tests/minor_key.rs, test `numerals_in_a_minor_key_need_the_standard`.
-# A song in C minor that writes chord numerals and no chord_numeral_standard line. The loader must refuse it and say what to add.
+# Canonical test song (deliberately wrong): crates/song_text/tests/minor_key.rs, test `every_song_needs_the_standard`.
+# A song in C minor that writes chord numerals and no chord_numeral_standard line. The loader must refuse it at the song line and say what to add.
 song "Minor key chords"
 
 track "Clock"

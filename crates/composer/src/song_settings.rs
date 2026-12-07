@@ -164,8 +164,8 @@ pub fn set_title(text: &str, source: &SongSource, title: &str) -> Result<String,
     Ok(lines.joined())
 }
 
-/// Sets, changes or (with `None`) removes the `chord_numeral_standard`
-/// line. Removing it from a song that needs it is refused by the reader.
+/// Sets or changes the `chord_numeral_standard` line. Every song has one
+/// (Song Notation, section 5), so it is never removed.
 ///
 /// # Errors
 ///
@@ -173,28 +173,17 @@ pub fn set_title(text: &str, source: &SongSource, title: &str) -> Result<String,
 pub fn set_numeral_standard(
     text: &str,
     source: &SongSource,
-    standard: Option<NumeralStandard>,
+    standard: NumeralStandard,
 ) -> Result<String, String> {
     let mut lines: TextLines = TextLines::of(text);
-    match (standard, source.numeral_standard_index) {
-        (Some(standard), Some(index)) => {
-            replace_body(
-                &mut lines,
-                index,
-                &format!("chord_numeral_standard {}", standard.text()),
-            )?;
-        }
-        (Some(standard), None) => {
-            let after: usize = source
-                .song_index
-                .ok_or_else(|| String::from("The song has no song line."))?;
-            lines.lines.insert(
-                after + 1,
-                format!("chord_numeral_standard {}", standard.text()),
-            );
-        }
-        (None, Some(index)) => remove_indices(&mut lines, &[index]),
-        (None, None) => {}
+    let words: String = format!("chord_numeral_standard {}", standard.text());
+    if let Some(index) = source.numeral_standard_index {
+        replace_body(&mut lines, index, &words)?;
+    } else {
+        let after: usize = source
+            .song_index
+            .ok_or_else(|| String::from("The song has no song line."))?;
+        lines.lines.insert(after + 1, words);
     }
     Ok(lines.joined())
 }
@@ -695,10 +684,9 @@ pub fn apply(session: &mut Session, command: SettingsCommand) -> Option<StudioCh
             None
         }
         SettingsCommand::CycleNumerals => {
-            let next: Option<NumeralStandard> = match session.document().song().numeral_standard() {
-                None => Some(NumeralStandard::KeyDependent),
-                Some(NumeralStandard::KeyDependent) => Some(NumeralStandard::MajorReferential),
-                Some(NumeralStandard::MajorReferential) => None,
+            let next: NumeralStandard = match session.document().song().numeral_standard() {
+                NumeralStandard::KeyDependent => NumeralStandard::MajorReferential,
+                NumeralStandard::MajorReferential => NumeralStandard::KeyDependent,
             };
             session.edit_text(
                 "Chord numeral standard changed",
@@ -940,18 +928,18 @@ mod tests {
         // The base song declares key_dependent, as every song does.
         assert_eq!(
             reads(BASE).numeral_standard(),
-            Some(NumeralStandard::KeyDependent)
+            NumeralStandard::KeyDependent
         );
         let changed: String =
-            set_numeral_standard(BASE, &source(), Some(NumeralStandard::MajorReferential)).unwrap();
+            set_numeral_standard(BASE, &source(), NumeralStandard::MajorReferential).unwrap();
         assert_eq!(
             reads(&changed).numeral_standard(),
-            Some(NumeralStandard::MajorReferential)
+            NumeralStandard::MajorReferential
         );
         let back: String = set_numeral_standard(
             &changed,
             &SongSource::read(&changed),
-            Some(NumeralStandard::KeyDependent),
+            NumeralStandard::KeyDependent,
         )
         .unwrap();
         assert_eq!(back, BASE);

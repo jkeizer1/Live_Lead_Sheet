@@ -49,19 +49,18 @@ const LETTERS: [NoteLetter; LETTERS_PER_OCTAVE] = [
 ///
 /// # Errors
 ///
-/// When a minor key gives no numeral standard, or a note cannot be written
-/// after the transposition.
+/// When a note cannot be written after the transposition.
 pub fn sounding_chord(
     voiced: VoicedChord,
     place: ChordPlace,
-    numeral_standard: Option<NumeralStandard>,
+    numeral_standard: NumeralStandard,
 ) -> Result<Vec<Pitch>, VoicingError> {
     placed_chord(
         voiced,
         place.transposition.placing_key(),
         numeral_standard,
         place.clef,
-    )?
+    )
     .into_iter()
     .map(|pitch: Pitch| {
         place
@@ -78,17 +77,14 @@ pub fn sounding_chord(
 /// The chord's notes in `key`, lowest first, where `clef` places them: the
 /// lowest note at the lowest place its letter has at or above the clef's
 /// floor, the others above it, the whole moved by the chord's octave shift.
-///
-/// # Errors
-///
-/// When a minor key gives no numeral standard.
+#[must_use]
 pub fn placed_chord(
     voiced: VoicedChord,
     key: Key,
-    numeral_standard: Option<NumeralStandard>,
+    numeral_standard: NumeralStandard,
     clef: Clef,
-) -> Result<Vec<Pitch>, VoicingError> {
-    let close: Vec<Pitch> = close_pitches(voiced.chord(), key, numeral_standard)?;
+) -> Vec<Pitch> {
+    let close: Vec<Pitch> = close_pitches(voiced.chord(), key, numeral_standard);
     let lowest_tone: usize = voiced
         .inversion()
         .map_or(0, |inversion| usize::from(inversion.number()));
@@ -98,14 +94,14 @@ pub fn placed_chord(
     };
     notes.sort_by_key(|pitch: &Pitch| pitch.semitones_above_c_minus_1());
     let Some(lowest) = notes.first().copied() else {
-        return Ok(notes);
+        return notes;
     };
     let move_octaves: i8 =
         clef.placed(lowest.name()).octave() - lowest.octave() + voiced.octave_shift_octaves();
-    Ok(notes
+    notes
         .iter()
         .map(|pitch: &Pitch| Pitch::new(pitch.name(), pitch.octave() + move_octaves))
-        .collect())
+        .collect()
 }
 
 /// `close` with its first `count` notes moved up an octave, after the
@@ -148,28 +144,17 @@ fn opened(close: &[Pitch], lowest_tone: usize, open: OpenVoicing) -> Vec<Pitch> 
 
 /// The chord in close position, root position, lowest first, spelled from
 /// the key's tonic in `SPELLING_OCTAVE`.
-fn close_pitches(
-    chord: RomanChord,
-    key: Key,
-    numeral_standard: Option<NumeralStandard>,
-) -> Result<Vec<Pitch>, VoicingError> {
+fn close_pitches(chord: RomanChord, key: Key, numeral_standard: NumeralStandard) -> Vec<Pitch> {
     let tonic: Pitch = Pitch::new(key.tonic(), SPELLING_OCTAVE);
-    let standard: NumeralStandard = match (key.mode(), numeral_standard) {
-        (_, Some(standard)) => standard,
-        // A major key counts in the major scale whatever the standard, so
-        // the standard named here is never consulted.
-        (Mode::Major, None) => NumeralStandard::KeyDependent,
-        (Mode::Minor, None) => return Err(VoicingError::MinorKeyNeedsNumeralStandard { chord }),
-    };
     // Semitones above C−1, as MIDI counts them: the tonic's, plus the
     // root's above the tonic (its step and its flat or sharp, counted as
     // the song's numeral standard says).
-    let root: i16 =
-        tonic.semitones_above_c_minus_1() + root_semitones_above_tonic(chord, key.mode(), standard);
+    let root: i16 = tonic.semitones_above_c_minus_1()
+        + root_semitones_above_tonic(chord, key.mode(), numeral_standard);
     let tonic_index: usize = letter_index(key.tonic().letter());
     let root_index: usize = tonic_index + usize::from(chord.degree().number()) - 1;
     let prefers_flats: bool = key_prefers_flats(key);
-    Ok(semitones_above_root(chord.kind())
+    semitones_above_root(chord.kind())
         .iter()
         .zip(letter_steps(chord.kind()))
         .map(|(above_root, step): (&i16, &usize)| {
@@ -177,7 +162,7 @@ fn close_pitches(
             let letter: NoteLetter = LETTERS[(root_index + step) % LETTERS_PER_OCTAVE];
             spelled_as(note, letter).unwrap_or_else(|| by_pitch_class(note, prefers_flats))
         })
-        .collect())
+        .collect()
 }
 
 /// Semitones above the root, in close position.
@@ -346,9 +331,6 @@ fn key_prefers_flats(key: Key) -> bool {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VoicingError {
-    MinorKeyNeedsNumeralStandard {
-        chord: RomanChord,
-    },
     /// A note of the chord that the transposition cannot write.
     NotWritten {
         chord: RomanChord,
@@ -359,12 +341,6 @@ pub enum VoicingError {
 impl fmt::Display for VoicingError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            VoicingError::MinorKeyNeedsNumeralStandard { chord } => write!(
-                f,
-                "the chord {chord} is in a minor key and the song does not say how its numerals \
-                 are counted. Add chord_numeral_standard key_dependent or \
-                 chord_numeral_standard major_referential on the line after song"
-            ),
             VoicingError::NotWritten { chord, error } => {
                 write!(f, "the chord {chord} cannot be played in this key: {error}")
             }
@@ -406,7 +382,12 @@ mod tests {
 
     /// `voiced` in `key` on `clef`, as written pitches.
     fn placed(voiced: VoicedChord, key: Key, clef: Clef) -> Vec<String> {
-        names(&placed_chord(voiced, key, Some(NumeralStandard::KeyDependent), clef).unwrap())
+        names(&placed_chord(
+            voiced,
+            key,
+            NumeralStandard::KeyDependent,
+            clef,
+        ))
     }
 
     fn plain(degree: ScaleDegree, kind: ChordKind) -> VoicedChord {
@@ -519,8 +500,12 @@ mod tests {
                 major(NoteLetter::B, Accidental::Natural),
             ),
         };
-        let pitches: Vec<Pitch> =
-            sounding_chord(plain(ScaleDegree::First, ChordKind::Major), place, None).unwrap();
+        let pitches: Vec<Pitch> = sounding_chord(
+            plain(ScaleDegree::First, ChordKind::Major),
+            place,
+            NumeralStandard::KeyDependent,
+        )
+        .unwrap();
         assert_eq!(names(&pitches), ["B3", "D#4", "F#4"]);
     }
 
@@ -543,7 +528,7 @@ mod tests {
             )
             .unwrap();
         assert_eq!(played.to_string(), "iiø7");
-        let pitches: Vec<Pitch> = sounding_chord(played, place, Some(standard)).unwrap();
+        let pitches: Vec<Pitch> = sounding_chord(played, place, standard).unwrap();
         assert_eq!(names(&pitches), ["F#4", "A4", "C5", "E5"]);
         // A chord outside C major keeps its tones: D7 (D F♯ A C) sounds
         // F♯ A♯ C♯ E in E minor, its A not lowered by the mode.
@@ -555,7 +540,7 @@ mod tests {
             )
             .unwrap();
         assert_eq!(d7.to_string(), "II7");
-        let pitches: Vec<Pitch> = sounding_chord(d7, place, Some(standard)).unwrap();
+        let pitches: Vec<Pitch> = sounding_chord(d7, place, standard).unwrap();
         assert_eq!(names(&pitches), ["F#4", "A#4", "C#5", "E5"]);
     }
 
@@ -622,15 +607,28 @@ mod tests {
             ),
             ["G#4", "B4", "D5"]
         );
-        assert!(matches!(
-            placed_chord(
-                plain(ScaleDegree::Third, ChordKind::Major),
+        // Counted in the major scale, III in C minor is E, and the chord on
+        // E♭ is written bIII.
+        let major_referential = |chord: RomanChord| {
+            names(&placed_chord(
+                VoicedChord::plain(chord),
                 c_minor,
-                None,
-                Clef::Treble
-            ),
-            Err(VoicingError::MinorKeyNeedsNumeralStandard { .. })
-        ));
+                NumeralStandard::MajorReferential,
+                Clef::Treble,
+            ))
+        };
+        assert_eq!(
+            major_referential(natural(ScaleDegree::Third, ChordKind::Major)),
+            ["E4", "G#4", "B4"]
+        );
+        assert_eq!(
+            major_referential(chord(
+                Accidental::Flat,
+                ScaleDegree::Third,
+                ChordKind::Major
+            )),
+            ["Eb4", "G4", "Bb4"]
+        );
     }
 
     #[test]

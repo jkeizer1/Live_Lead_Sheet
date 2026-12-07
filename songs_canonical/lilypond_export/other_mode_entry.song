@@ -1,0 +1,25 @@
+# Canonical test song (valid): crates/lilypond_export/src/score.rs, test `an_entry_in_the_other_mode_writes_its_key_notes_and_numerals`.
+# "Riff" is in C major; its second entry plays it in A minor, so the score changes to \key a \minor, I ii7 becomes i iiø7 (A3 C4 E4, B3 D4 F4 A4) and the bass C2 D2 becomes A1 B1.
+song "T"
+chord_numeral_standard key_dependent
+track "Clock"
+  type clock_and_transport
+track "Manual"
+  type poly_voice
+  notes pitched
+  clef grand
+  lead
+track "Bass"
+  type mono_voice
+  notes pitched
+  clef bass
+section "Riff"
+  key C major  meter 4/4  tempo 100 beats/min
+  line "Manual"  | I:h ii7:h |
+  line "Bass"  | C2:h D2:h |
+
+song_composition
+  key C major  meter 4/4  tempo 100 beats/min
+  "Riff"
+  "Riff"  key A minor
+song_composition_close

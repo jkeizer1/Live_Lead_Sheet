@@ -112,7 +112,7 @@ mod tests {
         assert!(song.is_ok(), "{song:?}");
         // Every song declares how its chord numerals are counted.
         assert_eq!(
-            song.ok().and_then(|song| song.numeral_standard()),
+            song.ok().map(|song| song.numeral_standard()),
             Some(vocabulary::numeral_standard::NumeralStandard::KeyDependent)
         );
         let studio = parse_studio("Blue Bossa.studio", &files.studio_text).unwrap();

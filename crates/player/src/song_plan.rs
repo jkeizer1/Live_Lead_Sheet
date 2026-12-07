@@ -355,7 +355,7 @@ fn not_yet_applied(song: &Song, studio: &StudioConfiguration) -> Vec<String> {
 fn voice_track(
     track: &Track,
     studio: &StudioConfiguration,
-    numeral_standard: Option<NumeralStandard>,
+    numeral_standard: NumeralStandard,
     passes: &[Pass],
 ) -> Result<NoteTrack, PlanError> {
     let TrackKind::Voice { .. } = track.kind() else {
@@ -433,7 +433,7 @@ struct LineSurroundings<'a> {
     source: Option<&'a Line>,
     dynamics: &'a DynamicsTimeline,
     /// What the song declared for the roots of numerals in a minor key.
-    numeral_standard: Option<NumeralStandard>,
+    numeral_standard: NumeralStandard,
 }
 
 /// The notes of one line in one pass of a section: a note, or all of a
@@ -585,7 +585,7 @@ fn tied_length(
 /// where the line that wrote the contents places its chord numerals.
 fn note_numbers(
     contents: &ElementContents,
-    numeral_standard: Option<NumeralStandard>,
+    numeral_standard: NumeralStandard,
     place: Option<ChordPlace>,
     annotation_octaves: i8,
     output: &TrackOutput,

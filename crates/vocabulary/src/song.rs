@@ -12,7 +12,7 @@ use std::fmt;
 use crate::bar_meters::BarMeters;
 use crate::beat_grouping::{BeatGrouping, BeatGroupingError};
 use crate::dynamics::DynamicMark;
-use crate::key::{Key, Mode};
+use crate::key::Key;
 use crate::midi_values::{ControllerNumber, ControllerValue, NoteNumber, ProgramNumber, Velocity};
 use crate::numeral_standard::NumeralStandard;
 use crate::pitch::{Accidental, NoteLetter, NoteName, Pitch};
@@ -1064,8 +1064,9 @@ pub struct Song {
     name: String,
     tracks: Vec<Track>,
     sections: Vec<Section>,
-    /// What the song declared with `chord_numeral_standard`, if anything.
-    numeral_standard: Option<NumeralStandard>,
+    /// How the song counts its chord numerals in a minor key: every song
+    /// declares it with `chord_numeral_standard` (Song Notation, section 5).
+    numeral_standard: NumeralStandard,
 }
 
 impl Song {
@@ -1076,7 +1077,12 @@ impl Song {
     /// one is lead; there are no sections; a count-in section is not the
     /// first; a line is for a track the song lacks; or a section has no
     /// line for a track that is not allowed to rest.
-    pub fn new(name: &str, tracks: Vec<Track>, sections: Vec<Section>) -> Result<Song, SongError> {
+    pub fn new(
+        name: &str,
+        numeral_standard: NumeralStandard,
+        tracks: Vec<Track>,
+        sections: Vec<Section>,
+    ) -> Result<Song, SongError> {
         if name.trim().is_empty() {
             return Err(SongError::EmptyName { what: "song" });
         }
@@ -1144,50 +1150,13 @@ impl Song {
             name: name.to_string(),
             tracks,
             sections,
-            numeral_standard: None,
+            numeral_standard,
         })
-    }
-
-    /// The song with its `chord_numeral_standard` (or none, when it wrote
-    /// none).
-    ///
-    /// # Errors
-    ///
-    /// When there is none and a section in a minor key writes a chord
-    /// numeral: its root would depend on a practice nobody declared.
-    pub fn with_numeral_standard(
-        mut self,
-        numeral_standard: Option<NumeralStandard>,
-    ) -> Result<Song, SongError> {
-        if numeral_standard.is_none() {
-            for section in &self.sections {
-                let minor: bool = section
-                    .key()
-                    .is_some_and(|key: Key| key.mode() == Mode::Minor);
-                let writes_numerals: bool = section.lines().iter().any(|line: &Line| {
-                    line.elements().iter().any(|element: &LineElement| {
-                        matches!(
-                            element.contents(),
-                            Some(
-                                ElementContents::Chord(_) | ElementContents::ChordWithNotes { .. }
-                            )
-                        )
-                    })
-                });
-                if minor && writes_numerals {
-                    return Err(SongError::MinorKeyNeedsNumeralStandard {
-                        section_name: section.name().to_string(),
-                    });
-                }
-            }
-        }
-        self.numeral_standard = numeral_standard;
-        Ok(self)
     }
 
     /// What the song declared with `chord_numeral_standard`.
     #[must_use]
-    pub fn numeral_standard(&self) -> Option<NumeralStandard> {
+    pub fn numeral_standard(&self) -> NumeralStandard {
         self.numeral_standard
     }
 
@@ -1233,9 +1202,6 @@ pub enum SongError {
         bar_number: u32,
         ramp_bar_count: u32,
         bars_left: u32,
-    },
-    MinorKeyNeedsNumeralStandard {
-        section_name: String,
     },
     TempoMarkInsideRamp {
         bar_number: u32,
@@ -1379,12 +1345,6 @@ impl fmt::Display for SongError {
                 f,
                 "bar {bar_number}: the tempo ramp runs {ramp_bar_count} bars but the section has \
                  {bars_left} left from here. Shorten the ramp or move it earlier"
-            ),
-            SongError::MinorKeyNeedsNumeralStandard { section_name } => write!(
-                f,
-                "section \"{section_name}\" is in a minor key and writes chord numerals. Add \
-                 chord_numeral_standard key_dependent or chord_numeral_standard \
-                 major_referential on the line after song"
             ),
             SongError::TempoMarkInsideRamp {
                 bar_number,
@@ -1886,14 +1846,24 @@ mod tests {
             )
             .unwrap()
         };
-        assert!(Song::new("Demo", vec![clock.clone(), keys()], vec![section()]).is_ok());
+        let standard: NumeralStandard = NumeralStandard::KeyDependent;
+        assert!(
+            Song::new(
+                "Demo",
+                standard,
+                vec![clock.clone(), keys()],
+                vec![section()]
+            )
+            .is_ok()
+        );
         assert!(matches!(
-            Song::new("Demo", vec![keys()], vec![section()]).unwrap_err(),
+            Song::new("Demo", standard, vec![keys()], vec![section()]).unwrap_err(),
             SongError::ClockAndTransportTracks { found: 0 }
         ));
         assert!(matches!(
             Song::new(
                 "Demo",
+                standard,
                 vec![clock.clone(), clock.clone(), keys()],
                 vec![section()]
             )
@@ -1911,7 +1881,7 @@ mod tests {
             },
         );
         assert!(matches!(
-            Song::new("Demo", vec![clock, not_lead], vec![section()]).unwrap_err(),
+            Song::new("Demo", standard, vec![clock, not_lead], vec![section()]).unwrap_err(),
             SongError::LeadTracks { found: 0 }
         ));
     }

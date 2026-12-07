@@ -61,7 +61,7 @@ pub struct SpelledBar {
 pub fn spell_line(
     track: &Track,
     section: &Section,
-    numeral_standard: Option<NumeralStandard>,
+    numeral_standard: NumeralStandard,
     line: &Line,
 ) -> Result<Vec<SpelledBar>, SpellingError> {
     let bar_meters = section.bar_meters();
@@ -186,7 +186,7 @@ fn shifted_by_octaves(sound: Sound, octaves: i8) -> Sound {
 /// What an element sounds, and the chord it names if any.
 fn sound_of(
     line_element: &LineElement,
-    numeral_standard: Option<NumeralStandard>,
+    numeral_standard: NumeralStandard,
     place: Option<ChordPlace>,
 ) -> Result<(Sound, Option<RomanChord>), SpellingProblem> {
     if line_element.element().kind() == ElementKind::Rest {
@@ -221,7 +221,12 @@ mod tests {
     fn spelled(text: &str) -> Result<Vec<SpelledBar>, SpellingError> {
         let song: Song = parse_song("test.song", text).unwrap();
         let section: &Section = &song.sections()[0];
-        spell_line(&song.tracks()[1], section, None, &section.lines()[0])
+        spell_line(
+            &song.tracks()[1],
+            section,
+            song.numeral_standard(),
+            &section.lines()[0],
+        )
     }
 
     fn values(item: &SpelledItem) -> Vec<(u64, u8)> {

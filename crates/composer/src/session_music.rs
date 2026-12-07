@@ -548,7 +548,7 @@ pub(crate) fn target_for(target: &Target<'_>) -> Result<ApplyTarget, String> {
 /// sample source of a sampled line, else onto the track's own rhythm.
 fn write_harmony(target: &Target<'_>, harmony: &[BarHarmony]) -> Result<String, String> {
     let section: &Section = target.section;
-    let standard: Option<NumeralStandard> = target.song.numeral_standard();
+    let standard: NumeralStandard = target.song.numeral_standard();
     let existing_source: Option<Vec<Vec<ElementContents>>> =
         source_bars(section, target.track.name());
     let apply_target: ApplyTarget = target_for(target)?;
@@ -638,7 +638,7 @@ pub fn apply_rhythm(target: &Target<'_>, rhythm: &RhythmBars) -> Result<String, 
             meters,
             target.first_bar,
             ApplyTarget::FromSource,
-            None,
+            target.song.numeral_standard(),
         )
         .map_err(|error| error.to_string())?;
         let all: Vec<WrittenBar> = uncoupled(rhythm_bars(section, target.track.name())?);
@@ -757,7 +757,7 @@ pub(crate) fn moved(
     contents: &ElementContents,
     step: Step,
     key: Key,
-    standard: Option<NumeralStandard>,
+    standard: NumeralStandard,
 ) -> Result<ElementContents, String> {
     let pitch_moved = |pitch: &Pitch| -> Pitch {
         match step {
@@ -767,8 +767,8 @@ pub(crate) fn moved(
         }
     };
     let chord_moved = |chord: RomanChord| match step {
-        Step::Diatonic(steps) => diatonic_chord_step(chord, key, standard, steps),
-        Step::Chromatic(semitones) => chromatic_chord_step(chord, key, standard, semitones),
+        Step::Diatonic(steps) => diatonic_chord_step(chord, key, Some(standard), steps),
+        Step::Chromatic(semitones) => chromatic_chord_step(chord, key, Some(standard), semitones),
         Step::Octave(_) => chord,
     };
     Ok(match contents {
@@ -893,7 +893,7 @@ pub(crate) fn stepped_through_chord_tones(
             target.section.name()
         )
     })?;
-    let standard: Option<NumeralStandard> = target.song.numeral_standard();
+    let standard: NumeralStandard = target.song.numeral_standard();
     // A chord's notes are those it plays, placed by the line's clef.
     let notes: Vec<Pitch> = match contents {
         ElementContents::Notes(notes) | ElementContents::ChordWithNotes { notes, .. } => {
@@ -930,7 +930,7 @@ fn chord_as_written(
     chord: RomanChord,
     notes: Vec<Pitch>,
     place: ChordPlace,
-    standard: Option<NumeralStandard>,
+    standard: NumeralStandard,
 ) -> ElementContents {
     let plain: VoicedChord = VoicedChord::plain(chord);
     let note_count: u8 = u8::try_from(notes.len()).unwrap_or(u8::MAX);
@@ -962,7 +962,7 @@ pub(crate) fn chord_tones_at(
     bar_index: usize,
     offset_ticks: u64,
     key: Key,
-    standard: Option<NumeralStandard>,
+    standard: NumeralStandard,
 ) -> Result<Vec<NoteName>, String> {
     let chord: RomanChord = match harmony.get(bar_index).and_then(|bar| bar.at(offset_ticks)) {
         Some(ElementContents::Chord(voiced)) => voiced.chord(),
@@ -975,14 +975,7 @@ pub(crate) fn chord_tones_at(
         }
     };
     let pitches: Vec<Pitch> =
-        placed_chord(VoicedChord::plain(chord), key, standard, ANY_CLEF_FOR_NAMES).map_err(
-            |error| {
-                format!(
-                    "cannot spell the lead's chord in bar {}: {error}",
-                    bar_index + 1
-                )
-            },
-        )?;
+        placed_chord(VoicedChord::plain(chord), key, standard, ANY_CLEF_FOR_NAMES);
     Ok(pitches.iter().map(|pitch: &Pitch| pitch.name()).collect())
 }
 
@@ -1005,7 +998,7 @@ pub fn move_contents(
             section.name()
         )
     })?;
-    let standard: Option<NumeralStandard> = target.song.numeral_standard();
+    let standard: NumeralStandard = target.song.numeral_standard();
     let bars_range = target.first_bar..target.first_bar + target.bar_count;
     if element.is_none()
         && let Some(source) = source_bars(section, target.track.name())

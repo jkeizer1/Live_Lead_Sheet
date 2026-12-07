@@ -51,11 +51,10 @@ fn target(target: ShellTarget) -> HitTarget {
 }
 
 /// What the numeral standard row shows.
-fn numerals_text(standard: Option<NumeralStandard>) -> &'static str {
+fn numerals_text(standard: NumeralStandard) -> &'static str {
     match standard {
-        None => "not set",
-        Some(NumeralStandard::KeyDependent) => "key dependent",
-        Some(NumeralStandard::MajorReferential) => "major referential",
+        NumeralStandard::KeyDependent => "key dependent",
+        NumeralStandard::MajorReferential => "major referential",
     }
 }
 

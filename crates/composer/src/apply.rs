@@ -167,7 +167,7 @@ pub fn apply(
     bar_meters: &BarMeters,
     first_bar_index: usize,
     target: ApplyTarget,
-    numeral_standard: Option<NumeralStandard>,
+    numeral_standard: NumeralStandard,
 ) -> Result<Applied, ApplyError> {
     let mut bars: Vec<WrittenBar> = Vec::with_capacity(harmony.len());
     let mut bars_with_unplaced_chords: Vec<usize> = Vec::new();
@@ -266,7 +266,7 @@ pub fn apply(
 pub(crate) fn played(
     contents: &ElementContents,
     target: ApplyTarget,
-    numeral_standard: Option<NumeralStandard>,
+    numeral_standard: NumeralStandard,
     bar_number: usize,
 ) -> Result<ElementContents, ApplyError> {
     let ApplyTarget::Roots { place } = target else {
@@ -306,7 +306,7 @@ pub(crate) fn played(
 pub fn source_bars(
     harmony: &[BarHarmony],
     target: ApplyTarget,
-    numeral_standard: Option<NumeralStandard>,
+    numeral_standard: NumeralStandard,
 ) -> Vec<Vec<ElementContents>> {
     harmony
         .iter()
@@ -362,8 +362,15 @@ mod tests {
     fn written(target: ApplyTarget, rhythm_name: &str) -> String {
         let meters: BarMeters = BarMeters::uniform(TimeSignature::new(4, 4).unwrap());
         let harmony: Vec<BarHarmony> = harmony_of_progression(&ii_v(), &meters, 0, 1);
-        let applied: Applied =
-            apply(&rhythm(rhythm_name), &harmony, &meters, 0, target, None).unwrap();
+        let applied: Applied = apply(
+            &rhythm(rhythm_name),
+            &harmony,
+            &meters,
+            0,
+            target,
+            NumeralStandard::KeyDependent,
+        )
+        .unwrap();
         line_text("", "line \"X\"", &applied.bars, NoteSpelling::NoteNames)
             .unwrap()
             .join("\n")
@@ -409,7 +416,7 @@ mod tests {
             &meters,
             0,
             ApplyTarget::Chords,
-            None,
+            NumeralStandard::KeyDependent,
         )
         .unwrap();
         assert_eq!(applied.bars_with_unplaced_chords, vec![1]);

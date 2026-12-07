@@ -34,7 +34,7 @@ struct KeyMove {
     to: Key,
     semitones: i16,
     transposition: Transposition,
-    numeral_standard: Option<NumeralStandard>,
+    numeral_standard: NumeralStandard,
 }
 
 /// `text` with section `section_name`'s own key set to `new_key`, its
@@ -213,6 +213,7 @@ impl KeyMove {
             voice,
             song_text::contents_text::NoteReading::Pitched {
                 transposition: as_written,
+                numeral_standard: self.numeral_standard,
             },
         ) else {
             return Ok(word.to_string());
@@ -242,7 +243,6 @@ impl KeyMove {
     fn chord(&self, voiced: VoicedChord, clef: Clef) -> Result<VoicedChord, String> {
         let lowest = |key: Key| -> Result<i16, String> {
             placed_chord(voiced, key, self.numeral_standard, clef)
-                .map_err(|error| error.to_string())?
                 .first()
                 .map(|pitch: &Pitch| pitch.semitones_above_c_minus_1())
                 .ok_or_else(|| format!("{voiced} has no notes"))

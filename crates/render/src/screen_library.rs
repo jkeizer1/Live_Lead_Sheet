@@ -10,7 +10,8 @@ use composer::line_text::value_text;
 use composer::session::{Pane, Session};
 use composer::timeline::EntryView;
 use note_spelling::note_value::NoteValue;
-use vocabulary::key::Key;
+use vocabulary::key::{Key, Mode};
+use vocabulary::numeral_standard::NumeralStandard;
 use vocabulary::progression::Progression;
 use vocabulary::rhythm_pattern::{AccentLevel, ElementKind, RhythmPattern};
 
@@ -292,9 +293,17 @@ fn draw_progression_detail(
                 .iter()
                 .map(|bar| {
                     bar.iter()
-                        .map(|chord| {
-                            chord_symbol(*chord, key, standard)
-                                .unwrap_or_else(|_| chord.to_string())
+                        .map(|chord| match (standard, key.mode()) {
+                            (Some(standard), _) => chord_symbol(*chord, key, standard),
+                            // A major key counts in the major scale whatever
+                            // the standard, so the one named is not consulted.
+                            (None, Mode::Major) => {
+                                chord_symbol(*chord, key, NumeralStandard::KeyDependent)
+                            }
+                            // A library that declares no standard cannot say
+                            // where a numeral's root lies in a minor key: the
+                            // numeral alone is shown.
+                            (None, Mode::Minor) => chord.to_string(),
                         })
                         .collect::<Vec<String>>()
                         .join(" ")

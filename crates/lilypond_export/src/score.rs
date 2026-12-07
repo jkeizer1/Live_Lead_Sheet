@@ -123,7 +123,7 @@ fn spell_song(song: &Song) -> Result<SpelledSong, ExportError> {
                 song.numeral_standard(),
                 line,
             )
-                .map_err(ExportError::Spelling)?;
+            .map_err(ExportError::Spelling)?;
             lines.insert(
                 LineKey {
                     track_index,
@@ -676,5 +676,22 @@ mod tests {
             "../../../songs_canonical/lilypond_export/compound_meter.song"
         ));
         assert!(text.contains("\\tempo 4. = 60"), "{text}");
+    }
+
+    #[test]
+    fn an_entry_in_the_other_mode_writes_its_key_notes_and_numerals() {
+        let text: String = lilypond_of(include_str!(
+            "../../../songs_canonical/lilypond_export/other_mode_entry.song"
+        ));
+        // As composed, in C major.
+        assert!(text.contains("<c' e' g'>2^\\markup \"I\""), "{text}");
+        assert!(text.contains("<d' f' a' c''>2^\\markup \"ii7\""), "{text}");
+        assert!(text.contains("c,2 d,2"), "{text}");
+        // The second entry, in A minor: the key changes, each chord is A
+        // minor's chord on its degree, each bass note is on its step.
+        assert!(text.contains("\\key a \\minor"), "{text}");
+        assert!(text.contains("<a c' e'>2^\\markup \"i\""), "{text}");
+        assert!(text.contains("<b d' f' a'>2^\\markup \"iiø7\""), "{text}");
+        assert!(text.contains("a,,2 b,,2"), "{text}");
     }
 }
