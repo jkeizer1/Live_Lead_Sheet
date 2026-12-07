@@ -1,5 +1,7 @@
 # Live Lead Sheet — Song Notation
 
+Revision 39 — 7 Dec 2026 (Q43 opened: whether a sixth chord takes the new scale's third when a section moves between major and minor)
+
 Revision 38 — 7 Dec 2026 (Q42 closed: a key change between major and minor keeps a note that already sounds the target step, maps chords outside the scale by their root, is made in the key dialog, and edits go to a section in its own key)
 
 Revision 37 — 7 Dec 2026 Addresses Mode Changes without Copy; see "An override may be major or minor, whatever the section's own mode." and 
@@ -2036,6 +2038,12 @@ composition entry play at: the song's, its section's, or its own?
 - Options considered for edits in a view of the other mode: (a) refuse typing and pasting there, with a message; (b) write back through the reverse mapping and accept that the view may then show another note than the one typed; (c) write back whatever note reproduces what was typed (B♮ → B♯), which puts strange spellings, and sometimes double sharps, in the section. Jim chose (a).
 - Still to do: carry the conclusion into the specifications, one document at a time: Song Notation section 5 (the "In the editor" bullet names `K` and `F` in F2; the key-line bullet still says a key line must keep its major or minor; the rules above for altered notes and for chords outside the scale), Editor Keys Cheat Sheet (the entry key dialog's copy of a section in the other mode), and Editor Draft ("A key override in F1").
 - Raised 7 Dec 2026, while planning the cross-mode transposition after Song Notation Revision 37.
+
+**OPEN_QUESTION Q43 (raised 7 Dec 2026 12:28):** When a section moves between major and minor, should a sixth chord take the new scale's third?
+- Context: Q42 maps a chord of the source scale (its triad, seventh chord or ninth chord on the degree) to the new scale's chord on the same degree, and keeps any other chord's kind and root. A colour chord (sus, sixth, add9, power) is in none of those sizes, so it keeps its kind and root. Today `I6` (C E G A) in C major stays a C major sixth in C minor. `vi6` (A C E F♯) stays an A minor sixth in C minor, written `#vi6` under `key_dependent`. That is how `vocabulary/src/mode_change.rs` was written on 7 Dec 2026, and Jim accepted it for now.
+- The option: let a sixth chord follow its triad into the new scale. `I6` would become `i6` in minor, and `iv6`, and the reverse into major. The difficulty: the minor sixth chord `i6` (C E♭ G A) takes its A♮ from melodic minor. Over natural minor the chord would be C E♭ G A♭, which is a major seventh chord on A♭ with C in the bass, not a sixth chord. So the option needs a decision on which sixth a minor-key sixth chord takes. The same question applies to `add9` over a minor triad, for which the notation has no kind.
+- Jim has no clear preference; the option is kept so it is not lost. Nothing is blocked by it.
+- Raised 7 Dec 2026 while building step 1 of the cross-mode transposition (vocabulary crate).
 
 ### Deferred (Jim, 11 Nov 2026)
 

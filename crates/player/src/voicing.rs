@@ -3,7 +3,10 @@
 //! lowest (the root in root position), that note placed by the clef at the
 //! lowest place its letter has at or above the clef's floor, moved an
 //! octave when `+P8` or `-P8` is written, and then moved with the line's
-//! notes as the entry transposes the section. Each note is spelled with the
+//! notes as the entry transposes the section. An entry in the other mode
+//! plays the numeral the new scale gives (Song Notation, section 5; Q42),
+//! placed at the section's own tonic in the entry's mode, so the chord keeps
+//! the register it moved to. Each note is spelled with the
 //! letter its place in the chord calls for: in C major `ii7` is D F A C, and
 //! in E♭ major `V7` is B♭ D F A♭, never A♯.
 //!
@@ -15,9 +18,10 @@ use std::fmt;
 
 use vocabulary::interval::IntervalError;
 use vocabulary::key::{Key, Mode};
+use vocabulary::mode_change::root_semitones_above_tonic;
 use vocabulary::numeral_standard::NumeralStandard;
 use vocabulary::pitch::{Accidental, NoteLetter, NoteName, Pitch};
-use vocabulary::roman_chord::{ChordKind, OpenVoicing, RomanChord, ScaleDegree, VoicedChord};
+use vocabulary::roman_chord::{ChordKind, OpenVoicing, RomanChord, VoicedChord};
 use vocabulary::song::{ChordPlace, Clef};
 
 const SEMITONES_PER_OCTAVE: i16 = 12;
@@ -37,9 +41,11 @@ const LETTERS: [NoteLetter; LETTERS_PER_OCTAVE] = [
     NoteLetter::B,
 ];
 
-/// The chord's notes as the entry plays them, lowest first: placed by the
-/// clef in the key the section is composed in, then transposed with the
-/// line's notes.
+/// The chord's notes as the entry plays them, lowest first. `voiced` is the
+/// numeral as the entry plays it: in the other mode, already the new
+/// scale's chord (`Transposition::chord`). The clef places it at the
+/// section's own tonic in the entry's mode, and it then moves with the
+/// tonic, as the line's notes do.
 ///
 /// # Errors
 ///
@@ -50,18 +56,23 @@ pub fn sounding_chord(
     place: ChordPlace,
     numeral_standard: Option<NumeralStandard>,
 ) -> Result<Vec<Pitch>, VoicingError> {
-    placed_chord(voiced, place.own_key, numeral_standard, place.clef)?
-        .into_iter()
-        .map(|pitch: Pitch| {
-            place
-                .transposition
-                .apply(pitch)
-                .map_err(|error: IntervalError| VoicingError::NotWritten {
-                    chord: voiced.chord(),
-                    error,
-                })
-        })
-        .collect()
+    placed_chord(
+        voiced,
+        place.transposition.placing_key(),
+        numeral_standard,
+        place.clef,
+    )?
+    .into_iter()
+    .map(|pitch: Pitch| {
+        place
+            .transposition
+            .move_with_tonic(pitch)
+            .map_err(|error: IntervalError| VoicingError::NotWritten {
+                chord: voiced.chord(),
+                error,
+            })
+    })
+    .collect()
 }
 
 /// The chord's notes in `key`, lowest first, where `clef` places them: the
@@ -143,11 +154,18 @@ fn close_pitches(
     numeral_standard: Option<NumeralStandard>,
 ) -> Result<Vec<Pitch>, VoicingError> {
     let tonic: Pitch = Pitch::new(key.tonic(), SPELLING_OCTAVE);
-    let step_semitones: i16 = step_semitones_above_tonic(chord, key.mode(), numeral_standard)?;
+    let standard: NumeralStandard = match (key.mode(), numeral_standard) {
+        (_, Some(standard)) => standard,
+        // A major key counts in the major scale whatever the standard, so
+        // the standard named here is never consulted.
+        (Mode::Major, None) => NumeralStandard::KeyDependent,
+        (Mode::Minor, None) => return Err(VoicingError::MinorKeyNeedsNumeralStandard { chord }),
+    };
     // Semitones above C−1, as MIDI counts them: the tonic's, plus the
-    // step's, plus the numeral's flat or sharp.
+    // root's above the tonic (its step and its flat or sharp, counted as
+    // the song's numeral standard says).
     let root: i16 =
-        tonic.semitones_above_c_minus_1() + step_semitones + chord.accidental().semitone_offset();
+        tonic.semitones_above_c_minus_1() + root_semitones_above_tonic(chord, key.mode(), standard);
     let tonic_index: usize = letter_index(key.tonic().letter());
     let root_index: usize = tonic_index + usize::from(chord.degree().number()) - 1;
     let prefers_flats: bool = key_prefers_flats(key);
@@ -160,68 +178,6 @@ fn close_pitches(
             spelled_as(note, letter).unwrap_or_else(|| by_pitch_class(note, prefers_flats))
         })
         .collect())
-}
-
-/// The semitones from the tonic to the step a numeral names, before its
-/// flat or sharp. A major key counts in the major scale. A minor key counts
-/// as the song's `chord_numeral_standard` says: `major_referential` in the
-/// major scale on the tonic (`bIII` is E♭ in C minor), `key_dependent` in
-/// the natural minor scale (`III` is E♭), except that a diminished chord on
-/// step 7 is the leading-tone chord and takes the raised 7th (`vii°` is B in
-/// C minor, as in classical harmony).
-fn step_semitones_above_tonic(
-    chord: RomanChord,
-    mode: Mode,
-    numeral_standard: Option<NumeralStandard>,
-) -> Result<i16, VoicingError> {
-    if mode == Mode::Major {
-        return Ok(major_semitones_above_tonic(chord.degree()));
-    }
-    match numeral_standard {
-        None => Err(VoicingError::MinorKeyNeedsNumeralStandard { chord }),
-        Some(NumeralStandard::MajorReferential) => Ok(major_semitones_above_tonic(chord.degree())),
-        Some(NumeralStandard::KeyDependent) => {
-            let leading_tone_chord: bool = chord.degree() == ScaleDegree::Seventh
-                && matches!(
-                    chord.kind(),
-                    ChordKind::Diminished
-                        | ChordKind::DiminishedSeventh
-                        | ChordKind::HalfDiminishedSeventh
-                );
-            if leading_tone_chord {
-                return Ok(major_semitones_above_tonic(chord.degree()));
-            }
-            Ok(natural_minor_semitones_above_tonic(chord.degree()))
-        }
-    }
-}
-
-/// The natural minor scale: I 0, II 2, III 3, IV 5, V 7, VI 8, VII 10
-/// semitones above the tonic.
-fn natural_minor_semitones_above_tonic(degree: ScaleDegree) -> i16 {
-    match degree {
-        ScaleDegree::First => 0,
-        ScaleDegree::Second => 2,
-        ScaleDegree::Third => 3,
-        ScaleDegree::Fourth => 5,
-        ScaleDegree::Fifth => 7,
-        ScaleDegree::Sixth => 8,
-        ScaleDegree::Seventh => 10,
-    }
-}
-
-/// The major scale: I 0, II 2, III 4, IV 5, V 7, VI 9, VII 11 semitones
-/// above the tonic.
-fn major_semitones_above_tonic(degree: ScaleDegree) -> i16 {
-    match degree {
-        ScaleDegree::First => 0,
-        ScaleDegree::Second => 2,
-        ScaleDegree::Third => 4,
-        ScaleDegree::Fourth => 5,
-        ScaleDegree::Fifth => 7,
-        ScaleDegree::Sixth => 9,
-        ScaleDegree::Seventh => 11,
-    }
 }
 
 /// Semitones above the root, in close position.
@@ -421,7 +377,7 @@ impl std::error::Error for VoicingError {}
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vocabulary::roman_chord::Inversion;
+    use vocabulary::roman_chord::{Inversion, ScaleDegree};
     use vocabulary::transposition::Transposition;
 
     fn major(letter: NoteLetter, accidental: Accidental) -> Key {
@@ -566,6 +522,41 @@ mod tests {
         let pitches: Vec<Pitch> =
             sounding_chord(plain(ScaleDegree::First, ChordKind::Major), place, None).unwrap();
         assert_eq!(names(&pitches), ["B3", "D#4", "F#4"]);
+    }
+
+    #[test]
+    fn a_chord_in_the_other_mode_keeps_the_register_it_moved_to() {
+        // Composed in C major, played in E minor: ii7 becomes iiø7, placed
+        // on the treble staff at C minor's D4 F4 A♭4 C5, then moved up the
+        // major third from C to E.
+        let place: ChordPlace = ChordPlace::new(
+            Clef::Treble,
+            c_major(),
+            minor(NoteLetter::E, Accidental::Natural),
+        );
+        let standard: NumeralStandard = NumeralStandard::KeyDependent;
+        let played: VoicedChord = place
+            .transposition
+            .chord(
+                plain(ScaleDegree::Second, ChordKind::MinorSeventh),
+                standard,
+            )
+            .unwrap();
+        assert_eq!(played.to_string(), "iiø7");
+        let pitches: Vec<Pitch> = sounding_chord(played, place, Some(standard)).unwrap();
+        assert_eq!(names(&pitches), ["F#4", "A4", "C5", "E5"]);
+        // A chord outside C major keeps its tones: D7 (D F♯ A C) sounds
+        // F♯ A♯ C♯ E in E minor, its A not lowered by the mode.
+        let d7: VoicedChord = place
+            .transposition
+            .chord(
+                plain(ScaleDegree::Second, ChordKind::DominantSeventh),
+                standard,
+            )
+            .unwrap();
+        assert_eq!(d7.to_string(), "II7");
+        let pitches: Vec<Pitch> = sounding_chord(d7, place, Some(standard)).unwrap();
+        assert_eq!(names(&pitches), ["F#4", "A#4", "C#5", "E5"]);
     }
 
     #[test]
