@@ -1,0 +1,28 @@
+# Canonical test song: crates/composer/src/session.rs, test `an_edit_in_a_view_of_the_other_mode_is_refused`.
+# "Riff" is in C major; its first entry plays it as composed, its second in A minor. An edit in the second entry's view is refused (Q42); in the first it is written.
+song "Other mode view"
+chord_numeral_standard key_dependent
+
+track "Clock"
+  type clock_and_transport
+
+track "Keys"
+  type poly_voice
+  notes pitched
+  clef treble
+  lead
+
+track "Bass"
+  type mono_voice
+  notes pitched
+  clef bass
+
+section "Riff"  key C major  meter 4/4
+  line "Keys"  | I:w |
+  line "Bass"  | C2:w |
+
+song_composition
+  key C major  meter 4/4  tempo 100 beats/min
+  "Riff"
+  "Riff"  key A minor
+song_composition_close

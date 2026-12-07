@@ -506,8 +506,18 @@ impl Workspace {
         let Some(studio) = &self.studio else {
             return;
         };
-        let timeline = self.session.timeline();
-        let Some(entry) = timeline.entries.get(self.session.selection.entry) else {
+        // A section shown as composed plays from the first entry that plays
+        // it; with none, the musician is told to add one.
+        let entry_index: usize = match self.session.entry_to_play(from_start) {
+            Ok(entry_index) => entry_index,
+            Err(problem) => {
+                self.session
+                    .say(MessageKind::Problem, format!("{problem}."));
+                return;
+            }
+        };
+        let timeline = self.session.composition();
+        let Some(entry) = timeline.entries.get(entry_index) else {
             return;
         };
         if entry.muted && !from_start {

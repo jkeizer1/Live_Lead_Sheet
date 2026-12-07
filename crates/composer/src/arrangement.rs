@@ -166,12 +166,10 @@ fn section_rows(text: &str, source: &SongSource, song: &Song) -> Vec<ArrangeRow>
                 meter_words: section.meter_words.clone(),
                 tempo_words: section.tempo_words.clone(),
                 count_in: section.count_in,
-                // As the song built it; a section no entry plays is not
-                // built, so its bars are counted in the text as written.
+                // As the song built it as composed, played or not; when it
+                // could not be built, its bars counted in the text.
                 bar_count: song
-                    .sections()
-                    .iter()
-                    .find(|built: &&Section| built.name() == section.name)
+                    .composed_section(&section.name)
                     .map(Section::bar_count)
                     .or_else(|| written_bar_count(text, section)),
                 entry_count: source.composition.as_ref().map_or(0, |composition| {

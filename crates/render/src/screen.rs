@@ -158,7 +158,9 @@ fn draw_song_screen(
     session: &Session,
     play: &PlayView,
 ) -> Result<(), RenderError> {
-    let timeline: &Timeline = session.timeline();
+    // Play is always of the composition; Play leaves a section shown as
+    // composed, so the editors show the composition while it plays.
+    let timeline: &Timeline = session.composition();
     let place: Option<TimelinePlace> = play
         .position_ticks
         .and_then(|ticks: u64| timeline.place_at(ticks));
@@ -243,7 +245,7 @@ fn draw_header(
     // The counter and the player's state, on the right.
     let right: f32 = layout.header.right_x_pixels - MARGIN_UNITS * unit;
     let counter: String = match place {
-        Some(place) => counter_text(session.timeline(), place),
+        Some(place) => counter_text(session.composition(), place),
         None => String::new(),
     };
     let state: String = match (play.playing, play.looping) {
@@ -436,11 +438,14 @@ fn draw_form_strip(
     play: &PlayView,
 ) -> Result<(), RenderError> {
     let unit: f32 = layout.unit_pixels;
-    let timeline: &Timeline = session.timeline();
+    // The whole composition, whatever the editors show; while a section is
+    // shown as composed, no entry is selected.
+    let timeline: &Timeline = session.composition();
     let blocks_top: f32 = layout.form_strip.top_y_pixels + 0.6 * unit;
     let blocks: Vec<(f32, f32)> = strip_blocks(timeline, layout.form_strip, unit);
     for (index, (entry, (x, width))) in timeline.entries.iter().zip(&blocks).enumerate() {
-        let selected: bool = index == session.selection.entry;
+        let selected: bool =
+            session.composed_section().is_none() && index == session.selection.entry;
         draw_strip_block(canvas, entry, *x, *width, blocks_top, unit, selected)?;
         canvas.hit(
             rect(
@@ -449,7 +454,7 @@ fn draw_form_strip(
                 *width,
                 STRIP_BLOCK_UNITS * unit + 1.9 * unit,
             ),
-            HitTarget::Entry(index),
+            HitTarget::CompositionEntry(index),
         );
     }
     if let Some(position_ticks) = play.position_ticks {

@@ -1,5 +1,9 @@
 # Live Lead Sheet — Architecture
 
+Revision 28 — 7 Dec 2026
+D-12 is added: what plays is the section as composed, changed by its
+entry's modifiers.
+
 Revision 27 — 29 Nov 2026
 A-5 is rewritten; A-6 is removed; renderers take a defined rendering
 interface.
@@ -563,6 +567,51 @@ voicing without the root is written note by note, and the editor can do
 it for a whole line); bar numbers for cues (hard to calculate through
 repeats); an independent play position per track (one bar position is
 what the counter, cues and strip all rely on).
+
+**D-12 What plays is the section as composed, changed by its entry's
+modifiers.** Decided by Jim, 7 Dec 2026.
+
+*Why.* A section is composed once and played by any number of the song
+composition's entries, each with its own key and tempo. Sampled lines
+will add behaviour that changes what sounds over time (track and hold, a
+source moving by scale steps), some of it known only as it plays. And a
+key of the other mode cannot be undone note for note: in a C minor view
+of a C major section, B and B♭ both show as B♭, so an edit to that B♭
+cannot say which note was composed.
+
+- **Modifiers.** An entry passes parameters, its modifiers, to the player
+  and to the editor's views. There are two: the key (a transposition from
+  the section's own key to the key the entry plays, possibly to the other
+  mode) and the tempo (the tempo the entry plays, when not the section's
+  own). Sampled-line behaviour adds modifiers of the same kind.
+- **The section as composed is kept.** The song keeps every section as
+  composed (its own key, and its own tempo if it writes one, else the
+  composition's starting tempo), whether or not an entry plays it, beside
+  each entry's section as played.
+- **Two views.** The editors show either the section as composed (chosen
+  in F1's sections list or with F3's Section Key line) or an entry as it
+  plays.
+- **Every edit is written into the section as composed.** In an entry's
+  view, an edit is taken back through the entry's modifiers and accepted
+  only when every modifier can take it back exactly; otherwise it is
+  refused, with a message saying where to edit the section as composed.
+  A key of the same mode and a tempo take any edit back exactly; a key of
+  the other mode does not.
+
+*Consequences.*
+
+- Editing never depends on how an entry plays.
+- A section no entry plays can still be edited; Play from it asks for it
+  to be added to an entry.
+- Each new modifier only has to say whether it can take an edit back.
+- Where a modifier changes what sounds over time, the editor edits the
+  composed source and its attributes, not notes known only while playing.
+
+In the code: `vocabulary::modifier` (`Modifier`, `Modifiers`),
+`Section::modifiers` and `Song::composed_sections`.
+
+*Set aside:* a new copy of the section for an entry that plays it in the
+other mode.
 
 ## Development environment
 

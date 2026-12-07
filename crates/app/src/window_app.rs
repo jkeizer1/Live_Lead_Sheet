@@ -853,6 +853,8 @@ impl OpenWindow {
             HitTarget::Mode(mode) => Command::SetMode(mode),
             HitTarget::LibraryTab(tab) => Command::SetTab(tab),
             HitTarget::Entry(entry) => Command::SelectEntry(entry),
+            HitTarget::CompositionEntry(entry) => Command::SelectCompositionEntry(entry),
+            HitTarget::SectionAsComposed => Command::ShowSectionAsComposed,
             HitTarget::Bar { entry, bar } => Command::SelectBar { entry, bar },
             HitTarget::Track(track) => Command::SelectTrack(track),
             HitTarget::Element {

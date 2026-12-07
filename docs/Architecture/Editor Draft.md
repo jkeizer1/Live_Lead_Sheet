@@ -1,6 +1,6 @@
 # Live Lead Sheet — Editor, first draft
 
-Revision 10 — 5 Dec 2026
+Revision 11 — 7 Dec 2026 (an entry's modifiers; the section as composed or an entry as it plays; keys of either mode, no copy)
 
 A first working editor and player screen, built as a fast sprint to be tried,
 not a specification. It is the basis for writing the authoring view's
@@ -69,19 +69,36 @@ doubt what is composed:
   rhythm*. Once a source marches, those notes are only where it starts (see
   Q9 and Q10).
 
+**The section as composed, and the entry's modifiers.** A section is
+composed once. A song composition entry passes parameters to the player and
+to the editor's views: its modifiers. Today there are two, the key the entry
+plays the section in (a transposition from the section's own key) and the
+tempo it plays at when not the section's own. Later modifiers are of the
+same kind, such as a sampled line's behaviour (track and hold, a source
+moving by scale steps over time), and some of them are known only as the
+entry plays. So the editors edit the section as composed, and show an entry
+as it plays.
+
 **The section's key and tempo in F3.** The Section Editor's header states
 the key in words, prominently, and the staves carry its key signature:
 `Section Key: C major`. Beside it stands the section's own tempo,
 `Section Tempo: 140 beats/min`, or `Section Tempo: none` when it writes
 none; S opens the section settings form (name, meter, key, tempo,
-count-in) there, as in F1. When song composition entries override the
-section's key, each override key is listed below it, once however many
-song composition entries use it (`Transposition: E major`,
-`Transposition: G major`). Clicking a line of that list draws the section's
-key signature and notes in that key; the section key is drawn when F3
-opens. Whatever key is drawn, an edit goes to the one section, written in
-its own key, and is heard in every song composition entry that names it.
-The count-in shows the key the song starts in.
+count-in) there, as in F1. F2, F3 and F4 show either the section as
+composed or one entry as it plays, as F1's cursor says: a row of F1's
+sections list shows that section as composed, in its own key; an entry row
+shows that entry, in its key and tempo. A click on `Section Key:` shows the
+section as composed, and the line then reads
+`Section Key: C major   (as composed)`. Below it stands one line for each
+other key the composition's entries play the section in
+(`Transposition: E minor`); a click on one shows the first entry that plays
+the section in that key. An edit is always written into the section as
+composed, and is heard in every entry that plays it. In an entry's view the
+edit is taken back through the entry's modifiers, and refused where a
+modifier cannot take it back exactly: today, a key of the other mode (in a
+C minor view of a C major section, B and B♭ both show as B♭). The refusal
+says to edit the section as composed instead, from `Section Key:` or F1's
+sections list. The count-in shows the key the song starts in.
 
 An applied rhythm or progression goes where the line's form says: a rhythm
 plays a coupled line's own notes or chords, or goes to a sampled line's
@@ -128,23 +145,17 @@ transposes the notes of its pitched lines with it, the nearest way, and its
 chord numerals follow the key. Notes of a `notes midi_note` track never move
 with a key; they are moved only by the semitone and octave keys.
 
-**A key override in F1.** A song composition entry's key override keeps the
-section's major or minor (Song Notation, section 5). Choosing an override
-of the same mode (major to major, minor to minor) sets it on the song
-composition entry, and the one section plays transposed to the new tonic.
-Choosing an override of the other mode (major to minor, or
-minor to major) asks for the name of a new section. The program creates
-that section in the chosen key, each note of the original kept on its
-scale step (C major to C minor: E, A and B become E♭, A♭ and B♭; C major
-to A minor: E, the 3rd step, becomes C; a chromatic note keeps its
-alteration from its step). A chord of the old key's scale becomes the new
-scale's chord on the same degree (`I` to `i`, `ii7` to `iiø7`, `vi` to
-`VI`), except the dominant, which stays major going into minor (`V`, `V7`),
-as minor music raises its seventh step for it; any other chord keeps its kind
-and its root's distance from the tonic. MIDI note tracks do not move. The
-program names the new section in the song composition entry and leaves the
-original section unchanged. The musician then views and edits the new
-section in F3.
+**A key override in F1.** A song composition entry's key override may be
+major or minor, whatever the section's own mode, and so may a Section Key
+changed in the key dialog (K) or the section settings form (S). No copy of
+the section is made. An entry's key plays the one section in that key; a
+new Section Key rewrites the section's notes and chord numerals in the
+file. Either way the section moves first to the new tonic, the nearest way,
+then between major and minor at that tonic: each note goes to its scale
+step in the new scale, and each chord of the old scale becomes the new
+scale's chord on the same degree. The rules, with the notes and chords that
+keep their pitch or kind, are in Song Notation, section 5. MIDI note tracks
+do not move.
 
 An entry's key dialog (K) offers four choices. *Entry Key* writes the
 entry's Section Key Override. *Section Key* writes `use_section_key_default`
@@ -227,8 +238,6 @@ written by hand in the song file):
   grouping.
 - An entry's section, changed in place (remove the entry and add another);
   a tempo in beats/s (tempos are composed in beats/min).
-- A section no entry plays is not listed, except in E's add-entry list, so it
-  cannot be opened in the section settings form or deleted from F1.
 
 ## Open questions
 

@@ -16,10 +16,10 @@ use vocabulary::time_signature::TimeSignature;
 
 use crate::apply::RhythmBars;
 use crate::arrange_editor::{
-    ArrangeContext, ArrangeEditor, ArrangeKey, ArrangeRequest, ArrangeTarget,
+    ArrangeContext, ArrangeEdit, ArrangeEditor, ArrangeKey, ArrangeRequest, ArrangeTarget,
 };
 use crate::arrange_writer::write_arrange_edit;
-use crate::arrangement::{ArrangeRow, arrangement_rows};
+use crate::arrangement::{ArrangeRow, SectionRow, arrangement_rows};
 use crate::edits::{
     duplicate_entry, move_entry, set_entry_key, set_entry_repeat, set_entry_tempo,
     set_section_tempo,
@@ -192,7 +192,10 @@ pub struct Preview {
     pub label: String,
     pub text: String,
     pub song: Song,
+    /// The previewed song as the editors show it (see `Session::timeline`).
     pub timeline: Timeline,
+    /// The previewed song's whole composition, for the form strip and Play.
+    pub composition: Timeline,
 }
 
 /// What a key or click asks for.
@@ -203,8 +206,15 @@ pub enum Command {
     /// steps of a quarter.
     StaffBarWidth(i8),
     /// The previous (-1) or next (1) section of the composition: Ctrl+Left
-    /// and Ctrl+Right, in every mode.
+    /// and Ctrl+Right, in every mode. While a section is shown as composed,
+    /// the previous or next section of F1's sections list, as composed.
     StepSection(i8),
+    /// The selected section as composed: the `Section Key:` line of F3.
+    ShowSectionAsComposed,
+    /// An entry of the composition, as it plays: a click on the form strip
+    /// or on a `Transposition:` line of F3. It leaves the section shown as
+    /// composed. (`SelectEntry` is an entry of what the editors show.)
+    SelectCompositionEntry(usize),
     /// Between the main view and the library browser.
     SwitchPane,
     SetTab(LibraryTab),
@@ -340,7 +350,16 @@ pub enum Command {
 pub struct Session {
     document: SongDocument,
     libraries: Libraries,
+    /// What F2, F3 and F4 show and move through: the composition, or, while
+    /// a section is shown as composed, that section alone.
     timeline: Timeline,
+    /// The whole composition, every entry with its modifiers: what F1, the
+    /// form strip and Play use, whichever view the editors show.
+    composition: Timeline,
+    /// The section shown as composed, when one is: chosen in F1's sections
+    /// list or by the `Section Key:` line of F3. `None` shows the selected
+    /// entry, as it plays.
+    composed_section: Option<String>,
     preview: Option<Preview>,
     pub mode: Mode,
     pub zoom: Zoom,
@@ -406,7 +425,9 @@ impl Session {
         let mut session: Session = Session {
             document,
             libraries,
+            composition: timeline.clone(),
             timeline,
+            composed_section: None,
             preview: None,
             // The program opens on F1, the song's composition.
             mode: Mode::ArrangeSongSections,
@@ -453,12 +474,93 @@ impl Session {
         &self.libraries
     }
 
-    /// What the screen shows: the preview when there is one.
+    /// What F2, F3 and F4 show: the composition, or the section shown as
+    /// composed; the preview when there is one.
     #[must_use]
     pub fn timeline(&self) -> &Timeline {
         self.preview
             .as_ref()
             .map_or(&self.timeline, |preview: &Preview| &preview.timeline)
+    }
+
+    /// The whole composition, for F1, the form strip and Play, whichever
+    /// view the editors show; the preview's when there is one.
+    #[must_use]
+    pub fn composition(&self) -> &Timeline {
+        self.preview
+            .as_ref()
+            .map_or(&self.composition, |preview: &Preview| &preview.composition)
+    }
+
+    /// The section shown as composed, if the editors show one; else they
+    /// show the selected entry as it plays.
+    #[must_use]
+    pub fn composed_section(&self) -> Option<&str> {
+        self.composed_section.as_deref()
+    }
+
+    /// What the editors show of `song`: the composition, or the section
+    /// shown as composed. When that section is gone (renamed or deleted),
+    /// the composition.
+    fn shown_timeline_of(
+        &self,
+        song: &Song,
+        source: &SongSource,
+        composition: &Timeline,
+    ) -> Timeline {
+        self.composed_section
+            .as_deref()
+            .and_then(|name: &str| Timeline::build_composed(song, source, name))
+            .unwrap_or_else(|| composition.clone())
+    }
+
+    /// Shows section `name` as composed in F2, F3 and F4: its own key, its
+    /// notes as written; an edit there is written into it as it is.
+    fn show_composed(&mut self, name: &str) {
+        if self.composed_section.as_deref() == Some(name) {
+            return;
+        }
+        self.drop_preview();
+        self.composed_section = Some(name.to_string());
+        self.rebuild_timeline();
+        self.select(0, 0, None, None);
+    }
+
+    /// The composition entry Play starts from: the selected entry; while a
+    /// section is shown as composed, the first entry that plays it, which
+    /// the editors then show as it plays. Played `from_start`, the song's
+    /// first entry, so the editors follow the composition as it plays.
+    ///
+    /// # Errors
+    ///
+    /// When no entry plays the section shown as composed, with a message
+    /// saying what to do.
+    pub fn entry_to_play(&mut self, from_start: bool) -> Result<usize, String> {
+        let Some(name) = self.composed_section.clone() else {
+            return Ok(self.selection.entry);
+        };
+        if from_start {
+            self.show_entry(0);
+            return Ok(0);
+        }
+        let entry: usize = self
+            .composition
+            .entries
+            .iter()
+            .position(|entry: &EntryView| entry.section_name == name && !entry.muted)
+            .ok_or_else(|| String::from("Add the section to an entry to play"))?;
+        self.show_entry(entry);
+        Ok(entry)
+    }
+
+    /// Shows composition entry `entry` as it plays, leaving the section
+    /// shown as composed.
+    fn show_entry(&mut self, entry: usize) {
+        if self.composed_section.take().is_some() {
+            self.drop_preview();
+            self.rebuild_timeline();
+        }
+        self.select(entry, 0, None, None);
     }
 
     /// What Play plays: the preview when there is one, so a library row
@@ -625,8 +727,22 @@ impl Session {
             Command::AskSectionSettings => self.ask_section_settings(),
             Command::StepSection(delta) => {
                 self.drop_preview();
-                self.step_entry(isize::from(delta));
+                if self.composed_section.is_some() {
+                    self.step_composed_section(isize::from(delta));
+                } else {
+                    self.step_entry(isize::from(delta));
+                }
             }
+            Command::ShowSectionAsComposed => {
+                if let Some(name) = self.selected_section().map(|s| s.name().to_string()) {
+                    self.show_composed(&name);
+                    self.say(
+                        MessageKind::Done,
+                        format!("\"{name}\" as composed: an edit here is written as it is."),
+                    );
+                }
+            }
+            Command::SelectCompositionEntry(entry) => self.show_entry(entry),
             // Only an open field takes these; it is asked before this.
             Command::EntryKey(_) => {}
             musical => self.musical(musical),
@@ -746,7 +862,7 @@ impl Session {
     fn arrange_command(&mut self, command: Command) {
         let rows: Vec<ArrangeRow> = self.arrange_rows();
         let context: ArrangeContext =
-            arrange_context(&rows, &self.timeline, self.document.source());
+            arrange_context(&rows, &self.composition, self.document.source());
         let request: Option<ArrangeRequest> = match command {
             Command::Arrange(key) => self.arrange.key(key, &context),
             Command::ArrangeClick { target, double } => {
@@ -790,7 +906,7 @@ impl Session {
             self.document.text(),
             self.document.source(),
             self.document.song(),
-            &self.timeline,
+            &self.composition,
         )
     }
 
@@ -817,25 +933,43 @@ impl Session {
         }
     }
 
-    /// Puts F1's selection on the row of the selected entry.
+    /// Puts F1's selection on the row of what the editors show: the
+    /// selected entry, or the section shown as composed in the sections list.
     fn arrange_select_entry_row(&mut self) {
         let rows: Vec<ArrangeRow> = self.arrange_rows();
-        if let Some(row) = rows.iter().position(|row: &ArrangeRow| {
-            matches!(row, ArrangeRow::Entry(entry) if entry.entry_index == self.selection.entry)
+        if let Some(row) = rows.iter().position(|row: &ArrangeRow| match row {
+            ArrangeRow::Section(section) => {
+                self.composed_section.as_deref() == Some(section.section_name.as_str())
+            }
+            ArrangeRow::Entry(entry) => {
+                self.composed_section.is_none() && entry.entry_index == self.selection.entry
+            }
+            _ => false,
         }) {
             self.arrange.row = row;
         }
         self.arrange.clamp(&rows);
     }
 
-    /// The selected entry follows F1's row, so Play and the form strip use
-    /// it.
+    /// What the editors show follows F1's row: an entry row, that entry as
+    /// it plays, so Play and the form strip use it; a row of the sections
+    /// list, that section as composed.
     fn follow_arrange_row(&mut self) {
         let rows: Vec<ArrangeRow> = self.arrange_rows();
         self.arrange.clamp(&rows);
-        if let Some(entry) = self.arrange.selected_entry(&rows) {
-            self.selection.entry = entry;
-            self.clamp_selection();
+        match rows.get(self.arrange.row) {
+            Some(ArrangeRow::Entry(entry)) if self.composed_section.is_some() => {
+                self.show_entry(entry.entry_index);
+            }
+            Some(ArrangeRow::Entry(entry)) => {
+                self.selection.entry = entry.entry_index;
+                self.clamp_selection();
+            }
+            Some(ArrangeRow::Section(SectionRow { section_name, .. })) => {
+                let name: String = section_name.clone();
+                self.show_composed(&name);
+            }
+            _ => {}
         }
     }
 
@@ -853,6 +987,23 @@ impl Session {
                 match written {
                     Ok((text, what)) => {
                         let before: String = self.document.text().to_string();
+                        // A section shown as composed keeps its view when
+                        // it is renamed.
+                        let renamed: Option<(&str, &str)> = match &edit {
+                            ArrangeEdit::Rename { old_name, new_name } => {
+                                Some((old_name.as_str(), new_name.as_str()))
+                            }
+                            ArrangeEdit::SectionSettings {
+                                section_name,
+                                section,
+                            } => Some((section_name.as_str(), section.name.as_str())),
+                            _ => None,
+                        };
+                        if let Some((old_name, new_name)) = renamed
+                            && self.composed_section.as_deref() == Some(old_name)
+                        {
+                            self.composed_section = Some(new_name.to_string());
+                        }
                         self.take(text, &what);
                         if self.document.text() != before {
                             // Kept: a dialog left open for a correction
@@ -873,6 +1024,35 @@ impl Session {
 
     fn musical(&mut self, command: Command) {
         self.drop_preview();
+        // A section shown as composed has no entry selected: what an entry
+        // writes (its repeat, mute, place, key or tempo) is set on an entry.
+        let entry_moving: bool = self.zoom == Zoom::Form
+            && matches!(
+                command,
+                Command::Move(_)
+                    | Command::KeyBySemitones(_)
+                    | Command::KeyByFifths(_)
+                    | Command::Tempo(_)
+            );
+        let entry_command: bool = matches!(
+            command,
+            Command::Repeat(_)
+                | Command::ToggleMute
+                | Command::MoveEntry(_)
+                | Command::DuplicateEntry
+        );
+        if let Some(name) = self.composed_section.as_deref()
+            && (entry_moving || entry_command)
+        {
+            self.say(
+                MessageKind::Problem,
+                format!(
+                    "\"{name}\" is shown as composed, so no entry is selected. Select an entry \
+                     row in F1 first."
+                ),
+            );
+            return;
+        }
         let result: Result<(String, String), String> = match command {
             Command::Move(step) => self.move_selected(step),
             Command::ChordTone(steps) => self.move_by_chord_tones(steps),
@@ -982,7 +1162,21 @@ impl Session {
     /// The timeline of the song as read, with the held line in place of
     /// the one read while a bar is over full.
     fn rebuild_timeline(&mut self) {
-        self.timeline = Timeline::build(self.document.song(), self.document.source());
+        self.composition = Timeline::build(self.document.song(), self.document.source());
+        self.timeline = self.shown_timeline_of(
+            self.document.song(),
+            self.document.source(),
+            &self.composition,
+        );
+        // A section no longer there (deleted, or renamed outside the view)
+        // leaves the composed view for the composition.
+        if self
+            .composed_section
+            .as_deref()
+            .is_some_and(|name: &str| self.document.song().composed_section(name).is_none())
+        {
+            self.composed_section = None;
+        }
         self.show_held();
     }
 
@@ -1106,6 +1300,29 @@ impl Session {
         {
             self.select(entry, 0, None, None);
         }
+    }
+
+    /// The previous or next section of F1's sections list, as composed;
+    /// at either end it stays.
+    fn step_composed_section(&mut self, delta: isize) {
+        let names: Vec<String> = self
+            .document
+            .song()
+            .composed_sections()
+            .iter()
+            .map(|section: &Section| section.name().to_string())
+            .collect();
+        let Some(next) = self
+            .composed_section
+            .as_deref()
+            .and_then(|name: &str| names.iter().position(|listed: &String| listed == name))
+            .and_then(|index: usize| index.checked_add_signed(delta))
+            .and_then(|index: usize| names.get(index))
+        else {
+            return;
+        };
+        let next: String = next.clone();
+        self.show_composed(&next);
     }
 
     fn step_bar(&mut self, delta: isize) {
@@ -1298,7 +1515,9 @@ impl Session {
         match result {
             Ok((text, label)) => match read_song(self.document.file_name(), &text) {
                 Ok(song) => {
-                    let timeline: Timeline = Timeline::build(&song, &SongSource::read(&text));
+                    let source: SongSource = SongSource::read(&text);
+                    let composition: Timeline = Timeline::build(&song, &source);
+                    let timeline: Timeline = self.shown_timeline_of(&song, &source, &composition);
                     self.say(
                         MessageKind::Done,
                         format!("Preview: {label} on {}. Enter applies it, Esc drops it, Space plays it.", self.where_text()),
@@ -1308,6 +1527,7 @@ impl Session {
                         text,
                         song,
                         timeline,
+                        composition,
                     });
                 }
                 Err(messages) => {
@@ -1417,21 +1637,10 @@ impl Session {
 
     // ---- Targets ---------------------------------------------------------
 
-    /// The section as the selected entry plays it.
+    /// The section as the selected entry plays it, or as composed while it
+    /// is shown so.
     fn selected_section(&self) -> Option<&Section> {
-        let entry: &EntryView = self.timeline.entries.get(self.selection.entry)?;
-        let playing_before: usize = self.timeline.entries[..self.selection.entry]
-            .iter()
-            .filter(|entry: &&EntryView| !entry.muted)
-            .count();
-        let sections: &[Section] = self.document.song().sections();
-        if entry.muted {
-            sections
-                .iter()
-                .find(|section: &&Section| section.name() == entry.section_name)
-        } else {
-            sections.get(playing_before)
-        }
+        self.section_of_entry(self.selection.entry)
     }
 
     /// The track an edit writes: the lead in Song Harmony, else the
@@ -1457,7 +1666,20 @@ impl Session {
         self.target_track().map(Track::name)
     }
 
+    /// An edit of the selected track in the selected bars; refused in a
+    /// view of the section in the other mode (`Target::writable`).
     fn with_target<T>(
+        &self,
+        operation: impl FnOnce(&Target<'_>) -> Result<T, String>,
+    ) -> Result<T, String> {
+        self.with_target_to_read(|target: &Target<'_>| {
+            target.writable()?;
+            operation(target)
+        })
+    }
+
+    /// The selected track in the selected bars, to read only.
+    fn with_target_to_read<T>(
         &self,
         operation: impl FnOnce(&Target<'_>) -> Result<T, String>,
     ) -> Result<T, String> {
@@ -1561,6 +1783,7 @@ impl Session {
             bar_count: self.selection.bar_count(),
             track,
         };
+        target.writable()?;
         operation(&target)
     }
 
@@ -1972,6 +2195,112 @@ mod tests {
     }
 
     #[test]
+    fn a_section_of_the_sections_list_is_shown_and_edited_as_composed() {
+        const COMPOSED_VIEW: &str =
+            include_str!("../../../songs_canonical/composer/composed_view.song");
+        let document: SongDocument =
+            SongDocument::new("composed_view.song", COMPOSED_VIEW.to_string()).unwrap();
+        let libraries: Libraries =
+            Libraries::read("p.library", PROGRESSIONS, "r.library", RHYTHMS).unwrap();
+        let mut session: Session = Session::new(document, libraries);
+        let shown_key = |session: &Session| {
+            session.timeline().entries[0]
+                .key
+                .map(|key: Key| key.to_string())
+        };
+        // F1 opens on the entry, which plays the Riff in A minor.
+        assert_eq!(session.composed_section(), None);
+        assert_eq!(shown_key(&session).as_deref(), Some("A minor"));
+        // Down to the Riff's row of the sections list: the editors show it
+        // as composed, in C major.
+        let riff_row: usize = session
+            .arrange_rows()
+            .iter()
+            .position(|row: &ArrangeRow| {
+                matches!(row, ArrangeRow::Section(section) if section.section_name == "Riff")
+            })
+            .unwrap();
+        while session.arrange().row < riff_row {
+            session.handle(Command::Arrange(ArrangeKey::Down));
+        }
+        assert_eq!(session.composed_section(), Some("Riff"));
+        assert_eq!(shown_key(&session).as_deref(), Some("C major"));
+        // F3 edits it as composed: the bass a semitone up, written as it is.
+        session.handle(Command::SetMode(Mode::SectionEditor));
+        assert_eq!(session.composed_section(), Some("Riff"));
+        session.handle(Command::SelectTrack(1));
+        session.handle(Command::Move(Step::Chromatic(1)));
+        expect_done(&session);
+        assert!(
+            !session
+                .document()
+                .text()
+                .contains("line \"Bass\"  | C2:w |"),
+            "{}",
+            session.document().text()
+        );
+        assert_eq!(session.composed_section(), Some("Riff"));
+        // Ctrl+Right: the next section of the list, as composed. No entry
+        // plays the Sketch, so Play says to add one.
+        session.handle(Command::StepSection(1));
+        assert_eq!(session.composed_section(), Some("Sketch"));
+        assert_eq!(shown_key(&session).as_deref(), Some("D major"));
+        assert_eq!(
+            session.entry_to_play(false),
+            Err(String::from("Add the section to an entry to play"))
+        );
+        // Back to the Riff; Play goes to the first entry that plays it.
+        session.handle(Command::StepSection(-1));
+        assert_eq!(session.composed_section(), Some("Riff"));
+        assert_eq!(session.entry_to_play(false), Ok(0));
+        assert_eq!(session.composed_section(), None);
+        assert_eq!(shown_key(&session).as_deref(), Some("A minor"));
+        // The Section Key line shows it as composed again; a click on the
+        // form strip goes back to the entry.
+        session.handle(Command::ShowSectionAsComposed);
+        assert_eq!(session.composed_section(), Some("Riff"));
+        session.handle(Command::SelectCompositionEntry(0));
+        assert_eq!(session.composed_section(), None);
+    }
+
+    #[test]
+    fn an_edit_in_a_view_of_the_other_mode_is_refused() {
+        const OTHER_MODE_VIEW: &str =
+            include_str!("../../../songs_canonical/composer/other_mode_view.song");
+        let document: SongDocument =
+            SongDocument::new("other_mode_view.song", OTHER_MODE_VIEW.to_string()).unwrap();
+        let libraries: Libraries =
+            Libraries::read("p.library", PROGRESSIONS, "r.library", RHYTHMS).unwrap();
+        let mut session: Session = Session::new(document, libraries);
+        session.handle(Command::SetMode(Mode::SectionEditor));
+        session.handle(Command::SelectTrack(1));
+        // The second entry plays the C major Riff in A minor: the bass note
+        // a semitone up is refused, and the message says where to edit.
+        session.handle(Command::SelectEntry(1));
+        session.handle(Command::Move(Step::Chromatic(1)));
+        assert_eq!(session.document().text(), OTHER_MODE_VIEW);
+        let message: &Message = session.message().unwrap();
+        assert_eq!(message.kind, MessageKind::Problem, "{}", message.text);
+        assert!(
+            message.text.contains("composed in C major"),
+            "{}",
+            message.text
+        );
+        // The first entry plays it as composed: the same edit is written.
+        session.handle(Command::SelectEntry(0));
+        session.handle(Command::Move(Step::Chromatic(1)));
+        expect_done(&session);
+        assert!(
+            !session
+                .document()
+                .text()
+                .contains("line \"Bass\"  | C2:w |"),
+            "{}",
+            session.document().text()
+        );
+    }
+
+    #[test]
     fn a_rhythm_keeps_the_chords_and_a_bass_follows_the_lead() {
         let mut session: Session = session();
         session.handle(Command::SetMode(Mode::SectionEditor));
@@ -2349,7 +2678,7 @@ mod arrange_tests {
     }
 
     #[test]
-    fn f1_makes_a_section_of_its_own_for_a_key_of_the_other_mode() {
+    fn f1_takes_a_key_of_the_other_mode_with_no_copy() {
         use ArrangeKey::{Down, Enter, KeyDialog, Left, Right, Up};
         let document: SongDocument =
             SongDocument::new("arrange_song.song", ARRANGE.to_string()).unwrap();
@@ -2363,96 +2692,66 @@ mod arrange_tests {
         let mut session: Session = Session::new(document, libraries);
         session.handle(Command::SetMode(Mode::ArrangeSongSections));
         // The Riff entry's key (its own A major), turned to its relative
-        // minor, F# minor: the Riff is in G major, so the entry needs a
-        // section of its own. Enter opens the key dialog; ↓ to Entry Key,
-        // Enter opens the grid; ↓ is F# minor, below A major; Enter puts it
-        // on the line; ↓ ↓ to Accept, Enter: the section is made and a
-        // notice says so.
+        // minor, F# minor. The Riff is in G major; the entry plays the one
+        // section in F# minor, with no copy (Song Notation, section 5).
+        // Enter opens the key dialog; ↓ to Entry Key, Enter opens the grid;
+        // ↓ is F# minor, below A major; Enter puts it on the line; ↓ ↓ to
+        // Accept, Enter: written, and the dialog closes.
         press(
             &mut session,
             &[
                 Down, Right, Right, Enter, Down, Enter, Down, Enter, Down, Down, Enter,
             ],
         );
-        assert!(matches!(
-            session.arrange().dialog,
-            Some(ArrangeDialog::SectionMade { .. })
-        ));
-        let text: &str = session.document().text();
-        assert!(text.contains("  \"Riff (F# minor)\"\n"), "{text}");
-        assert!(
-            text.contains("section \"Riff (F# minor)\"  key F# minor"),
-            "{text}"
-        );
-        assert!(text.contains("section \"Riff\"  key G major"), "{text}");
-        press(&mut session, &[Enter]);
         assert!(session.arrange().dialog.is_none());
+        let text: &str = session.document().text();
+        assert!(text.contains("  \"Riff\"  key F# minor\n"), "{text}");
+        assert!(text.contains("section \"Riff\"  key G major"), "{text}");
+        assert!(!text.contains("(F# minor)"), "no copy: {text}");
         session.handle(Command::Undo);
         assert_eq!(session.document().text(), ARRANGE);
         // In one visit: the entry's key A major ← D major ↓ B minor, and
         // the Section Key G major → D major (its grid stays in major). One
-        // Accept writes both; the new section is copied from the Riff in D
-        // major.
+        // Accept writes both, as one step to undo.
         press(
             &mut session,
             &[
                 KeyDialog, Down, Enter, Left, Down, Enter, Down, Enter, Right, Enter, Down, Enter,
             ],
         );
-        assert!(matches!(
-            session.arrange().dialog,
-            Some(ArrangeDialog::SectionMade { .. })
-        ));
+        assert!(session.arrange().dialog.is_none());
         let text: String = session.document().text().to_string();
         assert!(text.contains("section \"Riff\"  key D major"), "{text}");
-        assert!(
-            text.contains("section \"Riff (B minor)\"  key B minor"),
-            "{text}"
-        );
-        assert!(text.contains("  \"Riff (B minor)\"\n"), "{text}");
-        press(&mut session, &[Enter]);
+        assert!(text.contains("  \"Riff\"  key B minor\n"), "{text}");
         session.handle(Command::Undo);
         assert_eq!(session.document().text(), ARRANGE, "one step to undo");
         // The Section Key in the other mode: the Intro's G major ↓ E minor
-        // shows on its line; Accept makes the section in E minor and the
-        // Intro plays it; the notice says so.
+        // shows on its line; Accept moves the Intro itself to E minor, its
+        // chords to E minor's on the same degrees.
         press(
             &mut session,
             &[Up, KeyDialog, Down, Down, Enter, Down, Enter],
         );
         assert_eq!(entry_key_dialog(&session).section_key, Some(key("E minor")));
         press(&mut session, &[Down, Enter]);
-        assert!(matches!(
-            session.arrange().dialog,
-            Some(ArrangeDialog::SectionMade { .. })
-        ));
+        assert!(session.arrange().dialog.is_none());
         let text: String = session.document().text().to_string();
-        assert!(
-            text.contains("section \"Intro (E minor)\"  key E minor"),
-            "{text}"
-        );
-        assert!(text.contains("  \"Intro (E minor)\"  repeat 2\n"), "{text}");
-        assert!(text.contains("section \"Intro\"  key G major"), "{text}");
-        press(&mut session, &[Enter]);
+        assert!(text.contains("section \"Intro\"  key E minor"), "{text}");
+        assert!(text.contains("  \"Intro\"  repeat 2\n"), "{text}");
+        assert!(text.contains("line \"Keys\"  | i"), "{text}");
         session.handle(Command::Undo);
         assert_eq!(session.document().text(), ARRANGE);
         // The Riff entry plays its own A major; its Section Key G major ↓ E
-        // minor: Accept makes the section in E minor, the notice shows, and
-        // the entry plays the new section.
+        // minor: Accept moves the Riff to E minor, and the entry still
+        // plays A major, the one section moved to it.
         press(
             &mut session,
             &[Down, KeyDialog, Down, Down, Enter, Down, Enter, Down, Enter],
         );
-        assert!(matches!(
-            session.arrange().dialog,
-            Some(ArrangeDialog::SectionMade { .. })
-        ));
+        assert!(session.arrange().dialog.is_none());
         let text: String = session.document().text().to_string();
-        assert!(
-            text.contains("section \"Riff (E minor)\"  key E minor"),
-            "{text}"
-        );
-        assert!(text.contains("  \"Riff (E minor)\"\n"), "{text}");
+        assert!(text.contains("section \"Riff\"  key E minor"), "{text}");
+        assert!(text.contains("  \"Riff\"  key A major\n"), "{text}");
     }
 
     #[test]

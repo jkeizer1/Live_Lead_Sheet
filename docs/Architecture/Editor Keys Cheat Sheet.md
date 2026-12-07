@@ -1,6 +1,6 @@
 # Live Lead Sheet — Editor Keys
 
-Revision 20 — 6 Dec 2026
+Revision 22 — 7 Dec 2026 (a new key in the section settings form (S) moves the section's notes and chord numerals, as the key dialog does; the section as composed in F2, F3 and F4 from F1's sections list and F3's Section Key line; Play from it)
 
 `cargo run --release -p app -- [SONG_FILE [STUDIO_FILE]]`
 
@@ -11,8 +11,8 @@ Revision 20 — 6 Dec 2026
 | Change mode | F1 to F5 | Arrange Song Sections, Compose Sections, Section Editor, Song Harmony, Track Harmony |
 | Song and studio settings | F6 | Opens the settings dialog |
 | Menu | F10 | Opens the menu |
-| Previous / next section | Ctrl+← / Ctrl+→ | |
-| Play from the selected entry; stop | Space | |
+| Previous / next section | Ctrl+← / Ctrl+→ | Between the composition's entries. In the composed view: the previous / next section of F1's sections list, still as composed |
+| Play from the selected entry; stop | Space | From the composed view: goes to the first entry that plays the section and plays it; with none, says "Add the section to an entry to play." |
 | Play from the start | Shift+Space | |
 | Loop the selected entry | L | |
 | Switch between the music and the library | Tab | |
@@ -31,8 +31,9 @@ Revision 20 — 6 Dec 2026
 | Move around the rows and cells | ↑ ↓ ← → | The sections list follows the composition, under its own heading |
 | **Sections** | | |
 | The sections list | ↓ past the last row of the composition | One row per section: name, key, meter, tempo as written; its bars, count-in, and how many entries play it |
+| See a section as composed | The cursor on a row of the sections list | F2, F3 and F4 show that section as composed (its own key, its notes as written), whether or not an entry plays it. On an entry row they show that entry as it plays |
 | Add a new section | N or Ins | Opens the new-section form; adds the section with an entry after the selected row (from the sections list, at the end of the song) |
-| Change a section's name, meter, key, tempo or count-in | S, or Enter on a cell of a section row, or K / T there | Opens the section settings form on that field |
+| Change a section's name, meter, key, tempo or count-in | S, or Enter on a cell of a section row, or K / T there | Opens the section settings form on that field. A new key moves the section's notes and chord numerals with it, in either mode, as the key dialog does |
 | Rename a section | Enter on an entry's name | Renames the section and every entry that plays it |
 | Delete a section | Shift+Delete (on an entry or a section row) | Asks first; deletes the section and every entry that plays it. Delete alone on a section row deletes nothing |
 | **Entries** | | |
@@ -82,16 +83,17 @@ section's key.
   Select Entry Key.
 - **Section Key** is the key the section is composed in. Changing it
   changes the section for every entry that plays it, and moves its
-  composed notes with it. Notes on a MIDI note track stay. A section
-  keeps major or minor: a Section Key of the other mode shows on its line,
-  and Accept makes a new section in that key, as for the Entry Key below.
+  composed notes with it. Notes on a MIDI note track stay. A key of
+  either mode may be chosen. In the other mode each note moves to its
+  scale step in the new key, and each chord numeral becomes the new
+  scale's chord on the same degree (in C, `ii7` becomes `iiø7` in minor).
 - **current_song_key**, in lighter grey, is the song key `use_song_key`
   plays: the key line above the entry, else the song's starting key. It is
   shown, not edited here.
-- An entry's own key keeps its section's major or minor. Give it a key of
-  the other mode and Accept makes the entry a section of its own, a copy
-  in that key named like `Riff (F# minor)`, which the entry then plays. A
-  notice says what was made; Enter closes it.
+- An entry's own key may be major or minor, whatever its section's mode.
+  The entry plays the one section in that key, each note on its scale
+  step, with no copy: a G major `Riff` given F# minor plays the Riff in
+  F# minor.
 - On the count-in, which has no key of its own, `section` cannot be chosen.
 - The key grid is always shown. It is grey, with no key marked, until a
   key is being chosen; then it is in colour.
@@ -185,7 +187,7 @@ Either may be left empty, not both. Nothing is written until Accept.
 | New section and section settings forms | ↑ ↓ or Tab | Next field, then the Accept and Cancel buttons |
 | New section and section settings forms | ← → on the buttons | Between Accept and Cancel |
 | New section and section settings forms | Enter | On Key: opens the key grid. On Cancel: closes, nothing written. Elsewhere: Accept |
-| New section and section settings forms | Enter on Key, arrows to the key, Enter | The key grid under the field turns to colour; Enter puts the key in the field, Esc goes back without it |
+| New section and section settings forms | Enter on Key, arrows to the key, Enter | The key grid under the field turns to colour; Enter puts the key in the field, Esc goes back without it. In the settings form, a new key moves the section's notes and chord numerals with it when accepted, in either mode |
 | New section and section settings forms | Delete on Key | No key (count-in only) |
 | New section form | Digits on Bars | How many empty bars the section starts with (1 or more). The settings form has no Bars field: bars change in F3 |
 | New section and section settings forms | ← → and + − on Meter | As in the meter picker |
@@ -206,7 +208,7 @@ Either may be left empty, not both. Nothing is written until Accept.
 | A line coupled or sampled | C, then C again | The first press asks |
 | Apply the library row to the selected bars | Enter | See "Library" |
 | New section from the progression under the library cursor | N | |
-| One play fewer / more of the selected entry | [ / ] | |
+| One play fewer / more of the selected entry | [ / ] | In the composed view no entry is selected: it says to select an entry row in F1 first |
 
 ## F3 Section Editor
 
@@ -257,7 +259,7 @@ Either may be left empty, not both. Nothing is written until Accept.
 | **Repeats** | | |
 | Repeat signs round the selected bars, or off | Shift+5 ( % ) | |
 | One play fewer / more of the repeat group | Shift+[ / Shift+] ( { } ) | |
-| One play fewer / more of the selected entry | [ / ] | |
+| One play fewer / more of the selected entry | [ / ] | In the composed view no entry is selected: it says to select an entry row in F1 first |
 | **Copy** | | |
 | Copy / cut / paste | Ctrl+C / Ctrl+X / Ctrl+V | Cut removes; paste goes in after the selected note |
 | **The line and the section** | | |
@@ -266,6 +268,9 @@ Either may be left empty, not both. Nothing is written until Accept.
 | Section key a semitone / a fifth up | K / F | Shift: down |
 | Tempo up / down 5 beats/min | T / Shift+T | |
 | Section settings form | S | Opens F1's form; F3 comes back when it closes |
+| See the section as composed | A click on `Section Key: …` above the staff | Its own key, its notes as written; the line then reads `Section Key: C major   (as composed)` |
+| See an entry that plays the section in another key | A click on a `Transposition: …` line | Shows the first entry that plays the section in that key |
+| Edit where the entry plays the section in the other mode (a `Transposition:` line under `Section Key:`) | Any edit or copy key | Refused: that view is for looking and listening. To edit, click `Section Key` above the staff, or select the section in F1's sections list |
 | **A bar over full, when leaving it** | | |
 | Cut the notes past the bar's end | X | |
 | Drop the changes to the bar | D | |

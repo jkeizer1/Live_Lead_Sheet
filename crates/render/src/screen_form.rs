@@ -69,7 +69,7 @@ pub fn draw(
     session: &Session,
     place: Option<TimelinePlace>,
 ) -> Result<(), RenderError> {
-    let timeline: &Timeline = session.timeline();
+    let timeline: &Timeline = session.composition();
     let rows: Vec<ArrangeRow> = session.arrange_rows();
     let editor: &ArrangeEditor = session.arrange();
     let left: f32 = area.left_x_pixels;
@@ -783,10 +783,6 @@ fn draw_dialog_buttons(
         true,
         HitTarget::Arrange(ArrangeTarget::Confirm),
     )?;
-    // A notice has nothing to cancel.
-    if matches!(dialog, ArrangeDialog::SectionMade { .. }) {
-        return Ok(());
-    }
     dialog_button(
         canvas,
         rect(left + 11.0 * unit, buttons_top, 10.0 * unit, 2.4 * unit),
@@ -808,9 +804,6 @@ fn draw_dialog_body(
     unit: f32,
 ) -> Result<(), RenderError> {
     match dialog {
-        ArrangeDialog::SectionMade { new_name, key } => {
-            draw_section_made_body(canvas, (left, body_top, inner_width), unit, new_name, *key)?;
-        }
         ArrangeDialog::EntryTempo(entry_tempo) => {
             draw_entry_tempo_body(canvas, (left, body_top, inner_width), unit, entry_tempo)?;
         }
@@ -1333,29 +1326,9 @@ fn draw_delete_question(
     Ok(())
 }
 
-/// The notice of a section made in the other mode, in one plain line.
-fn draw_section_made_body(
-    canvas: &mut Canvas<'_>,
-    (left, body_top, inner_width): (f32, f32, f32),
-    unit: f32,
-    new_name: &str,
-    key: Key,
-) -> Result<(), RenderError> {
-    canvas.text_fitted(
-        &format!("{new_name} created in {key} with notes transposed."),
-        left,
-        body_top + 1.6 * unit,
-        1.2 * unit,
-        inner_width,
-        colors::text(),
-    )?;
-    Ok(())
-}
-
 /// A dialog's title, the keys it takes, and its height in units.
 fn dialog_words(dialog: &ArrangeDialog) -> (String, &'static str, f32) {
     match dialog {
-        ArrangeDialog::SectionMade { .. } => (String::from("New section"), "Enter closes", 11.0),
         ArrangeDialog::CopySection { section_name, .. } => (
             format!("Copy section {section_name} as"),
             "Type the new name   Enter copies   Esc cancels",

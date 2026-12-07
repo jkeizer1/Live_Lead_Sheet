@@ -788,14 +788,6 @@ pub enum ArrangeDialog {
         section_name: String,
         field: TextField,
     },
-    /// Says what Accept in an entry's key dialog made when the entry was
-    /// given a key of the other mode: a key override keeps major or minor,
-    /// so the entry got a section of its own, a close transposition
-    /// (Editor Draft, "A key override in F1"). Enter or Esc closes it.
-    SectionMade {
-        new_name: String,
-        key: Key,
-    },
     /// The tempo field of the start or a change line.
     Tempo {
         place: DialogPlace,
@@ -840,21 +832,6 @@ pub enum ArrangeDialog {
 pub enum DeleteButton {
     Delete,
     Cancel,
-}
-
-/// What Accept in an entry's key dialog writes on the entry.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum EntryKeyWrite {
-    /// Its own key, `use_section_key_default`, or nothing.
-    Choice(EntryKeyChoice),
-    /// A key of the other mode, for the entry or as its Section Key: a copy
-    /// of its section in `key`, named `new_name`, which the entry then
-    /// plays, writing `then` about its key (`None`: nothing).
-    SectionInOtherMode {
-        new_name: String,
-        key: Key,
-        then: Option<EntryKeyChoice>,
-    },
 }
 
 /// A change F1 asks the session to write into the song.
@@ -924,7 +901,7 @@ pub enum ArrangeEdit {
         entry: usize,
         section_name: String,
         section_key: Option<Key>,
-        entry_write: Option<EntryKeyWrite>,
+        entry_choice: Option<EntryKeyChoice>,
     },
     AddEntry {
         after_row: usize,
@@ -1776,8 +1753,7 @@ impl ArrangeEditor {
             // The key grids take arrows only.
             ArrangeDialog::Key { .. }
             | ArrangeDialog::AddEntry { .. }
-            | ArrangeDialog::ConfirmDeleteSection { .. }
-            | ArrangeDialog::SectionMade { .. } => {}
+            | ArrangeDialog::ConfirmDeleteSection { .. } => {}
             ArrangeDialog::NewSection(form) => match form.field {
                 FormField::Name => form.name.insert(typed),
                 // Digits only: a whole number of bars.
@@ -1903,8 +1879,7 @@ impl ArrangeEditor {
             // Handled above.
             ArrangeDialog::EntryKey(_)
             | ArrangeDialog::EntryTempo(_)
-            | ArrangeDialog::NewChange(_)
-            | ArrangeDialog::SectionMade { .. } => {}
+            | ArrangeDialog::NewChange(_) => {}
         }
         None
     }
@@ -2095,8 +2070,7 @@ impl ArrangeEditor {
     /// from.
     fn entry_key_picked(dialog: &mut EntryKeyDialog, picked: Key) -> EntryKeyOutcome {
         match (dialog.focus, dialog.section_key) {
-            // A key of the other mode too: Accept then makes the section in
-            // that key.
+            // A key of either mode: Accept moves the section to it.
             (EntryKeyRow::SectionKey, Some(_)) => {
                 dialog.section_key = Some(picked);
                 EntryKeyOutcome::Stay
@@ -2114,10 +2088,11 @@ impl ArrangeEditor {
     }
 
     /// Accept in an entry's key dialog: what changed, written as one step.
-    /// A key of the other mode, as the Section Key or the Entry Key, makes
-    /// a section in that key, its notes transposed, which the entry then
-    /// plays, in the same step. The dialog stays open until the song takes
-    /// it, so a refused value can be corrected.
+    /// Any key may be chosen, major or minor: a Section Key of the other mode
+    /// moves the section's notes and numerals to the new scale, and an Entry
+    /// Key of the other mode plays the one section in it (Song Notation,
+    /// section 5). The dialog stays open until the song takes it, so a
+    /// refused value can be corrected.
     fn accept_entry_key(&mut self) -> Option<ArrangeRequest> {
         let Some(ArrangeDialog::EntryKey(dialog)) = self.dialog.as_ref() else {
             return None;
@@ -2128,57 +2103,7 @@ impl ArrangeEditor {
         let (section_key, entry_choice): (Option<Key>, Option<EntryKeyChoice>) = dialog.changes();
         self.row = dialog.row;
         self.column = ArrangeColumn::Key;
-        let made = |key: Key, then: Option<EntryKeyChoice>| -> EntryKeyWrite {
-            EntryKeyWrite::SectionInOtherMode {
-                new_name: format!("{} ({key})", dialog.section_name),
-                key,
-                then,
-            }
-        };
-        // The Section Key in the other mode: the new section, and the entry
-        // plays it as Plays says.
-        let section_other_mode: Option<Key> = section_key.filter(|key: &Key| {
-            dialog
-                .written
-                .section_key
-                .is_some_and(|written: Key| written.mode() != key.mode())
-        });
-        // The Entry Key in the other mode from its section's.
-        let entry_other_mode: Option<Key> = dialog
-            .entry_key
-            .filter(|key: &Key| {
-                dialog
-                    .section_key
-                    .is_some_and(|section: Key| section.mode() != key.mode())
-            })
-            .filter(|_| matches!(entry_choice, Some(EntryKeyChoice::SectionKeyOverride(_))));
-        let (section_key, entry_write): (Option<Key>, Option<EntryKeyWrite>) =
-            match (section_other_mode, entry_other_mode) {
-                (Some(key), _) => {
-                    let then: Option<EntryKeyChoice> = match (dialog.plays, dialog.entry_key) {
-                        // The entry's own key, when it is in the new
-                        // section's mode. One in the old mode is left off:
-                        // the entry plays the new section, which is what
-                        // the new Section Key asked for.
-                        (KeyPlays::Entry, Some(entry_key)) if entry_key.mode() == key.mode() => {
-                            Some(EntryKeyChoice::SectionKeyOverride(key_text(entry_key)))
-                        }
-                        (KeyPlays::Entry, _) => None,
-                        // Plays left as it was: what the entry wrote stays
-                        // (nothing written stays nothing).
-                        (plays, _) if plays == dialog.written.plays => {
-                            Some(dialog.written.choice.clone())
-                                .filter(|choice| *choice != EntryKeyChoice::Inherited)
-                        }
-                        (KeyPlays::Section, _) => Some(EntryKeyChoice::UseSectionKeyDefault),
-                        (KeyPlays::CurrentSongKey, _) => Some(EntryKeyChoice::UseSongKey),
-                    };
-                    (None, Some(made(key, then)))
-                }
-                (None, Some(key)) => (section_key, Some(made(key, None))),
-                (None, None) => (section_key, entry_choice.map(EntryKeyWrite::Choice)),
-            };
-        if section_key.is_none() && entry_write.is_none() {
+        if section_key.is_none() && entry_choice.is_none() {
             self.dialog = None;
             return None;
         }
@@ -2187,26 +2112,16 @@ impl ArrangeEditor {
                 entry: dialog.entry,
                 section_name: dialog.section_name.clone(),
                 section_key,
-                entry_write,
+                entry_choice,
             },
             None,
         )
     }
 
     /// Called by the session when `edit` was kept: the dialog has done its
-    /// work and closes. When the entry got a section of its own, a notice
-    /// says what was made.
-    pub fn edit_kept(&mut self, kept: &ArrangeEdit) {
-        self.dialog = match kept {
-            ArrangeEdit::EntryKeys {
-                entry_write: Some(EntryKeyWrite::SectionInOtherMode { new_name, key, .. }),
-                ..
-            } => Some(ArrangeDialog::SectionMade {
-                new_name: new_name.clone(),
-                key: *key,
-            }),
-            _ => None,
-        };
+    /// work and closes.
+    pub fn edit_kept(&mut self, _kept: &ArrangeEdit) {
+        self.dialog = None;
     }
 
     /// Enter in the section form: a new section, or an existing one's
@@ -2324,10 +2239,8 @@ impl ArrangeEditor {
                 },
                 Some(self.row + 1),
             ),
-            // Enter closes the notice of a section made; Enter on Cancel
-            // closes the delete question with nothing deleted.
-            ArrangeDialog::SectionMade { .. }
-            | ArrangeDialog::ConfirmDeleteSection {
+            // Enter on Cancel closes the delete question with nothing deleted.
+            ArrangeDialog::ConfirmDeleteSection {
                 button: DeleteButton::Cancel,
                 ..
             } => None,

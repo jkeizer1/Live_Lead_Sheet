@@ -29,12 +29,12 @@ track "Clock"
 #  cue "Start SQ-1"  destination "SQ-1"  start
 
 song_composition
-  key C major  meter 4/4  tempo 130 beats/min
+  key C minor  meter 4/4  tempo 130 beats/min
   "Count-in"
   "Verses-Line1"  use_song_key
   "Verses-Line2"  use_song_key
   "Verses-Line3"  use_song_key
-  "Versus-Clouds"  use_song_key
+  "Versus-Clouds"  key C major
   key G major
   "Verses-Line1"  use_song_key
   "Verses-Line2"  use_song_key
@@ -44,7 +44,7 @@ song_composition
   "Verses-Line1"  use_song_key
   "Verses-Line2"  use_song_key
   "Verses-Line3"  use_song_key
-  "Versus-Clouds"  use_song_key
+  "Versus-Clouds"  key C major
   key C major  tempo 80 beats/min
   "Versus-Clouds"
 song_composition_close
@@ -59,9 +59,10 @@ section "Count-in"  count-in
 # G – Am
 
 section "Verses-Line1"
-  meter 4/4  key C major
-  line "Piano"  | I:w | IV:h I:h | I:h iii:h | vi:h vi7:h | IV:w |
-  line "Melody"  | G4:q^ G4:q<< F4:q<< E4:q<< | F4:e^ G4:q.<< C4:q<< r:e D4:e | E4:q G4:q G4:q B4:q | B4:e C5:q. C5:q. C5:e | C5:q E5:q F4:q G4:q |
+  meter 4/4  key C minor
+  line "Piano"  | i:w | iv:h i:h | /:h III:h | VI:h VIM7:h |
+                | iv:w |
+  line "Melody"  | G4:q^ G4:q<< F4:q<< Eb4:q<< | F4:e^ G4:q.<< C4:q<< r:e D4:e | Eb4:q G4:q G4:q Bb4:q | Bb4:e C5:q. C5:q. C5:e | C5:q Eb5:q F4:q G4:q |
   line "Beat"  | r:w | r:w | r:w | r:w | r:w |
 
 section "Verses-Line2"

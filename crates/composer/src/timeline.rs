@@ -186,24 +186,7 @@ impl Timeline {
     /// Builds the view of `song`, whose entries `source` lists.
     #[must_use]
     pub fn build(song: &Song, source: &SongSource) -> Timeline {
-        let tracks: Vec<(&Track, TrackView)> = song
-            .tracks()
-            .iter()
-            .filter_map(|track: &Track| match track.kind() {
-                TrackKind::Voice {
-                    voice, clef, lead, ..
-                } => Some((
-                    track,
-                    TrackView {
-                        name: track.name().to_string(),
-                        voice: *voice,
-                        clef: *clef,
-                        lead: *lead,
-                    },
-                )),
-                _ => None,
-            })
-            .collect();
+        let tracks: Vec<(&Track, TrackView)> = voice_tracks(song);
         let numeral_standard: NumeralStandard = song.numeral_standard();
         let written_entries: Vec<EntrySource> = source
             .composition
@@ -244,8 +227,13 @@ impl Timeline {
                 });
                 continue;
             };
-            let mut entry: EntryView =
-                entry_view(written, section, &tracks, numeral_standard, start_ticks);
+            let mut entry: EntryView = entry_view(
+                Some(written),
+                section,
+                &tracks,
+                numeral_standard,
+                start_ticks,
+            );
             if written.repeat_count == 0 {
                 entry.muted = true;
                 entry.repeat_count = 0;
@@ -262,6 +250,31 @@ impl Timeline {
             entries,
             total_ticks: start_ticks,
         }
+    }
+
+    /// The view of one section as composed, outside the composition: its
+    /// own key, written once, with no entry's modifiers. The editor shows
+    /// and edits it when a section of F1's sections list is selected; it
+    /// never plays by itself. `None` when the song has no such section.
+    #[must_use]
+    pub fn build_composed(
+        song: &Song,
+        source: &SongSource,
+        section_name: &str,
+    ) -> Option<Timeline> {
+        let section: &Section = song.composed_section(section_name)?;
+        let tracks: Vec<(&Track, TrackView)> = voice_tracks(song);
+        let mut entry: EntryView = entry_view(None, section, &tracks, song.numeral_standard(), 0);
+        entry.section_tempo_words = source
+            .section(section_name)
+            .and_then(|written_section| written_section.tempo_words.clone());
+        let total_ticks: u64 = entry.length_ticks();
+        Some(Timeline {
+            song_name: song.name().to_string(),
+            tracks: tracks.into_iter().map(|(_, view)| view).collect(),
+            entries: vec![entry],
+            total_ticks,
+        })
     }
 
     /// Where `position_ticks` falls; `None` past the end.
@@ -315,8 +328,31 @@ fn milli_beats_per_minute(section: &Section) -> u64 {
         / section.time_signature().beat_length().ticks().max(1)
 }
 
+/// The song's voice tracks, each with its view.
+fn voice_tracks(song: &Song) -> Vec<(&Track, TrackView)> {
+    song.tracks()
+        .iter()
+        .filter_map(|track: &Track| match track.kind() {
+            TrackKind::Voice {
+                voice, clef, lead, ..
+            } => Some((
+                track,
+                TrackView {
+                    name: track.name().to_string(),
+                    voice: *voice,
+                    clef: *clef,
+                    lead: *lead,
+                },
+            )),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The view of `section` as the entry `written` plays it, or as composed
+/// when no entry is given.
 fn entry_view(
-    written: &EntrySource,
+    written: Option<&EntrySource>,
     section: &Section,
     tracks: &[(&Track, TrackView)],
     numeral_standard: NumeralStandard,
@@ -406,16 +442,19 @@ fn entry_view(
         }
     }
     EntryView {
-        section_name: written.section_name.clone(),
+        section_name: section.name().to_string(),
         repeat_count: section.repeat_count(),
         muted: false,
         count_in: section.count_in(),
         key,
         section_key: section.own_key(),
-        key_written_on_entry: matches!(written.key_choice, EntryKeyChoice::SectionKeyOverride(_)),
+        key_written_on_entry: written.is_some_and(|written: &EntrySource| {
+            matches!(written.key_choice, EntryKeyChoice::SectionKeyOverride(_))
+        }),
         meter: Some(section.time_signature()),
         milli_beats_per_minute: milli_beats_per_minute(section),
-        tempo_written_on_entry: written.tempo_words.is_some(),
+        tempo_written_on_entry: written
+            .is_some_and(|written: &EntrySource| written.tempo_words.is_some()),
         section_tempo_words: None,
         bars,
         start_ticks,

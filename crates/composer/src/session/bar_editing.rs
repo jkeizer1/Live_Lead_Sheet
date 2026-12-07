@@ -167,7 +167,7 @@ impl Session {
     fn toggle_repeat_signs(&mut self) {
         let first: usize = self.selection.first_bar;
         let last: usize = self.selection.last_bar;
-        let in_group: Result<bool, String> = self.with_target(|target| {
+        let in_group: Result<bool, String> = self.with_target_to_read(|target| {
             let Some(written) =
                 line_source(target.source, target.section.name(), target.track.name())
             else {

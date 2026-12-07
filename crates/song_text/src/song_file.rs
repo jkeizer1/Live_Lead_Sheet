@@ -10,6 +10,7 @@ use vocabulary::key::Key;
 use vocabulary::midi_values::{
     ControllerNumber, ControllerValue, NoteNumber, ProgramNumber, Velocity,
 };
+use vocabulary::modifier::{Modifier, Modifiers};
 use vocabulary::numeral_standard::NumeralStandard;
 use vocabulary::score_length::ScoreLength;
 use vocabulary::song::{
@@ -19,6 +20,7 @@ use vocabulary::song::{
 use vocabulary::tempo::{Tempo, TempoError};
 use vocabulary::ticks::TICKS_PER_QUARTER_NOTE;
 use vocabulary::time_signature::TimeSignature;
+use vocabulary::transposition::Transposition;
 
 use crate::contents_text::{NoteReading, parse_key};
 use crate::meter_pattern::parse_meter_pattern;
@@ -342,6 +344,8 @@ struct SongReader<'a> {
     /// The sections that play, in play order: built from the definitions
     /// when the file has been read, as the composition names them.
     sections: Vec<Section>,
+    /// Every section as composed, in the order written.
+    composed_sections: Vec<Section>,
     /// Every section as written. A section is built when the composition
     /// plays it, since its key, meter and tempo may come from what plays
     /// before it or from the entry.
@@ -373,6 +377,7 @@ pub fn parse_song(file_name: &str, text: &str) -> Result<Song, Vec<ParseError>> 
         failed_track_names: Vec::new(),
         track: None,
         sections: Vec::new(),
+        composed_sections: Vec::new(),
         definitions: Vec::new(),
         section: None,
         failed_section_names: Vec::new(),
@@ -1071,7 +1076,6 @@ impl SongReader<'_> {
         };
         let definitions: Vec<OpenSection> = std::mem::take(&mut self.definitions);
         let mut base: CompositionBase = starting.clone();
-        let mut played_names: Vec<String> = Vec::new();
         let mut failed_names: Vec<String> = Vec::new();
         for entry in &composition.entries {
             if entry.rebase {
@@ -1108,10 +1112,8 @@ impl SongReader<'_> {
             if entry.repeat_count == 0 {
                 if self
                     .build_section(definition, 1, &overrides, &base, numeral_standard)
-                    .is_some()
+                    .is_none()
                 {
-                    played_names.push(entry.name.clone());
-                } else {
                     failed_names.push(entry.name.clone());
                 }
                 continue;
@@ -1123,26 +1125,11 @@ impl SongReader<'_> {
                 &base,
                 numeral_standard,
             ) {
-                Some(section) => {
-                    self.sections.push(section);
-                    played_names.push(entry.name.clone());
-                }
+                Some(section) => self.sections.push(section),
                 None => failed_names.push(entry.name.clone()),
             }
         }
-        for definition in &definitions {
-            if played_names.contains(&definition.name) || failed_names.contains(&definition.name) {
-                continue;
-            }
-            // Not played: still checked, so a mistake is found when written.
-            let _ = self.build_section(
-                definition,
-                1,
-                &EntryOverrides::default(),
-                &starting,
-                numeral_standard,
-            );
-        }
+        self.keep_composed_sections(&definitions, &failed_names, &starting, numeral_standard);
         if self.errors.is_empty() && self.sections.is_empty() {
             let message: &str = if composition.entries.is_empty() {
                 "song_composition lists no sections. Name the sections that play, e.g. \"Verse\""
@@ -1152,6 +1139,46 @@ impl SongReader<'_> {
             };
             self.report(composition.line_number, String::from(message));
         }
+    }
+
+    /// Keeps every section as composed: its own key, its own tempo if it
+    /// writes one (else the composition's first), as the editor shows it. A
+    /// section no entry plays is checked here, so a mistake in it is found
+    /// when written. Then each section that plays is given what its entry
+    /// changed from the section as composed: its modifiers.
+    fn keep_composed_sections(
+        &mut self,
+        definitions: &[OpenSection],
+        failed_names: &[String],
+        starting: &CompositionBase,
+        numeral_standard: NumeralStandard,
+    ) {
+        let composed_overrides: EntryOverrides = EntryOverrides {
+            uses_section_tempo: true,
+            ..EntryOverrides::default()
+        };
+        for definition in definitions {
+            if failed_names.contains(&definition.name) {
+                continue;
+            }
+            if let Some(composed) = self.build_section(
+                definition,
+                1,
+                &composed_overrides,
+                starting,
+                numeral_standard,
+            ) {
+                self.composed_sections.push(composed);
+            }
+        }
+        let played: Vec<Section> = std::mem::take(&mut self.sections);
+        self.sections = played
+            .into_iter()
+            .map(|section: Section| {
+                let modifiers: Modifiers = self.modifiers_of(&section);
+                section.with_modifiers(modifiers)
+            })
+            .collect();
     }
 
     /// A `key` or `tempo` line between entries: the new base for the entries
@@ -1250,6 +1277,27 @@ impl SongReader<'_> {
             }
             _ => (NoteReading::MidiNotes, None),
         }
+    }
+
+    /// What the entry that plays `section` changed from the section as
+    /// composed: the key it plays in, when not the section's own, and the
+    /// tempo, when not the composed section's.
+    fn modifiers_of(&self, section: &Section) -> Modifiers {
+        let mut modifiers: Vec<Modifier> = Vec::new();
+        if let (Some(own_key), Some(key)) = (section.own_key(), section.key())
+            && own_key != key
+        {
+            modifiers.push(Modifier::Key(Transposition::between(own_key, key)));
+        }
+        let composed_tempo: Option<Tempo> = self
+            .composed_sections
+            .iter()
+            .find(|composed: &&Section| composed.name() == section.name())
+            .map(Section::tempo);
+        if composed_tempo != Some(section.tempo()) {
+            modifiers.push(Modifier::Tempo(section.tempo()));
+        }
+        Modifiers::new(modifiers)
     }
 
     /// The lines of a section as an entry plays it: a pitched line's notes
@@ -1366,7 +1414,12 @@ impl SongReader<'_> {
             self.errors.sort_by_key(ParseError::line_number);
             return Err(self.errors);
         }
-        match Song::new(&name, numeral_standard, self.tracks, self.sections) {
+        match Song::new(
+            &name,
+            numeral_standard,
+            self.tracks,
+            (self.sections, self.composed_sections),
+        ) {
             Ok(song) => Ok(song),
             Err(error) => {
                 self.errors.push(ParseError::new(
@@ -2287,6 +2340,61 @@ mod tests {
             pitches_of_track(&song, "Bass"),
             vec![vec!["C2"], vec!["B1"], vec!["F#1"], vec!["E2"]]
         );
+    }
+
+    #[test]
+    fn each_section_is_kept_as_composed_and_each_entry_names_its_modifiers() {
+        let song: Song = parse_song(
+            "test.song",
+            include_str!("../../../songs_canonical/song_file/composed_and_played.song"),
+        )
+        .unwrap();
+        // Every section as composed, played or not, in the order written.
+        let composed: Vec<(&str, String, u64)> = song
+            .composed_sections()
+            .iter()
+            .map(|section: &Section| {
+                (
+                    section.name(),
+                    section
+                        .key()
+                        .map_or_else(String::new, |key| key.to_string()),
+                    section.tempo().milli_quarters_per_minute(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            composed,
+            [
+                ("Riff", String::from("C major"), 90_000),
+                ("Sketch", String::from("D major"), 100_000)
+            ]
+        );
+        assert!(
+            song.composed_sections()
+                .iter()
+                .all(|section: &Section| section.modifiers().is_empty())
+        );
+        // The first entry plays the Riff in its own key at the song tempo:
+        // a tempo modifier only.
+        let first: &[Modifier] = song.sections()[0].modifiers().list();
+        assert!(
+            matches!(first, [Modifier::Tempo(tempo)] if tempo.milli_quarters_per_minute() == 100_000),
+            "{first:?}"
+        );
+        // The second plays it in A minor at 120: a key of the other mode,
+        // which an edit cannot be written back through, and a tempo.
+        let second = song.sections()[1].modifiers();
+        assert!(
+            second
+                .transposition()
+                .is_some_and(Transposition::changes_mode)
+        );
+        assert!(second.check_edit_written_back().is_err());
+        assert!(second.list().iter().any(|modifier: &Modifier| matches!(
+            modifier,
+            Modifier::Tempo(tempo) if tempo.milli_quarters_per_minute() == 120_000
+        )));
     }
 
     #[test]

@@ -17,7 +17,7 @@ use crate::line_edit::{
     LineInText, TextEdit, apply_edits, check_written, element_text, line_in_text, rests,
 };
 use crate::line_text::{NoteSpelling, WrittenBar, WrittenElement, WrittenSound};
-use crate::session_music::{FIRST_LAYER, Target, line_of, spelling_for};
+use crate::session_music::{FIRST_LAYER, SectionPlace, Target, line_of, spelling_for};
 use crate::song_document::read_song;
 
 /// A function a selection of notes can be wrapped in (Song Notation,
@@ -454,19 +454,14 @@ fn check_other_bars(
     bars: &[WrittenBar],
     changed_bar: usize,
 ) -> Result<(), String> {
-    let index: usize = target
-        .song
-        .sections()
-        .iter()
-        .position(|candidate: &Section| std::ptr::eq(candidate, target.section))
+    let place: SectionPlace = SectionPlace::of(target.song, target.section)
         .ok_or_else(|| String::from("internal error: the section is not in the song"))?;
     let song = read_song("edit", new_text).map_err(|messages: Vec<String>| {
         eprintln!("Not wrapped; the song would read: {}", messages.join("; "));
         format!("the song would not accept it: {}", messages.join(" "))
     })?;
-    let section: &Section = song
-        .sections()
-        .get(index)
+    let section: &Section = place
+        .in_song(&song)
         .ok_or_else(|| String::from("internal error: the section is gone"))?;
     let line: &Line = line_of(section, target.track.name(), FIRST_LAYER)
         .ok_or_else(|| String::from("internal error: the line is gone"))?;

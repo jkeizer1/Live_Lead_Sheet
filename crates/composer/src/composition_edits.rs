@@ -14,6 +14,7 @@ use vocabulary::time_signature::TimeSignature;
 use crate::edits::TextLines;
 use crate::line_bars::rest_bar;
 use crate::line_text::{NoteSpelling, WrittenBar, line_text};
+use crate::section_transpose::set_section_key_moving_notes;
 use crate::song_source::{
     CompositionRowSource, CompositionSource, SectionSource, SongSource, indentation,
     replace_setting,
@@ -612,16 +613,27 @@ pub fn set_section_settings(
     }
     let new_key_words: Option<String> = new.key.map(|key: Key| key.to_string());
     if new_key_words != key_words {
-        text = match &new_key_words {
-            Some(words) => crate::edits::set_section_setting(
+        text = match (new.key, &key_words) {
+            // A new key for a section that has one: its notes and numerals
+            // move with it, in either mode, as the key dialog moves them.
+            (Some(key), Some(_)) => set_section_key_moving_notes(
+                &text,
+                &SongSource::read(&text),
+                song,
+                section_name,
+                key,
+            )?,
+            // A key where there was none (the count-in had the song's):
+            // there is no own key for its notes to move from.
+            (Some(key), None) => crate::edits::set_section_setting(
                 &text,
                 &SongSource::read(&text),
                 section_name,
                 "key",
                 2,
-                words,
+                &key.to_string(),
             )?,
-            None => {
+            (None, _) => {
                 remove_section_setting(&text, &SongSource::read(&text), section_name, "key", 2)?
             }
         };
@@ -969,6 +981,35 @@ mod tests {
         )
         .unwrap_err();
         assert!(refused.contains("Section Editor"), "{refused}");
+    }
+
+    #[test]
+    fn a_new_key_in_the_settings_form_moves_the_notes_in_either_mode() {
+        let source: SongSource = SongSource::read(ARRANGE);
+        let song: Song = reads(ARRANGE);
+        // The Bridge, C major, to A minor: as the key dialog moves it, each
+        // chord becomes A minor's chord on its degree. iiø7's B would sit at
+        // B4 on the treble staff, an octave above where it moved, so it
+        // takes -P8.
+        let moved: String = set_section_settings(
+            ARRANGE,
+            &source,
+            &song,
+            "Bridge",
+            &bridge_settings(|settings| {
+                settings.key = Some(key(NoteLetter::A, Accidental::Natural, Mode::Minor));
+            }),
+        )
+        .unwrap();
+        assert!(
+            moved.contains("section \"Bridge\"\n  meter 3/4  key A minor  tempo 90 beats/min\n"),
+            "{moved}"
+        );
+        assert!(
+            moved.contains("line \"Keys\"  | iiø7[-P8]:h. | v7:h. |"),
+            "{moved}"
+        );
+        reads(&moved);
     }
 
     #[test]

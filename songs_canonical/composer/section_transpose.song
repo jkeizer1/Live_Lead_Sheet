@@ -1,5 +1,5 @@
-# Canonical test song: crates/composer/src/section_transpose.rs, test `notes_move_with_the_key_and_chords_keep_sounding_moved`.
-# A C major section with a bass, chords on a treble staff (one inverted) and a MIDI note beat, for moving the section's key down to B major.
+# Canonical test song: crates/composer/src/section_transpose.rs, tests `notes_move_with_the_key_and_chords_keep_sounding_moved` and `a_key_of_the_other_mode_moves_each_note_and_chord_to_its_step`.
+# A C major section with a bass, chords on a treble staff (one inverted) and a MIDI note beat, for moving the section's key down to B major, and to A minor.
 song "Section transpose"
 chord_numeral_standard key_dependent
 

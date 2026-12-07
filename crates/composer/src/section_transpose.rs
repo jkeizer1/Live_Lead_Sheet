@@ -1,23 +1,25 @@
-//! A section's own key moved by the editor (K and F): its named notes move
-//! with the key, by the same interval, each spelled in the new key; its
-//! chord numerals keep their meaning in the new key, and a chord whose
-//! clef place jumps an octave away from where it sounded gets an octave
-//! shift so it moves by the key's interval too (Song Notation, section 4).
-//! Only the notes and chords change in the text: comments, functions,
-//! repeat signs and every other word stay as written. A MIDI note track's
-//! notes do not move.
+//! A section's own key moved by the editor (K and F, the key dialog): its
+//! named notes move with the key, by the same interval, each spelled in the
+//! new key; its chord numerals keep their meaning in the new key, and a
+//! chord whose clef place jumps an octave away from where it sounded gets an
+//! octave shift so it moves by the key's interval too (Song Notation,
+//! section 4). A new key of the other mode moves each note to its scale
+//! step and each numeral to the new scale's chord, spelled with the song's
+//! `chord_numeral_standard` (Song Notation, section 5; Q42). Only the notes
+//! and chords change in the text: comments, functions, repeat signs and
+//! every other word stay as written. A MIDI note track's notes do not move.
 
 use player::voicing::placed_chord;
 use song_text::contents_text::{parse_chord, parse_pitch, parse_voice_contents};
 use vocabulary::key::Key;
+use vocabulary::mode_change::chord_in_mode;
 use vocabulary::numeral_standard::NumeralStandard;
 use vocabulary::pitch::Pitch;
 use vocabulary::roman_chord::VoicedChord;
-use vocabulary::song::{
-    Clef, ElementContents, Section, Song, Track, TrackKind, TrackNotes, VoiceKind,
-};
+use vocabulary::song::{Clef, ElementContents, Song, Track, TrackKind, TrackNotes, VoiceKind};
 use vocabulary::transposition::Transposition;
 
+use crate::arrange_editor::key_from_words;
 use crate::edits::set_section_key;
 use crate::key_signature::{key_text, semitones_between};
 use crate::song_source::{SectionSource, SongSource};
@@ -45,8 +47,7 @@ struct KeyMove {
 /// # Errors
 ///
 /// When the song has no such section, the section writes no key of its own
-/// (the count-in), `new_key` is in the other mode, or a note cannot be
-/// written in the new key.
+/// (the count-in), or a note or chord cannot be written in the new key.
 pub fn set_section_key_moving_notes(
     text: &str,
     source: &SongSource,
@@ -54,19 +55,14 @@ pub fn set_section_key_moving_notes(
     section_name: &str,
     new_key: Key,
 ) -> Result<String, String> {
-    let key: Key = song
-        .sections()
-        .iter()
-        .find(|section: &&Section| section.name() == section_name)
+    // The key the section writes, so a section no entry plays moves too.
+    let key: Key = source
+        .section(section_name)
         .ok_or_else(|| format!("the song has no section \"{section_name}\""))?
-        .own_key()
+        .key_words
+        .as_deref()
+        .and_then(key_from_words)
         .ok_or_else(|| format!("section \"{section_name}\" has no key of its own"))?;
-    if key.mode() != new_key.mode() {
-        return Err(format!(
-            "section \"{section_name}\" is in {key}; its key stays {}",
-            key.mode().text()
-        ));
-    }
     let semitones: i16 = semitones_between(key, new_key);
     let retuned: String =
         transpose_section_notes(text, source, song, section_name, key, new_key, semitones)?;
@@ -221,11 +217,18 @@ impl KeyMove {
         match contents {
             ElementContents::Chord(voiced) => Ok(self.chord(voiced, clef)?.to_string()),
             ElementContents::ChordWithNotes { chord, notes } => {
+                let numeral = chord_in_mode(
+                    chord,
+                    self.from.mode(),
+                    self.to.mode(),
+                    self.numeral_standard,
+                )
+                .map_err(|error| format!("{word} in {}: {error}", self.to))?;
                 let moved: Vec<String> = notes
                     .iter()
                     .map(|pitch: &Pitch| self.note(*pitch, word).map(|moved| moved.to_string()))
                     .collect::<Result<Vec<String>, String>>()?;
-                Ok(format!("{chord}[{}]", moved.join(" ")))
+                Ok(format!("{numeral}[{}]", moved.join(" ")))
             }
             _ => Ok(word.to_string()),
         }
@@ -237,31 +240,38 @@ impl KeyMove {
             .map_err(|error| format!("{word} in {}: {error}", self.to))
     }
 
-    /// The chord as written in the new key: the same numeral, with an
-    /// octave shift where the clef's place in the new key is an octave from
-    /// where the chord sounded, moved by the key's interval.
+    /// The chord as written in the new key: the same numeral (in the other
+    /// mode, the new scale's chord), with an octave shift where the clef's
+    /// place in the new key is an octave from where the chord sounded, moved
+    /// by the key's interval.
     fn chord(&self, voiced: VoicedChord, clef: Clef) -> Result<VoicedChord, String> {
+        let moved: VoicedChord = self
+            .transposition
+            .chord(voiced, self.numeral_standard)
+            .map_err(|error| format!("{voiced} in {}: {error}", self.to))?;
         let lowest = |key: Key| -> Result<i16, String> {
-            placed_chord(voiced, key, self.numeral_standard, clef)
+            placed_chord(moved, key, self.numeral_standard, clef)
                 .first()
                 .map(|pitch: &Pitch| pitch.semitones_above_c_minus_1())
-                .ok_or_else(|| format!("{voiced} has no notes"))
+                .ok_or_else(|| format!("{moved} has no notes"))
         };
-        // semitones: (where it sounded + the key's move − where the clef
-        // puts it now) ÷ 12 semitones/octave → octaves to shift.
-        let wanted: i16 = lowest(self.from)? + self.semitones;
+        // Where it sounded: the new numeral at the old tonic in the new
+        // mode (the old key itself when the mode stays). semitones: (where
+        // it sounded + the key's move − where the clef puts it now) ÷ 12
+        // semitones/octave → octaves to shift.
+        let wanted: i16 = lowest(self.transposition.placing_key())? + self.semitones;
         let difference: i16 = wanted - lowest(self.to)?;
         if difference % SEMITONES_PER_OCTAVE != 0 {
-            return Ok(voiced);
+            return Ok(moved);
         }
         let octaves: i8 = i8::try_from(difference / SEMITONES_PER_OCTAVE)
-            .map_err(|_| format!("{voiced} would move too far"))?;
+            .map_err(|_| format!("{moved} would move too far"))?;
         if octaves == 0 {
-            return Ok(voiced);
+            return Ok(moved);
         }
-        voiced
+        moved
             .shifted(octaves)
-            .map_err(|error| format!("{voiced} in {}: {error}", self.to))
+            .map_err(|error| format!("{moved} in {}: {error}", self.to))
     }
 }
 
@@ -307,5 +317,35 @@ mod tests {
             text.contains("line \"Beat\"  | C4:q> C4:q C4:q C4:q | C4:w |"),
             "{text}"
         );
+    }
+
+    #[test]
+    fn a_key_of_the_other_mode_moves_each_note_and_chord_to_its_step() {
+        let song: Song = read_song("section_transpose.song", SONG).unwrap();
+        let source: SongSource = SongSource::read(SONG);
+        let a_minor: Key = Key::new(
+            NoteName::new(NoteLetter::A, Accidental::Natural),
+            Mode::Minor,
+        );
+        let text: String =
+            set_section_key_moving_notes(SONG, &source, &song, "Verse", a_minor).unwrap();
+        assert!(text.contains("section \"Verse\"  key A minor"), "{text}");
+        // Down a minor third to A, each note on its step of A natural minor.
+        assert!(
+            text.contains("line \"Bass\"  | A1:h E2:h | B1:w |"),
+            "{text}"
+        );
+        // Each chord is A minor's chord on its degree. i moves from C4 to
+        // A3: the clef would put A at A4, so it takes -P8.
+        assert!(
+            text.contains("line \"Keys\"  | i[-P8]:h v:h | iiø7[1stInversion]:w |"),
+            "{text}"
+        );
+        assert!(
+            text.contains("line \"Beat\"  | C4:q> C4:q C4:q C4:q | C4:w |"),
+            "{text}"
+        );
+        // The section reads back in its new key.
+        read_song("section_transpose.song", &text).unwrap();
     }
 }

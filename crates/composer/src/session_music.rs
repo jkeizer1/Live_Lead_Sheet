@@ -7,6 +7,7 @@
 use player::voicing::{placed_chord, sounding_chord};
 use vocabulary::bar_meters::BarMeters;
 use vocabulary::key::{Key, Mode};
+use vocabulary::modifier::ModifierError;
 use vocabulary::numeral_standard::NumeralStandard;
 use vocabulary::pitch::{NoteName, Pitch};
 use vocabulary::progression::Progression;
@@ -78,6 +79,65 @@ pub struct Target<'a> {
     /// Bars from `first_bar`, at least 1.
     pub bar_count: usize,
     pub track: &'a Track,
+}
+
+impl Target<'_> {
+    /// An edit is written into the section as composed, so where the shown
+    /// section is an entry's, the edit is taken back through the entry's
+    /// modifiers. It is refused where a modifier cannot take it back exactly
+    /// (a key of the other mode: two notes can come from one composed note,
+    /// Song Notation, Q42); the section as composed is edited instead.
+    ///
+    /// # Errors
+    ///
+    /// When a modifier of the shown entry cannot take an edit back, with a
+    /// message saying where to edit the section.
+    pub(crate) fn writable(&self) -> Result<(), String> {
+        self.section
+            .modifiers()
+            .check_edit_written_back()
+            .map_err(|why: ModifierError| {
+                format!(
+                    "{why}. Edit \"{}\" as composed: click Section Key above the staff, or select \
+                     it in F1's sections list",
+                    self.section.name()
+                )
+            })
+    }
+}
+
+/// Where a section stands in a song: among the sections that play, by its
+/// place in play order, or among the sections as composed. An edit is
+/// checked by reading the song again and finding the same section there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SectionPlace {
+    Played(usize),
+    Composed(usize),
+}
+
+impl SectionPlace {
+    /// Where `section`, one of `song`'s own, stands in it.
+    pub(crate) fn of(song: &Song, section: &Section) -> Option<SectionPlace> {
+        let same = |candidate: &Section| std::ptr::eq(candidate, section);
+        song.sections()
+            .iter()
+            .position(same)
+            .map(SectionPlace::Played)
+            .or_else(|| {
+                song.composed_sections()
+                    .iter()
+                    .position(same)
+                    .map(SectionPlace::Composed)
+            })
+    }
+
+    /// The section at this place in `song`.
+    pub(crate) fn in_song(self, song: &Song) -> Option<&Section> {
+        match self {
+            SectionPlace::Played(index) => song.sections().get(index),
+            SectionPlace::Composed(index) => song.composed_sections().get(index),
+        }
+    }
 }
 
 /// What a track's line holds, as the editor rewrites it.

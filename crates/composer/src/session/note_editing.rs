@@ -444,8 +444,12 @@ impl Session {
         }
     }
 
-    /// The section as entry `entry` plays it.
+    /// The section as entry `entry` of the shown timeline plays it; the
+    /// section as composed, while one is shown.
     pub(super) fn section_of_entry(&self, entry: usize) -> Option<&Section> {
+        if let Some(name) = self.composed_section() {
+            return self.document.song().composed_section(name);
+        }
         let view: &EntryView = self.timeline.entries.get(entry)?;
         let playing_before: usize = self.timeline.entries[..entry]
             .iter()

@@ -14,6 +14,7 @@ use crate::beat_grouping::{BeatGrouping, BeatGroupingError};
 use crate::dynamics::DynamicMark;
 use crate::key::Key;
 use crate::midi_values::{ControllerNumber, ControllerValue, NoteNumber, ProgramNumber, Velocity};
+use crate::modifier::Modifiers;
 use crate::numeral_standard::NumeralStandard;
 use crate::pitch::{Accidental, NoteLetter, NoteName, Pitch};
 use crate::rhythm_pattern::{
@@ -794,6 +795,9 @@ pub struct Section {
     beat_grouping: Option<BeatGrouping>,
     tempo: Tempo,
     lines: Vec<Line>,
+    /// What the entry that plays it changes from the section as composed;
+    /// none for the section as composed.
+    modifiers: Modifiers,
 }
 
 impl Section {
@@ -876,7 +880,22 @@ impl Section {
             beat_grouping: None,
             tempo,
             lines,
+            // Built as composed; an entry's modifiers are added by
+            // `with_modifiers`.
+            modifiers: Modifiers::none(),
         })
+    }
+
+    /// The section as an entry plays it, with the entry's modifiers.
+    #[must_use]
+    pub fn with_modifiers(self, modifiers: Modifiers) -> Section {
+        Section { modifiers, ..self }
+    }
+
+    /// What the entry that plays it changes from the section as composed.
+    #[must_use]
+    pub fn modifiers(&self) -> &Modifiers {
+        &self.modifiers
     }
 
     /// The section with a beat grouping for its meter.
@@ -1063,13 +1082,20 @@ fn line_has_chord(line: &Line) -> bool {
 pub struct Song {
     name: String,
     tracks: Vec<Track>,
+    /// The sections that play, in play order, each as its entry plays it.
     sections: Vec<Section>,
+    /// Every section as composed, in the order the song writes them, played
+    /// by an entry or not: what the editor shows and writes into.
+    composed_sections: Vec<Section>,
     /// How the song counts its chord numerals in a minor key: every song
     /// declares it with `chord_numeral_standard` (Song Notation, section 5).
     numeral_standard: NumeralStandard,
 }
 
 impl Song {
+    /// `sections` are those that play, as their entries play them;
+    /// `composed_sections` are every section as composed.
+    ///
     /// # Errors
     ///
     /// When the name is empty; track names repeat; there is not exactly one
@@ -1081,7 +1107,7 @@ impl Song {
         name: &str,
         numeral_standard: NumeralStandard,
         tracks: Vec<Track>,
-        sections: Vec<Section>,
+        (sections, composed_sections): (Vec<Section>, Vec<Section>),
     ) -> Result<Song, SongError> {
         if name.trim().is_empty() {
             return Err(SongError::EmptyName { what: "song" });
@@ -1150,8 +1176,23 @@ impl Song {
             name: name.to_string(),
             tracks,
             sections,
+            composed_sections,
             numeral_standard,
         })
+    }
+
+    /// Every section as composed, in the order the song writes them.
+    #[must_use]
+    pub fn composed_sections(&self) -> &[Section] {
+        &self.composed_sections
+    }
+
+    /// The section named `name` as composed.
+    #[must_use]
+    pub fn composed_section(&self, name: &str) -> Option<&Section> {
+        self.composed_sections
+            .iter()
+            .find(|section: &&Section| section.name() == name)
     }
 
     /// What the song declared with `chord_numeral_standard`.
@@ -1847,17 +1888,11 @@ mod tests {
             .unwrap()
         };
         let standard: NumeralStandard = NumeralStandard::KeyDependent;
-        assert!(
-            Song::new(
-                "Demo",
-                standard,
-                vec![clock.clone(), keys()],
-                vec![section()]
-            )
-            .is_ok()
-        );
+        // The one section plays as composed.
+        let sections = || (vec![section()], vec![section()]);
+        assert!(Song::new("Demo", standard, vec![clock.clone(), keys()], sections()).is_ok());
         assert!(matches!(
-            Song::new("Demo", standard, vec![keys()], vec![section()]).unwrap_err(),
+            Song::new("Demo", standard, vec![keys()], sections()).unwrap_err(),
             SongError::ClockAndTransportTracks { found: 0 }
         ));
         assert!(matches!(
@@ -1865,7 +1900,7 @@ mod tests {
                 "Demo",
                 standard,
                 vec![clock.clone(), clock.clone(), keys()],
-                vec![section()]
+                sections()
             )
             .unwrap_err(),
             SongError::DuplicateTrackName { .. }
@@ -1881,7 +1916,7 @@ mod tests {
             },
         );
         assert!(matches!(
-            Song::new("Demo", standard, vec![clock, not_lead], vec![section()]).unwrap_err(),
+            Song::new("Demo", standard, vec![clock, not_lead], sections()).unwrap_err(),
             SongError::LeadTracks { found: 0 }
         ));
     }

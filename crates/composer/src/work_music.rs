@@ -16,7 +16,7 @@ use crate::line_edit::{WorkElement, WorkLine, check_written, line_in_text, write
 use crate::line_text::{NoteSpelling, WrittenBar, WrittenElement, WrittenSound};
 use crate::note_edits::{NoteRange, clear_broken_ties};
 use crate::session_music::{
-    FIRST_LAYER, Step, Target, lead_harmony, line_of, moved, spelling_for,
+    FIRST_LAYER, SectionPlace, Step, Target, lead_harmony, line_of, moved, spelling_for,
     stepped_through_chord_tones, target_for,
 };
 use crate::song_document::read_song;
@@ -227,13 +227,6 @@ pub fn move_to_chord_tones(
     Ok(moved_count)
 }
 
-/// The index of `section` among the song's played sections.
-fn played_index(song: &Song, section: &Section) -> Option<usize> {
-    song.sections()
-        .iter()
-        .position(|candidate: &Section| std::ptr::eq(candidate, section))
-}
-
 /// The song text with the work copy of the target's line written back.
 ///
 /// # Errors
@@ -275,7 +268,7 @@ fn check_line_reads_as(
     new_text: &str,
     expected: &[WrittenBar],
 ) -> Result<(), String> {
-    let index: usize = played_index(target.song, target.section)
+    let place: SectionPlace = SectionPlace::of(target.song, target.section)
         .ok_or_else(|| String::from("internal error: the section is not in the song"))?;
     let song: Song = read_song("edit", new_text).map_err(|messages: Vec<String>| {
         eprintln!(
@@ -284,9 +277,8 @@ fn check_line_reads_as(
         );
         format!("the song would not accept it: {}", messages.join(" "))
     })?;
-    let section: &Section = song
-        .sections()
-        .get(index)
+    let section: &Section = place
+        .in_song(&song)
         .ok_or_else(|| String::from("internal error: the section is gone after the edit"))?;
     let line: &Line = line_of(section, target.track.name(), FIRST_LAYER)
         .ok_or_else(|| String::from("internal error: the line is gone after the edit"))?;

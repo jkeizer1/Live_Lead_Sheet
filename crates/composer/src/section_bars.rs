@@ -18,7 +18,7 @@ use crate::line_edit::{
     PartInText, TextEdit, apply_edits, bars_texts, check_written, element_text, parts_of, rests,
 };
 use crate::line_text::{NoteSpelling, WrittenBar, WrittenElement};
-use crate::session_music::spelling_for;
+use crate::session_music::{SectionPlace, spelling_for};
 use crate::song_document::read_song;
 use crate::song_source::{LineSource, SectionSource, SongSource};
 
@@ -580,10 +580,7 @@ fn check_section(
     meter: TimeSignature,
     group: Option<GroupSpan>,
 ) -> Result<(), String> {
-    let index: usize = song
-        .sections()
-        .iter()
-        .position(|candidate: &Section| std::ptr::eq(candidate, section))
+    let place: SectionPlace = SectionPlace::of(song, section)
         .ok_or_else(|| String::from("internal error: the section is not in the song"))?;
     let new_song: Song = read_song("edit", new_text).map_err(|messages: Vec<String>| {
         eprintln!(
@@ -592,9 +589,8 @@ fn check_section(
         );
         format!("the song would not accept it: {}", messages.join(" "))
     })?;
-    let new_section: &Section = new_song
-        .sections()
-        .get(index)
+    let new_section: &Section = place
+        .in_song(&new_song)
         .ok_or_else(|| String::from("internal error: the section is gone after the change"))?;
     let rest: WrittenBar = WrittenBar {
         elements: rests(meter, 0, meter.bar_length().ticks(), 0)?

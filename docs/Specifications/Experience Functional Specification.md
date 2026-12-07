@@ -1,9 +1,9 @@
 # Live Lead Sheet — Experience Functional Specification
 
-Revision 26 — 5 Dec 2026
+Revision 27 — 7 Dec 2026 (key overrides and key lines may change major or minor; the editor shows a section as composed or an entry as it plays)
 
-Builds on the Concept Brief, Revision 13, Architecture D-10 and D-11, and
-Song Notation, Revision 24. Covers
+Builds on the Concept Brief, Revision 13, Architecture D-10, D-11 and D-12,
+and Song Notation, Revision 40. Covers
 **V1: the leader** — a chordal song with its own slash rhythm and a bass
 accompaniment, with a beat pulse voice and a control track for phrase cues,
 on one screen. Requirements are in the musician's terms; nothing here chooses a
@@ -374,7 +374,8 @@ section except the count-in, which takes the key the song starts in),
 meter, always written, with its beat grouping (or a repeating meter pattern, EFS-2.2a), and an optional tempo of its own, which an entry plays when it asks for it (EFS-2.2), with optional tempo marks on the lead line. A section is a
 definition with a unique name; it plays only when the composition names it
 (EFS-5.2b). A section the composition does not name is allowed and does not
-play. Every voice track has a line in every section, rests where it is
+play. Such a section can still be opened and edited, shown as composed;
+Play asks for it to be added to an entry first. Every voice track has a line in every section, rests where it is
 silent, so the musician sees every track in every section, as in a band
 score: a new section starts with a line of rests for each voice track, and
 where a section lacks a voice track's line (a file edited by hand), the
@@ -393,8 +394,13 @@ tempo for that entry alone, so one section is reused in another key or at
 another tempo; or it may ask for its section's own key or tempo. With
 neither, the entry plays the current song key and tempo. A key override plays the same
 section transposed to the new tonic, the nearest way up or down, chromatic
-notes included, and keeps the section's major or minor; MIDI note tracks (EFS-2.6) do not
-move. Editing the section changes it for every entry that names it. A key or tempo line between
+notes included; MIDI note tracks (EFS-2.6) do not
+move. The override, like a key line, may be major or minor, whatever the
+section's own. In the other mode each note moves to its step in the new
+scale, and each chord of the section's scale becomes the new scale's chord
+on the same degree (C major's IV becomes C minor's iv); any other chord
+keeps its kind and its distance from the tonic, as Song Notation, section 5,
+sets out. No copy of the section is made. Editing the section changes it for every entry that names it. A key or tempo line between
 entries instead sets the default for every entry below it, until the next
 such line: a key line overrides each entry's key in the same way, unless the
 entry gives its own key or is marked to play its section's own key. The meter cannot be
@@ -474,6 +480,14 @@ what is composed:
   library material applied to it (EFS-5.4).
 - An edit changes in the song file only the element it touches; the
   functions, repeat signs and comments around it stay as composed.
+- The editor shows either the section as composed, in its own key, or an
+  entry of the composition as it plays, with the entry's key and tempo.
+  Either way an edit is written into the section as composed. In an
+  entry's view the edit is taken back through the entry's key; an entry
+  that plays the section in the other mode cannot take an edit back
+  exactly (in a C minor view of a C major section, B and B♭ both show as
+  B♭), so there the editor refuses the edit and says to edit the section
+  as composed.
 
 **EFS-5.13 Zoom.** The musician zooms the authoring view's staff in and
 out. Zoom scales both directions together (EFS-1.12) and stops at the

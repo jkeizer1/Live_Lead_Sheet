@@ -1,0 +1,31 @@
+# Canonical test song: crates/composer/src/session.rs, test `a_section_of_the_sections_list_is_shown_and_edited_as_composed`.
+# "Riff" (C major) is played only in A minor by its one entry; "Sketch" (D major) is composed and no entry plays it.
+song "Composed view"
+chord_numeral_standard key_dependent
+
+track "Clock"
+  type clock_and_transport
+
+track "Keys"
+  type poly_voice
+  notes pitched
+  clef treble
+  lead
+
+track "Bass"
+  type mono_voice
+  notes pitched
+  clef bass
+
+section "Riff"  key C major  meter 4/4
+  line "Keys"  | I:w |
+  line "Bass"  | C2:w |
+
+section "Sketch"  key D major  meter 4/4
+  line "Keys"  | I:w |
+  line "Bass"  | D2:w |
+
+song_composition
+  key C major  meter 4/4  tempo 100 beats/min
+  "Riff"  key A minor
+song_composition_close

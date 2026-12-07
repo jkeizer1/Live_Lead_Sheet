@@ -1,6 +1,6 @@
 # Live Lead Sheet — Editor Cheat Sheet
 
-Revision 11 — 5 Dec 2026
+Revision 12 — 7 Dec 2026 (a key may change major to minor, moving the notes; the section as composed from F1's sections list and F3's Section Key line; Play and Ctrl+Left / Right there; the numeral standard row)
 
 The keys and buttons of the editor draft as built today
 (`cargo run --release -p app`). Each one either **only changes what you
@@ -12,7 +12,7 @@ song, and Ctrl+Z undoes it. The song file on disk changes only with Ctrl+S.
 | Part | What it is |
 |---|---|
 | Header | The song's name (`*` when there are unsaved edits); the five mode buttons F1 to F5; **Editing: …**, what an edit changes now; the play state and the MIDI ports. |
-| Form strip | Every entry of the composition, as wide as it lasts, coloured by its key, with the playhead. A click selects the entry; on the staff it moves to the left edge. |
+| Form strip | Every entry of the composition, as wide as it lasts, coloured by its key, with the playhead. A click selects the entry and shows it as it plays; on the staff it moves to the left edge. While a section is shown as composed, no block is selected. |
 | Main view | The view of the mode. On the staff each track is labelled *coupled* or *sampled*; the label is also the control that changes it. |
 | Library (right) | Progressions and Rhythms. Moving through it shows each row on the selected bars as a PREVIEW; nothing changes until you apply it. |
 | Message line | What just happened, or what went wrong (red). Problems are also printed in the terminal, to copy whole. |
@@ -30,6 +30,25 @@ changes the score.
 | F3 | Section Editor | the music on a section's lines, note by note, and its bars | the staff | Rhythms |
 | F4 | Song Harmony | the lead line's chords | every entry's bars with chord symbols and numerals | Progressions |
 | F5 | Track Harmony | one track's own harmony: a sampled line's source, or a chord track's chords | the staff, the selected bars shaded | Progressions |
+
+F1's cursor decides what F2, F3 and F4 show. On an entry row: that entry as
+it plays, in its key and tempo. On a row of F1's sections list: that section
+as composed, in its own key with its notes as written, whether or not an
+entry plays it. Every edit is written into the section as composed. In a
+view of an entry whose key is the other mode (major for a minor section, or
+minor for a major one), edits and Ctrl+C are refused, because one note shown
+there can stand for two composed notes; the message says to edit the
+section as composed (click `Section Key` above the staff, or select it in
+F1's sections list). In the composed view no entry is selected, so the keys
+that act on an entry (repeats, M, moving or writing the entry again, its key
+or tempo) say to select an entry row in F1 first.
+
+F3's header has a `Section Key: C major` line: a click shows the section as
+composed, and the line then ends `(as composed)`. Below it, one
+`Transposition: E minor` line for each other key the composition's entries
+play the section in; a click shows the first entry that plays it so. When no
+entry plays the section in its own key, the Section Key line says "(every
+entry transposes it)".
 
 Not built yet in F2: a section's name, its meter, adding and removing lines,
 voice part layers.
@@ -51,7 +70,7 @@ always named in red at the bottom right of the view: "Hidden for room: …".
 |---|---|
 | F1 to F5 | The mode |
 | Left / Right | Next cell (F1), bar (F2, F4, F5), note (F3: round the section, last to first and back) |
-| Ctrl+Left / Ctrl+Right | Previous / next section, in every mode |
+| Ctrl+Left / Ctrl+Right | Previous / next section, in every mode: between the composition's entries; in the composed view, along F1's sections list, still as composed |
 | Up / Down | Next row (F1), entry (F4), line or track (F2, F3, F5) |
 | Shift+Left / Right | Widen / narrow the selection: note by note in F3, bar by bar in the other modes |
 | Ctrl+`-` / Ctrl+`=`, or Ctrl+wheel | Staff: more / fewer bars across |
@@ -60,8 +79,8 @@ always named in red at the bottom right of the view: "Hidden for room: …".
 | Up / Down in the library, or the wheel over it | Browse; each row shows as a PREVIEW |
 | Esc | Drop the preview, or go back to one selected bar and note |
 | Esc in an F1 dialog | Close it; nothing changes |
-| Space | Play from the selected entry, or stop; plays the preview if one is shown |
-| Shift+Space, L | Play from the start; loop the selected entry |
+| Space | Play from the selected entry, or stop; plays the preview if one is shown. From the composed view: go to the first entry that plays the section and play it; with none, "Add the section to an entry to play." |
+| Shift+Space, L | Play from the start (this leaves the composed view); loop the selected entry |
 | Ctrl+Q | Quit; asks again if there are unsaved edits |
 
 ## Changes the composed score
@@ -98,7 +117,7 @@ Sections and lines:
 | Key | Does |
 |---|---|
 | C, then C again | Change the track's line in this section between coupled and sampled; the first press only asks. Every note sounds as before. |
-| K / Shift+K | Section key up / down a semitone; its pitched notes are transposed with it (F1: K opens the key dialog, see below; see Q42) |
+| K / Shift+K | Section key up / down a semitone, keeping major or minor; its pitched notes are transposed with it (F1: K opens the key dialog on an entry, the section settings form on a section row, see below; see Q42) |
 | F / Shift+F | The same, round the circle of fifths |
 | T / Shift+T | Tempo up / down 5 beats/min (F1: T opens the tempo dialog, see below; see Q42) |
 | Shift+Delete | Any mode: go to F1 on the selected entry and ask whether to delete its section and its entries; Esc goes back to the mode it was asked from. Delete alone does nothing outside F1 |
@@ -110,7 +129,10 @@ it plays, with a faint word for where the value comes from: `entry`,
 `section`, or `current_song_key` and `current_song_tempo` (the song's
 starting value, or the key or tempo line above it). The song file's reader
 takes them in that order. An entry's meter is its section's; F1 changes it only while the
-section holds nothing but rests.
+section holds nothing but rests. Below the composition, F1's sections list
+has a row for every section, played or not, with its bars counted from the
+section as composed; with the cursor on one, F2, F3 and F4 show that
+section as composed.
 
 | Key | Does |
 |---|---|
@@ -121,11 +143,11 @@ section holds nothing but rests.
 | Delete | On an entry's key or tempo: take off its own value, or its use of the section's, so it follows the current song key or tempo. On a change line's value: take it off (with neither left, the line goes). On a name: remove the row; the section is kept |
 | Alt+Up / Down | Move the row up / down |
 | N | The new-section form: name, meter, its own key and tempo (or the composition's), count-in. The section gets a line for every voice track, each one bar of rest, and an entry after the selected row; its bars are composed in the Section Editor (F3) |
-| S | The section settings form for the selected entry's section, as written: name, meter, its own key, its own tempo, count-in. Enter writes what changed; the meter changes only while the section holds rests. S opens the same form in the Section Editor (F3) |
+| S | The section settings form for the selected entry's section, or the section of the selected row of the sections list, as written: name, meter, its own key, its own tempo, count-in. Enter writes what changed; the meter changes only while the section holds rests. A new key, major or minor, moves the section's notes and chord numerals with it, as the key dialog does; giving a key to a section that had none, or taking its key off, writes only the key. S opens the same form in the Section Editor (F3) |
 | Shift+Delete | Delete the selected entry's section and every entry that plays it (asks first) |
 | E | Add an entry for a section the song already has |
-| K / T | The selected row's key or tempo dialog. On an entry, Up/Down chooses: Entry Key or Tempo (its own: pick the key, or type the tempo, fractions allowed, + and − by 1), Section Key or Tempo (`use_section_key_default`, `use_section_tempo_default`; closed when the section has none), Current Song Key or Tempo (nothing on the entry), or Song Key or Tempo from here (the key or tempo line just above the entry, written or added; the entry's own value goes). No Song Key from here on the first entry, since the start's key transposes no entry; its Song Tempo from here is the start's tempo. On the start or a change line: its key or tempo |
-| D | Write the entry again after itself |
+| K / T | The selected row's key or tempo dialog. On an entry, Up/Down chooses: Entry Key or Tempo (its own: pick the key, major or minor, or type the tempo, fractions allowed, + and − by 1), Section Key or Tempo (`use_section_key_default`, `use_section_tempo_default`; closed when the section has none; a new Section Key, major or minor, moves the section with its notes and chord numerals, and no copy of the section is made), Current Song Key or Tempo (nothing on the entry), or Song Key or Tempo from here (the key or tempo line just above the entry, written or added; the entry's own value goes). No Song Key from here on the first entry, since the start's key transposes no entry; its Song Tempo from here is the start's tempo. On the start or a change line: its key or tempo. On a section row: the section settings form, on Key or Tempo |
+| D | Write the entry again after itself. On a section row: a copy of the section, in the sections list with no entry |
 | M | Leave the entry out (repeat 0), or put it back |
 
 The settings dialog (F6, or File, Settings...): the song on the left, the
@@ -133,7 +155,7 @@ studio on the right, Tab between them.
 
 | Key | Does |
 |---|---|
-| Up / Down, Enter | Choose a row; edit it (type, Enter accepts, Esc cancels) |
+| Up / Down, Enter | Choose a row; edit it (type, Enter accepts, Esc cancels). The song's numeral standard row switches between key dependent and major referential; it cannot be emptied or removed |
 | T, C, P | The choice of type, clef or notes (`pitched` or `midi_note`) for the chosen track; a track with lines keeps its notes |
 | L, V | Make the track the lead; name one of its voice layers (`2 Inner`) |
 | Ctrl+Up / Down, N, Delete | Move the track; add a track; delete it (asks first) |
@@ -154,9 +176,12 @@ Undo and save:
   lead's in F4, the selected track's in F2 and F5.
 - **K and F** (and the interval keys in F2) change the section's own key
   and transpose the notes of every pitched line with it; MIDI note tracks
-  do not move. In F1, a key picked for an entry or a key change line plays
-  the section transposed to that key while it is read, without changing
-  the section.
+  do not move. A new Section Key in F1's key dialog, or a new key in the
+  section settings form (S), does the same and may change major to minor or
+  back: each note moves to its scale step in the new key, and each chord
+  numeral to the new key's chord on its degree. In F1, a key picked for an
+  entry or a key change line, major or minor, plays the section transposed
+  to that key while it is read, without changing the section.
 - **In F3 an edit changes only the notes it touches** in the song text;
   comments, functions and repeat signs around them stay. A note that took
   its length, or with `/` its notes, from a note that changed is written
@@ -212,7 +237,7 @@ to be changed. Keys are those of a US keyboard.
 |---|---|---|
 | Left / Right | Previous / next note, round the section | Built |
 | Alt+Left / Right | First note of the previous / next bar, round the section | Built |
-| Ctrl+Left / Right | Previous / next section | Built |
+| Ctrl+Left / Right | Previous / next section (in the composed view, along F1's sections list) | Built |
 | Home / End | First / last note of the bar | Built |
 | Ctrl+Home / End | First / last note of the section | Built |
 | Up / Down | Previous / next line | Built |
@@ -296,7 +321,7 @@ to change it.
 
 | Key | Does |
 |---|---|
-| Ctrl+C | Copy the selected notes or bars of the selected line |
+| Ctrl+C | Copy the selected notes or bars of the selected line; refused, like any edit, in a view of an entry whose key is the other mode |
 | Ctrl+X | Copy them, then remove them as Delete does (Alt+Delete for bars) |
 | Ctrl+V | Paste: copied bars replace as many bars from the selected bar on; copied notes go in after the selected note and the notes after move later, and a bar that overfills is over full ("What the bar does") |
 

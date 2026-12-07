@@ -1,6 +1,6 @@
 # Live Lead Sheet — Data Model
 
-Revision 4 — 5 Dec 2026
+Revision 5 — 7 Dec 2026 (chord numeral standard required on every song; a key override or key line may be major or minor; an entry's key and tempo are its modifiers)
 
 The entities of the three kinds of file and their attributes: the song
 (`.song`), the studio configuration (`.studio`) and the libraries
@@ -54,7 +54,7 @@ no link to the libraries.
 | Attribute | Formal name | Purpose | Values | Required |
 |---|---|---|---|---|
 | Name | `song "Name"` | Identifies the song. | Quoted text | Yes |
-| Chord numeral standard | `chord_numeral_standard` | How a numeral counts scale steps in a minor key. | `key_dependent`, `major_referential` | When a minor-key section writes chord numerals |
+| Chord numeral standard | `chord_numeral_standard` | How a numeral counts scale steps in a minor key; written once, on the line after `song`. | `key_dependent`, `major_referential` | Yes, no default |
 | Tracks | `track` | The instruments and controls of the song. | Track (1.2) | Yes |
 | Song composition | `song_composition` | What plays, in what order. | Song Composition (1.3) | Exactly one |
 | Sections | `section` | The music, one passage each. | Section (1.6) | Yes |
@@ -146,7 +146,7 @@ One section to play, how often, and in what key and tempo.
 |---|---|---|---|---|
 | Section | `"Name"` | The section played. | A section's name | Yes |
 | Repeat | `repeat n` | Total number of plays. | 0 (left out), 1, 2, … | No; 1 |
-| Section Key Override | `key` | Plays the section transposed to another tonic, the nearest up or down. | Key (1.14), same mode as the Section Key | No |
+| Section Key Override | `key` | Plays the section transposed to another tonic, the nearest up or down. In the other mode, each pitched note moves to its scale step and each chord numeral to the new scale's chord (Song Notation, section 5, "An override may be major or minor"). | Key (1.14), major or minor, whatever the Section Key's mode | No |
 | Use Section Key Default | `use_section_key_default` | A command: play the Section Key, whatever Song Composition Key stands above. | Present or absent | No; not with Section Key Override |
 | Tempo override | `tempo` | This entry's tempo only. | Tempo (1.14) | No |
 | Use Section Tempo Default | `use_section_tempo_default` | A command: play the section's own tempo. | Present or absent | No; not with Tempo override |
@@ -161,6 +161,13 @@ The tempo an entry plays at: its Tempo override; else, with
 song tempo, the Song Composition's starting tempo or that of the last Key
 and Tempo Change above it. The count-in plays the current song tempo.
 
+An entry's key and tempo are its modifiers: the parameters it passes to
+the player and the editor. The section itself is not changed. The song
+keeps every section as composed (its own key, and its own tempo if it
+writes one), whether or not an entry plays it, beside each entry's
+played section: the section as composed, changed by that entry's
+modifiers.
+
 ### 1.5 Key and Tempo Change
 
 A line between entries that sets a new default for every entry below
@@ -168,7 +175,7 @@ it, until the next change. The meter cannot change here.
 
 | Attribute | Formal name | Purpose | Values | Required |
 |---|---|---|---|---|
-| Song Composition Key | `key` | A new Song Composition Key; overrides the Section Key of each entry below, transposing each section and keeping its mode. | Key (1.14) | One of the two |
+| Song Composition Key | `key` | A new Song Composition Key; overrides the Section Key of each entry below, transposing each section, as a Section Key Override does. | Key (1.14), major or minor | One of the two |
 | Tempo | `tempo` | The tempo of each entry below. | Tempo (1.14) | One of the two |
 
 ### 1.6 Section

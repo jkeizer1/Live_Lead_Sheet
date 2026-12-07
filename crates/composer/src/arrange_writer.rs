@@ -5,7 +5,7 @@
 use vocabulary::key::Key;
 use vocabulary::song::Song;
 
-use crate::arrange_editor::{ArrangeEdit, EntryKeyWrite, SectionTempoWrite, TempoChoice};
+use crate::arrange_editor::{ArrangeEdit, SectionTempoWrite, TempoChoice};
 use crate::composition_edits::{
     add_change_after, add_entry_after, add_new_section, copy_section, delete_section, meter_words,
     move_row, move_section, remove_change, rename_section, set_change, set_section_meter,
@@ -17,7 +17,6 @@ use crate::edits::{
 };
 use crate::key_signature::key_text;
 use crate::section_transpose::set_section_key_moving_notes;
-use crate::song_document::read_song;
 use crate::song_source::{CompositionRowSource, EntryKeyChoice, SongSource};
 
 /// The change line at `line_index`, as written.
@@ -84,46 +83,33 @@ fn write_entry_tempos(
 }
 
 /// What an entry's key dialog accepted, written as one step: the section's
-/// new key first, its notes moved with it, then what the entry writes, or
-/// a section of its own in the other mode, made from the section as it now
-/// stands.
+/// new key first, its notes moved with it (to the new scale's steps when
+/// the mode changes), then what the entry writes.
 fn write_entry_keys(
     (text, source, song): (&str, &SongSource, &Song),
     entry: usize,
     section_name: &str,
     section_key: Option<Key>,
-    entry_write: Option<&EntryKeyWrite>,
+    entry_choice: Option<&EntryKeyChoice>,
 ) -> Result<(String, String), String> {
     let name: String = entry_name(source, entry);
     let mut said: Vec<String> = Vec::new();
     // The section's key rewrites only the section's lines, so the entry is
-    // found again in the text it leaves; the song is read again for the
-    // copy in the other mode, which is made from the moved notes.
-    let (text, source, moved_song): (String, SongSource, Option<Song>) = match section_key {
+    // found again in the text it leaves.
+    let (text, source): (String, SongSource) = match section_key {
         Some(key) => {
             said.push(format!(
                 "section \"{section_name}\" now in {key}, its notes moved with it"
             ));
             let moved: String =
                 set_section_key_moving_notes(text, source, song, section_name, key)?;
-            let moved_song: Option<Song> = match entry_write {
-                Some(EntryKeyWrite::SectionInOtherMode { .. }) => Some(
-                    read_song("the song", &moved).map_err(|problems: Vec<String>| {
-                        format!(
-                            "section \"{section_name}\" in {key} could not be read again: {}",
-                            problems.join(" ")
-                        )
-                    })?,
-                ),
-                _ => None,
-            };
             let moved_source: SongSource = SongSource::read(&moved);
-            (moved, moved_source, moved_song)
+            (moved, moved_source)
         }
-        None => (text.to_string(), source.clone(), None),
+        None => (text.to_string(), source.clone()),
     };
-    let text: String = match entry_write {
-        Some(EntryKeyWrite::Choice(choice)) => {
+    let text: String = match entry_choice {
+        Some(choice) => {
             said.push(match choice {
                 EntryKeyChoice::SectionKeyOverride(words) => {
                     format!("entry \"{name}\" plays {words}")
@@ -139,32 +125,6 @@ fn write_entry_keys(
                 }
             });
             set_entry_key(&text, &source, entry, choice.clone())?
-        }
-        Some(EntryKeyWrite::SectionInOtherMode {
-            new_name,
-            key,
-            then,
-        }) => {
-            said.push(format!("{new_name} created in {key} with notes transposed"));
-            let made: String = crate::mode_section::section_in_other_mode(
-                &text,
-                &source,
-                // Read again only when the section's key moved; else the
-                // song as it was is the song as it stands.
-                moved_song.as_ref().unwrap_or(song),
-                entry,
-                new_name,
-                *key,
-            )?;
-            // The new section's entry writes nothing about its key; Plays
-            // may ask for its own key or its section's.
-            match then {
-                Some(choice) => {
-                    let made_source: SongSource = SongSource::read(&made);
-                    set_entry_key(&made, &made_source, entry, choice.clone())?
-                }
-                None => made,
-            }
         }
         None => text,
     };
@@ -282,13 +242,13 @@ pub fn write_arrange_edit(
             entry,
             section_name,
             section_key,
-            entry_write,
+            entry_choice,
         } => write_entry_keys(
             (text, source, song),
             *entry,
             section_name,
             *section_key,
-            entry_write.as_ref(),
+            entry_choice.as_ref(),
         ),
         ArrangeEdit::EntryTempos {
             entry,

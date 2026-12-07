@@ -235,7 +235,7 @@ pub fn draw(
     // In the Section Editor, the section's key and the keys its entries
     // transpose it to, above the staves.
     let keys: Option<SectionKeys> = if session.mode == Mode::SectionEditor {
-        section_keys(timeline, session.selection.entry)
+        section_keys(session)
     } else {
         None
     };
@@ -564,10 +564,13 @@ struct SectionKeys {
     own: Key,
     /// The first entry that plays the section in its own key, if any does.
     own_entry: Option<usize>,
-    /// Each other key an entry plays it in, once, with the first such entry.
+    /// Each other key an entry plays it in, once, with the first such
+    /// entry of the composition.
     transpositions: Vec<(Key, usize)>,
-    /// The key the selected entry plays it in: the one drawn.
+    /// The key drawn: the section's own, or the selected entry's.
     drawn: Option<Key>,
+    /// The section is shown as composed, not as an entry plays it.
+    as_composed: bool,
     /// The tempo the section writes itself, as written.
     tempo_words: Option<String>,
 }
@@ -582,12 +585,14 @@ impl SectionKeys {
     }
 }
 
-fn section_keys(timeline: &Timeline, selected_entry: usize) -> Option<SectionKeys> {
-    let selected: &EntryView = timeline.entries.get(selected_entry)?;
+fn section_keys(session: &Session) -> Option<SectionKeys> {
+    let selected: &EntryView = session.timeline().entries.get(session.selection.entry)?;
     let own: Key = selected.section_key?;
     let mut own_entry: Option<usize> = None;
     let mut transpositions: Vec<(Key, usize)> = Vec::new();
-    for (index, entry) in timeline.entries.iter().enumerate() {
+    // The keys the composition's entries play the section in, whichever
+    // view the editors show.
+    for (index, entry) in session.composition().entries.iter().enumerate() {
         if entry.muted || entry.section_name != selected.section_name {
             continue;
         }
@@ -608,13 +613,15 @@ fn section_keys(timeline: &Timeline, selected_entry: usize) -> Option<SectionKey
         own_entry,
         transpositions,
         drawn: selected.key,
+        as_composed: session.composed_section().is_some(),
         tempo_words: selected.section_tempo_words.clone(),
     })
 }
 
 /// `Section Key: C major`, prominent, and below it each transposition; the
-/// one drawn is marked, and a click on a line draws the section in that key
-/// (it selects the first entry that plays it so).
+/// one drawn is marked. A click on the Section Key shows the section as
+/// composed; a click on a transposition selects the first entry that plays
+/// it so.
 fn draw_section_keys(
     canvas: &mut Canvas<'_>,
     area: ScreenRect,
@@ -629,27 +636,29 @@ fn draw_section_keys(
         || String::from("Section Tempo: none"),
         |words: &str| format!("Section Tempo: {words}"),
     );
-    let mut lines: Vec<(String, f32, Option<usize>, bool)> = vec![(
-        match keys.own_entry {
-            Some(_) => format!("Section Key: {}     {tempo}", key_label_of(keys.own)),
-            None => format!(
-                "Section Key: {}   (every entry transposes it)     {tempo}",
-                key_label_of(keys.own)
-            ),
-        },
+    let own_note: &str = match (keys.as_composed, keys.own_entry) {
+        (true, _) => "   (as composed)",
+        (false, Some(_)) => "",
+        (false, None) => "   (every entry transposes it)",
+    };
+    let mut lines: Vec<(String, f32, HitTarget, bool)> = vec![(
+        format!(
+            "Section Key: {}{own_note}     {tempo}",
+            key_label_of(keys.own)
+        ),
         1.35,
-        keys.own_entry,
-        keys.drawn == Some(keys.own),
+        HitTarget::SectionAsComposed,
+        keys.as_composed || keys.drawn == Some(keys.own),
     )];
     for (key, entry) in &keys.transpositions {
         lines.push((
             format!("Transposition: {}", key_label_of(*key)),
             1.15,
-            Some(*entry),
-            keys.drawn == Some(*key),
+            HitTarget::CompositionEntry(*entry),
+            !keys.as_composed && keys.drawn == Some(*key),
         ));
     }
-    for (text, em_units, entry, drawn) in lines {
+    for (text, em_units, target, drawn) in lines {
         let em: f32 = em_units * unit;
         let width: f32 = canvas.text_width(&text, em) + 1.6 * unit;
         let line: ScreenRect = rect(left, line_top, width, (KEY_LINE_UNITS - 0.2) * unit);
@@ -669,9 +678,7 @@ fn draw_section_keys(
                 colors::text_soft()
             },
         )?;
-        if let Some(entry) = entry {
-            canvas.hit(line, HitTarget::Bar { entry, bar: 0 });
-        }
+        canvas.hit(line, target);
         line_top += KEY_LINE_UNITS * unit;
     }
     Ok(())

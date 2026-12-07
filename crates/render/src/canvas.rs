@@ -20,7 +20,13 @@ use composer::shell::ShellTarget;
 pub enum HitTarget {
     Mode(Mode),
     LibraryTab(LibraryTab),
+    /// An entry of what the editors show (F4's rows).
     Entry(usize),
+    /// An entry of the composition, as it plays: the form strip, F3's
+    /// `Transposition:` lines.
+    CompositionEntry(usize),
+    /// The selected section as composed: F3's `Section Key:` line.
+    SectionAsComposed,
     Bar {
         entry: usize,
         bar: usize,
