@@ -1,0 +1,47 @@
+Keys
+1. A section must have a key of its own, eliminate (Section Key is skipped when the section has no key of its own) in key guide.
+2. "Next key round the circle of fifths; on Section or Current Song it moves the choice to Entry Key" - this appears
+   under F1; whereas it is part of the K dialog. This dialog deserves its own sub section under the key guide.
+   The F1 key is k - edit keys. (that simple!)
+   So separate the F1 table into F1 level keys then have a space and then have the K dialog and then have
+   the T dialog.  The table blank cell convention is messy and harder to read.
+   Then a subtitle below the F1 overall keys: Key k : Edit Section and now a full description of the dialog.
+3. The K dialog itself:
+   a) the arrow keys navigate but not into the major / minor key rows; the pressing of M or space are 
+      really unwanted here; why not just use the arrows to navigate?  So drop M and space keys and 
+      use the arrows for navigation; use up down to move between entry/section/current. use left right 
+      to select the key and user presses enter to select that cell and cursor goes back to the line
+      where up down works.  Use the left/right keys to move around all the keys (major and minor).
+      If the user changes the section key -> this means CHANGE THE SECTION DEFAULT KEY.  
+   b) selecting an entry key then pressing down loses it; all three values may be editted and kept!
+
+Entries
+1. Pressing E brings up "Add an Entry for the Section"
+   a) the title shows the wrong intent; it is "Add an Entry to the Song"
+   b) that entry may be a line that selects Key or Tempo OR to select a section.
+2. It lists all the sections from .song; however note there is NO listing of the song
+   sections below the Song_Composition. This violates the expectation that we do 
+   not hide information.  
+   *****The sections should be listed below the composition***, and
+   they should be subjected to the expected management:
+   DEL - deletes that section (confirmation prompt)
+   INS - create a new section (via the section dialog)
+   S   - bring up the section dialog
+   The section list should show the section data attributes.
+   The section list should allow in place quick edits; press enter to bring up 
+   the correct dialog.
+3. This is a complete miss - the data model explicity shows this as an entity
+   yet the program offers no way to manage it
+
+How to clean up:
+1. Make sure the handoff is complete. docs/Architecture/Dec6_EOD.md already lists what was done, the meter sprint, the open items, and how you want me to work. If anything you told me today belongs there, tell me now and I'll add it, or you can edit it directly.
+2. Start fresh: type /clear in this window, or close it and open a new Claude Code session. All the work is in your files, so nothing is lost.
+3. Open the new session with: "Read CLAUDE.md and docs/Architecture/Dec6_EOD.md, then wait." The new session then carries only those two files instead of ten hours of history.
+
+Keeping later sessions lean:
+- Use /compact partway through a long session. It replaces the history with a summary.
+- Start a new session per sprint or per day, each beginning from the EOD note.
+- Screenshots and full-file reads are the heaviest things I pull in. I'll keep both to what's needed.
+   
+
+Start with: "Read CLAUDE.md and docs/Architecture/Dec6_EOD.md, then wait."

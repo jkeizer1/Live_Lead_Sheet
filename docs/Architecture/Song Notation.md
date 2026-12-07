@@ -1,5 +1,7 @@
 # Live Lead Sheet — Song Notation
 
+Revision 36 — 6 Dec 2026 (Q35 revised: a key override may be major or minor whatever the section's mode, each note on its scale step, no copy; the specification text is still to follow)
+
 Revision 35 — 5 Dec 2026 (Q41: an entry plays its own tempo, else with `use_section_tempo_default` its section's, else the current song tempo; the count-in plays the current song tempo)
 
 Revision 34 — 5 Dec 2026 (Q38: notes written as named notes, chords stay numerals, chosen element by element; the lead line sets the harmony with its chords and may hold notes; voice layers 2 and up hold notes; every section has a key, the count-in the song's; a key override transposes while the song is read. Q39: the clef places a chord; `[+P8]` moves one chord an octave; `tonic_octave` is gone. Q40: open voicings `open`, `drop2`, `drop3`, `drop2and4`)
@@ -1701,9 +1703,22 @@ gates on every note on, to be heard as **legato**?
     on the System 35 chain (CM1A, 911, 902) and on the FH-2's CV and gate
     into Poly FM, and does not work in the NT's own MIDI mode (Poly FM).
 
-**Q35 (CLOSED, Jim, 27 Nov 2026):** When the editor changes the key
+**Q35 (CLOSED, Jim, 27 Nov 2026; revised, Jim, 6 Dec 2026):** When the editor changes the key
 an entry or a section plays in, how should it move the section's written
 notes with the key?
+- **Revision (Jim, 6 Dec 2026):** a key override may be major or minor,
+  whatever the section's own mode. The rule below that an override keeps
+  the section's major or minor, and the new section F1 made for an
+  override of the other mode, rested on a belief that the program could
+  not change a section's tonality. That belief was wrong: each note simply
+  keeps its scale step in the new key, as the F1 copy already does (Editor
+  Draft, "A key override in F1"). Some results may sound poor; that is an
+  aesthetic matter for the musician, not a technical limit. So an override
+  of the other mode plays the one section, each note on its scale step,
+  with no copy, like any other override, and a key line may change the
+  mode too. This replaces the two bullets below on keeping major or minor
+  and on the F1 prompt. Still to do: carry it into the specifications, one
+  document at a time.
 - **Conclusion (Jim, 27 Nov 2026):** a section is composed once, in its own
   key, and a song composition entry that overrides the key plays the same
   section, keeping its interval structure. There is no copy.

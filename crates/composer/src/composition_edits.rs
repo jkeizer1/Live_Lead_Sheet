@@ -398,9 +398,9 @@ fn first_bar_track(song: &Song) -> Option<&Track> {
         .or_else(|| voices().next())
 }
 
-/// A new section at the end of the file, with one bar of rest on the lead
-/// track (the song file needs a section to have a line), and an entry that
-/// plays it once after row `row`.
+/// A new section at the end of the file, with `bar_count` bars of rest on
+/// the lead track (the song file needs a section to have a line), and an
+/// entry that plays it once after row `row`.
 ///
 /// # Errors
 ///
@@ -411,6 +411,7 @@ pub fn add_new_section(
     song: &Song,
     row: usize,
     new: &NewSection,
+    bar_count: u32,
 ) -> Result<String, String> {
     if let Some(problem) = section_name_problem(source, &new.name) {
         return Err(problem.trim_end_matches('.').to_string());
@@ -435,7 +436,10 @@ pub fn add_new_section(
     if let Some(tempo) = &new.tempo_words {
         settings.push(format!("tempo {tempo}"));
     }
-    let rest: Vec<WrittenBar> = vec![rest_bar(new.meter)?];
+    // Empty bars of rest, as many as asked for.
+    let rest: Vec<WrittenBar> = (0..bar_count.max(1))
+        .map(|_| rest_bar(new.meter))
+        .collect::<Result<Vec<WrittenBar>, String>>()?;
     // A bar of rest: no notes, so the spelling is not used.
     let bar_lines: Vec<String> = line_text(
         "  ",
@@ -525,6 +529,27 @@ fn remove_section_setting(
     ))
 }
 
+/// A section's own tempo, as written (`110 beats/min`); `None` takes it off,
+/// so the section has no tempo of its own.
+///
+/// # Errors
+///
+/// When the section is not in the text, or has no tempo to take off.
+pub fn set_section_tempo_words(
+    text: &str,
+    source: &SongSource,
+    section_name: &str,
+    tempo_words: Option<&str>,
+) -> Result<String, String> {
+    match tempo_words {
+        // A tempo is two words: the number and its unit.
+        Some(words) => {
+            crate::edits::set_section_setting(text, source, section_name, "tempo", 2, words)
+        }
+        None => remove_section_setting(text, source, section_name, "tempo", 2),
+    }
+}
+
 /// Writes `count-in` after the section's name on its header line.
 fn add_count_in(text: &str, source: &SongSource, section_name: &str) -> Result<String, String> {
     let section: &SectionSource = source
@@ -602,19 +627,12 @@ pub fn set_section_settings(
         };
     }
     if new.tempo_words != tempo_words {
-        text = match &new.tempo_words {
-            Some(words) => crate::edits::set_section_setting(
-                &text,
-                &SongSource::read(&text),
-                section_name,
-                "tempo",
-                2,
-                words,
-            )?,
-            None => {
-                remove_section_setting(&text, &SongSource::read(&text), section_name, "tempo", 2)?
-            }
-        };
+        text = set_section_tempo_words(
+            &text,
+            &SongSource::read(&text),
+            section_name,
+            new.tempo_words.as_deref(),
+        )?;
     }
     if meter_words_now.as_deref() != Some(meter_words(new.meter).as_str()) {
         text = set_section_meter(
@@ -671,6 +689,93 @@ pub fn delete_section(
             lines.lines.remove(index);
         }
     }
+    Ok(lines.joined())
+}
+
+/// A copy of section `section_name`, named `new_name`, written just after
+/// it: every setting and line as written, to be composed on its own. No
+/// entry plays it yet.
+///
+/// # Errors
+///
+/// When the song has no such section, or the new name cannot be used.
+pub fn copy_section(
+    text: &str,
+    source: &SongSource,
+    section_name: &str,
+    new_name: &str,
+) -> Result<String, String> {
+    if let Some(problem) = section_name_problem(source, new_name) {
+        return Err(problem.trim_end_matches('.').to_string());
+    }
+    let section: &SectionSource = source
+        .section(section_name)
+        .ok_or_else(|| format!("the song has no section \"{section_name}\""))?;
+    let mut lines: TextLines = TextLines::of(text);
+    let mut block: Vec<String> = lines
+        .lines
+        .get(section.header_index..=section.last_index)
+        .ok_or_else(|| format!("section \"{section_name}\" runs past the text"))?
+        .to_vec();
+    block[0] = block[0].replacen(
+        &format!("section \"{section_name}\""),
+        &format!("section \"{new_name}\""),
+        1,
+    );
+    let after: usize = section.last_index + 1;
+    let mut inserted: Vec<String> = vec![String::new()];
+    inserted.extend(block);
+    lines.lines.splice(after..after, inserted);
+    Ok(lines.joined())
+}
+
+/// Section `section_name` moved one place earlier (`delta` −1) or later
+/// (+1) among the sections, in the text: its block and its neighbour's
+/// change places; what stands between them (blank lines, comments) stays.
+///
+/// # Errors
+///
+/// When the song has no such section, or it is already first or last.
+pub fn move_section(
+    text: &str,
+    source: &SongSource,
+    section_name: &str,
+    delta: isize,
+) -> Result<String, String> {
+    let place: usize = source
+        .sections
+        .iter()
+        .position(|section: &SectionSource| section.name == section_name)
+        .ok_or_else(|| format!("the song has no section \"{section_name}\""))?;
+    let other: usize = place
+        .checked_add_signed(delta)
+        .filter(|other: &usize| *other < source.sections.len())
+        .ok_or_else(|| {
+            format!(
+                "\"{section_name}\" is already the {} section",
+                if delta < 0 { "first" } else { "last" }
+            )
+        })?;
+    let (earlier, later): (&SectionSource, &SectionSource) = if place < other {
+        (&source.sections[place], &source.sections[other])
+    } else {
+        (&source.sections[other], &source.sections[place])
+    };
+    let mut lines: TextLines = TextLines::of(text);
+    let line_count: usize = lines.lines.len();
+    let part = |from: usize, to: usize| -> Result<Vec<String>, String> {
+        lines
+            .lines
+            .get(from..to)
+            .map(<[String]>::to_vec)
+            .ok_or_else(|| String::from("the sections run past the text"))
+    };
+    let mut moved: Vec<String> = part(0, earlier.header_index)?;
+    moved.extend(part(later.header_index, later.last_index + 1)?);
+    moved.extend(part(earlier.last_index + 1, later.header_index)?);
+    moved.extend(part(earlier.header_index, earlier.last_index + 1)?);
+    moved.extend(part(later.last_index + 1, line_count)?);
+    lines.lines = moved;
     Ok(lines.joined())
 }
 
@@ -1000,7 +1105,7 @@ mod tests {
             tempo_words: Some(String::from("72.5 beats/min")),
             count_in: false,
         };
-        let added: String = add_new_section(ARRANGE, &source, &song, 5, &new).unwrap();
+        let added: String = add_new_section(ARRANGE, &source, &song, 5, &new, 1).unwrap();
         assert!(added.contains("  \"Bridge\"\n  \"Outro\"\nsong_composition_close"));
         assert!(added.ends_with(
             "section \"Outro\"\n  meter 6/8  key E major  tempo 72.5 beats/min\n  line \"Keys\"  | r:h. |\n"
@@ -1041,7 +1146,8 @@ mod tests {
                 &NewSection {
                     name: String::from("Riff"),
                     ..new
-                }
+                },
+                1,
             )
             .is_err()
         );

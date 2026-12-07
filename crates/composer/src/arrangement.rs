@@ -9,7 +9,9 @@
 use vocabulary::song::{Section, Song};
 
 use crate::composition_edits::holds_only_rests;
-use crate::song_source::{CompositionRowSource, EntryKeyChoice, SongSource};
+use crate::song_source::{
+    CompositionRowSource, EntryKeyChoice, LineSource, SectionSource, SongSource,
+};
 use crate::timeline::Timeline;
 
 /// A cell of a row, left to right.
@@ -55,6 +57,10 @@ pub struct EntryRow {
     pub entry_index: usize,
     pub section_name: String,
     pub key_origin: Origin,
+    /// What the entry writes about its key: its own key,
+    /// `use_section_key_default`, or nothing. With nothing written and no
+    /// key line above, `key_origin` is the section, yet nothing is written.
+    pub key_choice: EntryKeyChoice,
     pub tempo_origin: Origin,
     /// The entry's own tempo as written, when it has one.
     pub entry_tempo_words: Option<String>,
@@ -63,11 +69,30 @@ pub struct EntryRow {
     pub meter_editable: bool,
 }
 
+/// A section of the song, in the sections list below the composition: its
+/// own settings as written, and what follows from it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SectionRow {
+    pub section_name: String,
+    pub key_words: Option<String>,
+    /// `None`: the section takes its meters from a meter control line.
+    pub meter_words: Option<String>,
+    /// `None`: the section has no tempo of its own.
+    pub tempo_words: Option<String>,
+    pub count_in: bool,
+    /// `None` when the song as read has no such section built.
+    pub bar_count: Option<u32>,
+    /// How many entries of the composition play it.
+    pub entry_count: usize,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ArrangeRow {
     Start(StartRow),
     Change(ChangeRow),
     Entry(EntryRow),
+    /// The sections list, after every row of the composition.
+    Section(SectionRow),
 }
 
 impl ArrangeRow {
@@ -93,14 +118,90 @@ impl ArrangeRow {
                 ArrangeColumn::Meter,
                 ArrangeColumn::Tempo,
             ],
+            ArrangeRow::Section(_) => &[
+                ArrangeColumn::Name,
+                ArrangeColumn::Key,
+                ArrangeColumn::Meter,
+                ArrangeColumn::Tempo,
+            ],
         }
+    }
+
+    /// Whether the row is one of the composition's (its start, a change
+    /// line or an entry), not of the sections list.
+    #[must_use]
+    pub const fn in_composition(&self) -> bool {
+        !matches!(self, ArrangeRow::Section(_))
     }
 }
 
+/// The bars of a section as written: on its first line, the barlines
+/// (`|`, `|:`, `:|`, each one word) less one for each text line the line
+/// takes, since each of its text lines starts with a barline. `None` when
+/// the section has no line.
+fn written_bar_count(text: &str, section: &SectionSource) -> Option<u32> {
+    let line: &LineSource = section.lines.first()?;
+    let written: Vec<&str> = text
+        .split('\n')
+        .skip(line.first_index)
+        .take(line.last_index + 1 - line.first_index)
+        .collect();
+    let barlines: usize = written
+        .iter()
+        .flat_map(|text_line: &&str| text_line.split_whitespace())
+        .filter(|word: &&str| word.contains('|'))
+        .count();
+    u32::try_from(barlines.checked_sub(written.len())?).ok()
+}
+
+/// The sections list: one row per section, in the order written.
+fn section_rows(text: &str, source: &SongSource, song: &Song) -> Vec<ArrangeRow> {
+    source
+        .sections
+        .iter()
+        .map(|section: &SectionSource| {
+            ArrangeRow::Section(SectionRow {
+                section_name: section.name.clone(),
+                key_words: section.key_words.clone(),
+                meter_words: section.meter_words.clone(),
+                tempo_words: section.tempo_words.clone(),
+                count_in: section.count_in,
+                // As the song built it; a section no entry plays is not
+                // built, so its bars are counted in the text as written.
+                bar_count: song
+                    .sections()
+                    .iter()
+                    .find(|built: &&Section| built.name() == section.name)
+                    .map(Section::bar_count)
+                    .or_else(|| written_bar_count(text, section)),
+                entry_count: source.composition.as_ref().map_or(0, |composition| {
+                    composition
+                        .entries
+                        .iter()
+                        .filter(|entry| entry.section_name == section.name)
+                        .count()
+                }),
+            })
+        })
+        .collect()
+}
+
 /// The rows of the composition as written in `source`, for `song` (as
-/// read from the same text) and its `timeline`.
+/// read from the same text) and its `timeline`, then the sections list.
 #[must_use]
-pub fn arrangement_rows(source: &SongSource, song: &Song, timeline: &Timeline) -> Vec<ArrangeRow> {
+pub fn arrangement_rows(
+    text: &str,
+    source: &SongSource,
+    song: &Song,
+    timeline: &Timeline,
+) -> Vec<ArrangeRow> {
+    let mut rows: Vec<ArrangeRow> = composition_rows(source, song, timeline);
+    rows.extend(section_rows(text, source, song));
+    rows
+}
+
+/// The rows of the `song_composition` block, in the order written.
+fn composition_rows(source: &SongSource, song: &Song, timeline: &Timeline) -> Vec<ArrangeRow> {
     let Some(composition) = source.composition.as_ref() else {
         return Vec::new();
     };
@@ -150,6 +251,8 @@ pub fn arrangement_rows(source: &SongSource, song: &Song, timeline: &Timeline) -
                     key_origin: match &written.key_choice {
                         EntryKeyChoice::SectionKeyOverride(_) => Origin::Entry,
                         EntryKeyChoice::UseSectionKeyDefault => Origin::Section,
+                        // `use_song_key`: the key line above, else the start's.
+                        EntryKeyChoice::UseSongKey => Origin::Composition,
                         EntryKeyChoice::Inherited if key_line_above => Origin::Composition,
                         EntryKeyChoice::Inherited => origin(
                             false,
@@ -163,6 +266,7 @@ pub fn arrangement_rows(source: &SongSource, song: &Song, timeline: &Timeline) -
                         written.tempo_words.is_some(),
                         written.uses_section_tempo_default,
                     ),
+                    key_choice: written.key_choice.clone(),
                     entry_tempo_words: written.tempo_words.clone(),
                     meter_editable: section.is_some_and(|section| section.meter_words.is_some())
                         && built.is_some_and(holds_only_rests),
@@ -214,7 +318,7 @@ mod tests {
                 (String::from("Bridge"), String::from("E major"), 120_000),
             ]
         );
-        let origins: Vec<(Origin, Origin)> = arrangement_rows(&source, &song, &timeline)
+        let origins: Vec<(Origin, Origin)> = arrangement_rows(ARRANGE, &source, &song, &timeline)
             .iter()
             .filter_map(|row: &ArrangeRow| match row {
                 ArrangeRow::Entry(entry) => Some((entry.key_origin, entry.tempo_origin)),

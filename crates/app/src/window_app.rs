@@ -538,14 +538,23 @@ impl OpenWindow {
     }
 
     /// Writes the open song and studio, with their unsaved edits, to the
-    /// chosen folder and opens the result. The old files stay as saved.
+    /// chosen folder and opens the result. The song's title becomes the new
+    /// song file's name, the folder's. The old files stay as saved.
     fn save_as_in(&mut self, folder: &Path) {
         let Some(workspace) = self.workspace.as_ref() else {
             return;
         };
+        let Some(title) = folder
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+        else {
+            self.shell
+                .browser_problem(String::from("Choose a folder with a name of its own."));
+            return;
+        };
         let result: Result<PathBuf, String> =
             workspace
-                .texts_for_save_as()
+                .texts_for_save_as(&title)
                 .and_then(|(song_text, studio_text)| {
                     save_song_as(
                         folder,

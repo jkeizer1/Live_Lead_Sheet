@@ -64,12 +64,17 @@ struct RawBarsText {
     text: String,
 }
 
-/// The entry commands that play a section's own settings (Song Notation,
-/// section 5): `use_section_key_default` and `use_section_tempo_default`.
+/// The entry commands that choose what an entry plays (Song Notation,
+/// section 5): `use_section_key_default` and `use_section_tempo_default`
+/// play the section's own settings; `use_song_key` plays the current song
+/// key.
 #[derive(Debug, Clone, Copy, Default)]
 struct SectionDefaults {
     key: bool,
     tempo: bool,
+    /// `use_song_key`: the current song key, the key line above the entry,
+    /// else the song's starting key.
+    song_key: bool,
 }
 
 /// A section block while it is being read.
@@ -115,16 +120,51 @@ impl OpenSection {
     }
 }
 
+/// What an entry, or a key line, writes about its key (Song Notation,
+/// section 5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum WrittenKey {
+    /// Nothing written: the key line above, else the section's own key.
+    Unwritten,
+    /// `key D major`: an override on an entry, or a key line's key.
+    Own(Key),
+    /// `use_section_key_default`: the Section Key, whatever key line is
+    /// above.
+    SectionKey,
+    /// `use_song_key`: the current song key, the key line above, else the
+    /// song's starting key.
+    SongKey,
+}
+
+impl WrittenKey {
+    fn of(key: Option<Key>, commands: SectionDefaults) -> WrittenKey {
+        match (key, commands.key, commands.song_key) {
+            (Some(key), _, _) => WrittenKey::Own(key),
+            (None, true, _) => WrittenKey::SectionKey,
+            (None, false, true) => WrittenKey::SongKey,
+            (None, false, false) => WrittenKey::Unwritten,
+        }
+    }
+
+    /// The key that overrides the section's own under `base`; `None`: the
+    /// section plays its own key.
+    fn override_under(self, base: &CompositionBase) -> Option<Key> {
+        match self {
+            WrittenKey::Own(key) => Some(key),
+            WrittenKey::SectionKey => None,
+            WrittenKey::SongKey => Some(base.key_line.unwrap_or(base.key)),
+            WrittenKey::Unwritten => base.key_line,
+        }
+    }
+}
+
 /// One entry of the `song_composition` block: a section to play, how many
 /// times, and the key or tempo it plays in if the entry changes them.
 struct CompositionEntry {
     name: String,
     line_number: usize,
     repeat_count: u32,
-    key: Option<Key>,
-    /// `use_section_key_default`: the Section Key, whatever key line is
-    /// above.
-    uses_section_key_default: bool,
+    key: WrittenKey,
     tempo: Option<WrittenTempo>,
     /// `use_section_tempo_default`: the section's own tempo.
     uses_section_tempo_default: bool,
@@ -266,6 +306,14 @@ const SECTION_KEY_DEFAULT_ON_ENTRY_ONLY: &str = "use_section_key_default belongs
 /// The entry command that plays the Section Key (Song Notation, section 5).
 const USE_SECTION_KEY_DEFAULT: &str = "use_section_key_default";
 
+/// The entry command that plays the current song key: the key line above
+/// the entry, else the song's starting key.
+const USE_SONG_KEY: &str = "use_song_key";
+
+/// `use_song_key` is only for a song composition entry.
+const SONG_KEY_ON_ENTRY_ONLY: &str = "use_song_key belongs on a song composition entry, where \
+     it plays the current song key. Here write a key, e.g. key C major";
+
 /// The entry command that plays the section's own tempo (Song Notation,
 /// section 5).
 const USE_SECTION_TEMPO_DEFAULT: &str = "use_section_tempo_default";
@@ -279,9 +327,9 @@ const SECTION_TEMPO_DEFAULT_ON_ENTRY_ONLY: &str = "use_section_tempo_default bel
 const TEMPO_AND_SECTION_TEMPO_DEFAULT: &str = "an entry writes either a tempo or \
      use_section_tempo_default, not both. Keep the one it should play";
 
-/// An entry plays either a key override or its Section Key, not both.
-const KEY_AND_SECTION_KEY_DEFAULT: &str = "an entry writes either a key or \
-     use_section_key_default, not both. Keep the one it should play";
+/// An entry plays one key: its own, its Section Key, or the song key.
+const KEY_AND_SECTION_KEY_DEFAULT: &str = "an entry writes one of key, \
+     use_section_key_default or use_song_key, not two. Keep the one it should play";
 
 struct SongReader<'a> {
     file_name: &'a str,
@@ -635,6 +683,11 @@ impl SongReader<'_> {
             );
             return;
         }
+        if open.section_defaults.song_key {
+            self.failed_section_names.push(open.name.clone());
+            self.report(open.line_number, String::from(SONG_KEY_ON_ENTRY_ONLY));
+            return;
+        }
         if open.section_defaults.tempo {
             self.failed_section_names.push(open.name.clone());
             self.report(
@@ -897,6 +950,9 @@ impl SongReader<'_> {
                 if composition.start.section_defaults.key {
                     return Err(String::from(SECTION_KEY_DEFAULT_ON_ENTRY_ONLY));
                 }
+                if composition.start.section_defaults.song_key {
+                    return Err(String::from(SONG_KEY_ON_ENTRY_ONLY));
+                }
                 if composition.start.section_defaults.tempo {
                     return Err(String::from(SECTION_TEMPO_DEFAULT_ON_ENTRY_ONLY));
                 }
@@ -914,6 +970,9 @@ impl SongReader<'_> {
             if written.section_defaults.key {
                 return Err(String::from(SECTION_KEY_DEFAULT_ON_ENTRY_ONLY));
             }
+            if written.section_defaults.song_key {
+                return Err(String::from(SONG_KEY_ON_ENTRY_ONLY));
+            }
             if written.section_defaults.tempo {
                 return Err(String::from(SECTION_TEMPO_DEFAULT_ON_ENTRY_ONLY));
             }
@@ -921,8 +980,9 @@ impl SongReader<'_> {
                 name: String::new(),
                 line_number,
                 repeat_count: 1,
-                key: written.key,
-                uses_section_key_default: false,
+                // A key line: its key, or nothing (the commands are refused
+                // above).
+                key: written.key.map_or(WrittenKey::Unwritten, WrittenKey::Own),
                 tempo: written.tempo,
                 uses_section_tempo_default: false,
                 rebase: true,
@@ -951,8 +1011,7 @@ impl SongReader<'_> {
             name: name.to_string(),
             line_number,
             repeat_count: written.repeat_count.unwrap_or(1),
-            key: written.key,
-            uses_section_key_default: written.section_defaults.key,
+            key: WrittenKey::of(written.key, written.section_defaults),
             tempo: written.tempo,
             uses_section_tempo_default: written.section_defaults.tempo,
             rebase: false,
@@ -1063,16 +1122,11 @@ impl SongReader<'_> {
             if failed_names.contains(&entry.name) {
                 continue;
             }
-            // The entry's own override, else (unless it plays its section's
-            // key) the key line above it.
             let key_from_key_line: bool =
-                entry.key.is_none() && !entry.uses_section_key_default && base.key_line.is_some();
+                matches!(entry.key, WrittenKey::Unwritten | WrittenKey::SongKey)
+                    && base.key_line.is_some();
             let overrides: EntryOverrides = EntryOverrides {
-                key: if entry.uses_section_key_default {
-                    None
-                } else {
-                    entry.key.or(base.key_line)
-                },
+                key: entry.key.override_under(&base),
                 tempo: entry.tempo.clone(),
                 uses_section_tempo: entry.uses_section_tempo_default,
                 key_from_key_line,
@@ -1120,7 +1174,7 @@ impl SongReader<'_> {
     /// A `key` or `tempo` line between entries: the new base for the entries
     /// below it.
     fn rebase(&mut self, base: &mut CompositionBase, entry: &CompositionEntry) {
-        if let Some(key) = entry.key {
+        if let WrittenKey::Own(key) = entry.key {
             base.key = key;
             base.key_line = Some(key);
         }
@@ -1603,10 +1657,23 @@ fn read_settings(section: &mut OpenSection, text: &str) -> Result<(), String> {
             "repeat" => read_repeat(section, after)?,
             "key" => read_key(section, after)?,
             USE_SECTION_KEY_DEFAULT => {
-                if section.key.is_some() || section.section_defaults.key {
+                if section.key.is_some()
+                    || section.section_defaults.key
+                    || section.section_defaults.song_key
+                {
                     return Err(String::from(KEY_AND_SECTION_KEY_DEFAULT));
                 }
                 section.section_defaults.key = true;
+                after
+            }
+            USE_SONG_KEY => {
+                if section.key.is_some()
+                    || section.section_defaults.key
+                    || section.section_defaults.song_key
+                {
+                    return Err(String::from(KEY_AND_SECTION_KEY_DEFAULT));
+                }
+                section.section_defaults.song_key = true;
                 after
             }
             USE_SECTION_TEMPO_DEFAULT => {
@@ -1661,7 +1728,7 @@ fn read_key<'a>(section: &mut OpenSection, after: &'a [Word]) -> Result<&'a [Wor
         ));
     };
     let key: Key = parse_key(&tonic.text, &mode.text)?;
-    if section.section_defaults.key {
+    if section.section_defaults.key || section.section_defaults.song_key {
         return Err(String::from(KEY_AND_SECTION_KEY_DEFAULT));
     }
     if section.key.replace(key).is_some() {
@@ -2281,7 +2348,9 @@ mod tests {
         assert_eq!(errors.len(), 1, "{errors:?}");
         assert!(errors[0].starts_with("test.song line 19:"), "{errors:?}");
         assert!(
-            errors[0].contains("an entry writes either a key or use_section_key_default"),
+            errors[0].contains(
+                "an entry writes one of key, use_section_key_default or use_song_key, not two"
+            ),
             "{errors:?}"
         );
     }

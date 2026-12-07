@@ -13,9 +13,13 @@ use vocabulary::key::Key;
 use vocabulary::numeral_standard::NumeralStandard;
 use vocabulary::pitch::Pitch;
 use vocabulary::roman_chord::VoicedChord;
-use vocabulary::song::{Clef, ElementContents, Song, Track, TrackKind, TrackNotes, VoiceKind};
+use vocabulary::song::{
+    Clef, ElementContents, Section, Song, Track, TrackKind, TrackNotes, VoiceKind,
+};
 use vocabulary::transposition::Transposition;
 
+use crate::edits::set_section_key;
+use crate::key_signature::{key_text, semitones_between};
 use crate::song_source::{SectionSource, SongSource};
 
 const SEMITONES_PER_OCTAVE: i16 = 12;
@@ -31,6 +35,43 @@ struct KeyMove {
     semitones: i16,
     transposition: Transposition,
     numeral_standard: Option<NumeralStandard>,
+}
+
+/// `text` with section `section_name`'s own key set to `new_key`, its
+/// written notes moved with it by the nearest interval up or down. Every
+/// editor that changes a section's key changes it this way, so the melody
+/// and the numerals never part.
+///
+/// # Errors
+///
+/// When the song has no such section, the section writes no key of its own
+/// (the count-in), `new_key` is in the other mode, or a note cannot be
+/// written in the new key.
+pub fn set_section_key_moving_notes(
+    text: &str,
+    source: &SongSource,
+    song: &Song,
+    section_name: &str,
+    new_key: Key,
+) -> Result<String, String> {
+    let key: Key = song
+        .sections()
+        .iter()
+        .find(|section: &&Section| section.name() == section_name)
+        .ok_or_else(|| format!("the song has no section \"{section_name}\""))?
+        .own_key()
+        .ok_or_else(|| format!("section \"{section_name}\" has no key of its own"))?;
+    if key.mode() != new_key.mode() {
+        return Err(format!(
+            "section \"{section_name}\" is in {key}; its key stays {}",
+            key.mode().text()
+        ));
+    }
+    let semitones: i16 = semitones_between(key, new_key);
+    let retuned: String =
+        transpose_section_notes(text, source, song, section_name, key, new_key, semitones)?;
+    let retuned_source: SongSource = SongSource::read(&retuned);
+    set_section_key(&retuned, &retuned_source, section_name, &key_text(new_key))
 }
 
 /// `text` with the written notes of section `section_name` moved from

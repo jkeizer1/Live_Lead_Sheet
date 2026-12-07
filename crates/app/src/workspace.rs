@@ -9,7 +9,9 @@ use std::time::{Duration, Instant};
 
 use composer::session::{Command, MessageKind, Session};
 use composer::settings_view::{SettingsCommand, SettingsSnapshot};
-use composer::song_settings::{StudioChange, TrackType, all_type_options, apply, studio_after};
+use composer::song_settings::{
+    StudioChange, TrackType, all_type_options, apply, set_title, studio_after,
+};
 use composer::studio_settings::{
     StudioEdit, StudioNeeds, apply_studio_edit, needs_of, used_destinations,
 };
@@ -161,17 +163,21 @@ impl Workspace {
     }
 
     /// The song text and the studio text as they are now, unsaved edits
-    /// included, for saving them under a new name.
+    /// included, for saving them under a new name: the song's title becomes
+    /// `title`, the new song file's name.
     ///
     /// # Errors
     ///
-    /// When the studio cannot be written as text.
-    pub fn texts_for_save_as(&self) -> Result<(String, Option<String>), String> {
+    /// When the title cannot be written, or the studio cannot be written as
+    /// text.
+    pub fn texts_for_save_as(&self, title: &str) -> Result<(String, Option<String>), String> {
         let studio_text: Option<String> = match &self.studio {
             Some(studio) => Some(write_studio(studio, leading_comments(&self.studio_text))?),
             None => None,
         };
-        Ok((self.session.document().text().to_string(), studio_text))
+        let document = self.session.document();
+        let song_text: String = set_title(document.text(), document.source(), title)?;
+        Ok((song_text, studio_text))
     }
 
     /// What the settings dialog is made from, now.

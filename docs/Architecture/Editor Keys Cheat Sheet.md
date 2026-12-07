@@ -1,6 +1,6 @@
 # Live Lead Sheet — Editor Keys
 
-Revision 3 — 5 Dec 2026
+Revision 20 — 6 Dec 2026
 
 `cargo run --release -p app -- [SONG_FILE [STUDIO_FILE]]`
 
@@ -20,7 +20,7 @@ Revision 3 — 5 Dec 2026
 | More / fewer bars across the staff | Ctrl+− / Ctrl+= | |
 | Delete the selected entry's section | Shift+Delete | Goes to F1 and asks first |
 | Undo / redo | Ctrl+Z / Ctrl+Y or Ctrl+Shift+Z | |
-| Save / save as | Ctrl+S / Ctrl+Shift+S | |
+| Save / save as | Ctrl+S / Ctrl+Shift+S | Save as: the song takes the new file's name as its title |
 | Open a song / new song | Ctrl+O / Ctrl+N | |
 | Quit | Ctrl+Q | Asks when there are unsaved edits |
 
@@ -28,52 +28,169 @@ Revision 3 — 5 Dec 2026
 
 | Task | Keys | Result |
 |---|---|---|
-| Move around the rows and cells | ↑ ↓ ← → | |
+| Move around the rows and cells | ↑ ↓ ← → | The sections list follows the composition, under its own heading |
 | **Sections** | | |
-| Add a new section | N | Opens the new-section form; adds the section with an entry after the selected row |
-| Change a section's name, meter, key, tempo or count-in | S | Opens the section settings form, from any cell |
-| Rename a section | Enter on the name | Renames the section and every entry that plays it |
-| Delete a section | Shift+Delete | Asks first; deletes the section and every entry that plays it |
+| The sections list | ↓ past the last row of the composition | One row per section: name, key, meter, tempo as written; its bars, count-in, and how many entries play it |
+| Add a new section | N or Ins | Opens the new-section form; adds the section with an entry after the selected row (from the sections list, at the end of the song) |
+| Change a section's name, meter, key, tempo or count-in | S, or Enter on a cell of a section row, or K / T there | Opens the section settings form on that field |
+| Rename a section | Enter on an entry's name | Renames the section and every entry that plays it |
+| Delete a section | Shift+Delete (on an entry or a section row) | Asks first; deletes the section and every entry that plays it. Delete alone on a section row deletes nothing |
 | **Entries** | | |
-| Add an entry for an existing section | E | Choose the section with ↑ ↓, then Enter |
-| Repeat an entry once more | D | Writes the entry again after itself |
+| Add an entry to the song: a section, or a key or tempo change | E | "Add an Entry to the Song": Key or Tempo change first, then the sections; ↑ ↓, then Enter. It goes after the selected row |
+| Repeat an entry once more | D | Writes the entry again after itself. On a section row: asks a name, then writes a copy of the section after it (no entry plays it yet) |
 | Play an entry more or fewer times | + / − on Plays | At 0 the entry is left out |
 | Leave an entry out, or put it back | M | |
-| Move a row up or down | Alt+↑ / Alt+↓ | |
+| Move a row up or down | Alt+↑ / Alt+↓ | On a section row: moves the section among the sections |
 | Remove an entry | Delete on the name | The section is kept |
 | **Key** | | |
-| Key dialog for the selected row | K (or Enter or a click on Key) | On an entry: Entry Key, Section Key, Current Song Key, Song Key from here. On the start or a change line: its key |
-| Song key from this entry on | K, ↓ to Song Key from here, choose the key, Enter | Writes the key line just above the entry (adds one if there is none); the entry's own key goes. Not on the first entry: the start's key transposes no entry |
+| Edit keys | K (or Enter or a click on Key) | On an entry: the entry key dialog, below. On the start or a change line: the key picker |
 | Entry's own key up / down a semitone | Shift+↑ / Shift+↓ | |
 | Entry's own key up / down a fifth | Ctrl+↑ / Ctrl+↓ | |
 | Clear an entry's own key, or its use of the section's | Delete on Key | The entry plays the current song key |
 | **Meter** | | |
 | Choose a meter | Enter on Meter | Opens the meter picker; a section's meter changes only while it holds nothing but rests |
 | **Tempo** | | |
-| Tempo dialog for the selected row | T (or Enter or a click on Beats/min) | On an entry: Entry Tempo, Section Tempo, Current Song Tempo, Song Tempo from here. On the start or a change line: its tempo |
-| Song tempo from this entry on | T, ↓ to Song Tempo from here, type the tempo, Enter | Writes the tempo line just above the entry (the start's tempo on the first entry; adds a line if there is none); the entry's own tempo goes |
+| Edit tempos | T (or Enter or a click on Beats/min) | On an entry: the entry tempo dialog, below. On the start or a change line: its tempo |
 | Tempo up or down 1 beat/min | + / − on Tempo | |
 | Clear an entry's own tempo, or its use of the section's | Delete on Tempo | The entry plays the current song tempo |
 
-### F1 dialogs
+### Key k: the entry key dialog
+
+```
+ Key for entry Verse 2
+   Plays:        (•) entry   ( ) section   ( ) current_song_key
+   Entry Key:    D major               (or None selected)
+   Section Key:  C major
+   current_song_key:  G major          (lighter grey)
+   ┌──────────────────────────────────────────────────┐
+   │ major  Cb Gb Db Ab Eb Bb F  C  G  D  A  E  B  F# C# │  grey until a key
+   │ minor  Ab Eb Bb F  C  G  D  A  E  B  F# C# G# D# A# │  is being chosen
+   └──────────────────────────────────────────────────┘
+   [Accept]  [Cancel]
+```
+
+The dialog sets what the entry plays, the entry's own key, and its
+section's key.
+
+- **Plays** is a radio group: `entry` (the entry plays its Entry Key),
+  `section` (it plays its section's key) or `current_song_key` (it plays
+  the song key: the entry writes `use_song_key`). An entry that writes
+  nothing shows `section`, or `current_song_key` under a key line. The dot
+  marks the one selected.
+- **Entry Key** is the entry's own key, or None selected. It is written
+  only when Plays is `entry`; Accept with `entry` and no Entry Key says
+  Select Entry Key.
+- **Section Key** is the key the section is composed in. Changing it
+  changes the section for every entry that plays it, and moves its
+  composed notes with it. Notes on a MIDI note track stay. A section
+  keeps major or minor: a Section Key of the other mode shows on its line,
+  and Accept makes a new section in that key, as for the Entry Key below.
+- **current_song_key**, in lighter grey, is the song key `use_song_key`
+  plays: the key line above the entry, else the song's starting key. It is
+  shown, not edited here.
+- An entry's own key keeps its section's major or minor. Give it a key of
+  the other mode and Accept makes the entry a section of its own, a copy
+  in that key named like `Riff (F# minor)`, which the entry then plays. A
+  notice says what was made; Enter closes it.
+- On the count-in, which has no key of its own, `section` cannot be chosen.
+- The key grid is always shown. It is grey, with no key marked, until a
+  key is being chosen; then it is in colour.
+
+Nothing is written until Accept. Accept writes every change as one step,
+which Ctrl+Z undoes; Cancel or Esc closes with nothing written.
+
+| Task | Keys | Result |
+|---|---|---|
+| Move between Plays, Entry Key, Section Key, Accept and Cancel | ↑ ↓ | |
+| Move between Accept and Cancel | ← → | |
+| Move between the radio buttons | ← → on Plays | Selects nothing |
+| Select the radio button | Space | `entry`, `section` or `current_song_key` |
+| Choose the entry's own key | Enter on Entry Key, arrows to the key, Enter | The grid turns to colour; Enter puts the key on the line |
+| Change the section's key | Enter on Section Key, arrows to the key, Enter | Its composed notes move with it when accepted |
+| Move in the coloured key grid | ← → ↑ ↓ | ← → along the row, a fifth at a time; ↑ to the major row, ↓ to the minor row, in the same column (the relative key); at the edge it stays |
+| Leave the key grid | Esc | Back to the line; that key is not taken |
+| Write the changes and close | Enter on Accept | |
+| Close without writing | Enter on Cancel, or Esc | |
+
+### Key t: the entry tempo dialog
+
+```
+ Tempo for entry Bridge
+   Plays:          ( ) entry   ( ) section   (•) current_song_tempo
+   Entry Tempo:    [        ] beats/min      (empty: none)
+   Section Tempo:  [ 90     ] beats/min      (empty: the section has none)
+   current_song_tempo:  120 beats/min        (lighter grey)
+   [Accept]  [Cancel]
+```
+
+The dialog sets what the entry plays, the entry's own tempo, and its
+section's tempo.
+
+- **Plays** is a radio group: `entry` (the entry plays its Entry Tempo),
+  `section` (it plays its section's tempo) or `current_song_tempo`
+  (nothing is written on the entry). The dot marks the one selected.
+  `section` cannot be selected while Section Tempo is empty.
+- **Entry Tempo** and **Section Tempo** are typed in place. Empty means
+  none. Accept with `entry` and no Entry Tempo says Type Entry Tempo.
+- **current_song_tempo**, in lighter grey, is the tempo of the start or of
+  the tempo line above the entry. It is shown, not edited here.
+
+Nothing is written until Accept. Accept writes every change as one step,
+which Ctrl+Z undoes; Cancel or Esc closes with nothing written.
+
+| Task | Keys | Result |
+|---|---|---|
+| Move between Plays, Entry Tempo, Section Tempo, Accept and Cancel | ↑ ↓ | |
+| Move between Accept and Cancel | ← → | |
+| Move between the radio buttons | ← → on Plays | Selects nothing |
+| Select the radio button | Space | `entry`, `section` or `current_song_tempo` |
+| Type a tempo | Digits and a point on a tempo line | 112.5 is allowed |
+| Tempo up or down 1 beat/min | + / − on a tempo line | |
+| Edit the typed tempo | Backspace, Delete, ← → | Empty it for none |
+| Write the changes and close | Enter on Accept | |
+| Close without writing | Enter on Cancel, or Esc | |
+
+### Key e: Key or Tempo change
+
+```
+ Key or Tempo change
+   Key:    None              (Enter opens the key grid)
+   Tempo:  [     ] beats/min
+   [key grid: grey until opened]
+   [Accept]  [Cancel]
+```
+
+A change line sets the key, the tempo or both for every entry below it.
+Either may be left empty, not both. Nothing is written until Accept.
+
+| Task | Keys | Result |
+|---|---|---|
+| Move between Key, Tempo, Accept and Cancel | ↑ ↓ | |
+| Move between Accept and Cancel | ← → | |
+| Choose the key | Enter on Key, arrows to the key, Enter | The grid turns to colour; Enter puts the key on the line, Esc goes back without it |
+| Take the key off | Delete on Key | |
+| Type the tempo | Digits and a point on Tempo; + − by 1 beat/min | |
+| Write the line and close | Enter on Accept | Choose a key or type a tempo, if both are empty |
+| Close without writing | Enter on Cancel, or Esc | |
+
+### Other F1 dialogs
 
 | Dialog | Keys | Result |
 |---|---|---|
-| Any | Enter / Esc | Accept / cancel |
-| Entry's key dialog (K) | ↑ ↓ | Entry Key, Section Key, Current Song Key, Song Key from here (Section Key is skipped when the section has no key of its own) |
-| | ← → | Next key round the circle of fifths; on Section or Current Song it moves the choice to Entry Key |
-| | M or Space | Major or minor |
-| Entry's tempo dialog (T) | ↑ ↓ | Entry Tempo, Section Tempo, Current Song Tempo, Song Tempo from here |
-| | Typing, + − | The tempo; on Section or Current Song it moves the choice to Entry Tempo |
-| Key picker (start, change line) | ← → | Next key round the circle of fifths |
-| | ↑ ↓, M or Space | Major or minor |
-| | Delete | No key on this line (change line only) |
+| Any of them | Enter / Esc | Accept / cancel |
+| Key picker (start, change line) | ← → ↑ ↓ | As in the coloured key grid |
+| Key picker (change line) | Delete | No key on this line |
 | Meter picker | ↑ ↓ or + − | Upper figure |
-| | ← → | Lower figure |
-| New section and section settings forms | ↑ ↓ or Tab | Next field |
-| | ← → on Key | Next key |
-| | Delete on Key | No key of its own |
-| | ← → and + − on Meter | As in the meter picker |
+| Meter picker | ← → | Lower figure |
+| New section and section settings forms | ↑ ↓ or Tab | Next field, then the Accept and Cancel buttons |
+| New section and section settings forms | ← → on the buttons | Between Accept and Cancel |
+| New section and section settings forms | Enter | On Key: opens the key grid. On Cancel: closes, nothing written. Elsewhere: Accept |
+| New section and section settings forms | Enter on Key, arrows to the key, Enter | The key grid under the field turns to colour; Enter puts the key in the field, Esc goes back without it |
+| New section and section settings forms | Delete on Key | No key (count-in only) |
+| New section form | Digits on Bars | How many empty bars the section starts with (1 or more). The settings form has no Bars field: bars change in F3 |
+| New section and section settings forms | ← → and + − on Meter | As in the meter picker |
+| Delete section question | ← → or ↑ ↓ | Between Delete and Cancel; it opens on Delete |
+| Delete section question | Enter | On Delete: deletes the section and its entries. On Cancel: keeps it (so does Esc) |
 | Name and tempo fields | Typing, Backspace, Delete, ← → Home End | Edit the text |
 
 ## F2 Compose Sections

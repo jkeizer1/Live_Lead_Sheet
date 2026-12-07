@@ -7,11 +7,14 @@
 //! Its dialogs (key, meter, tempo, name, new section) are drawn on top.
 
 use composer::arrange_editor::{
-    ArrangeDialog, ArrangeEditor, ArrangeTarget, EntryChoices, EntryValueChoice, FormField,
-    KeyChoice, METER_PRESETS, MOST_FLATS, MOST_SHARPS, MeterChoice, NewSectionForm, key_of,
+    ArrangeDialog, ArrangeEditor, ArrangeTarget, ChangeLineForm, ChangeLineRow, DeleteButton,
+    EntryKeyDialog, EntryKeyRow, EntryTempoDialog, EntryTempoRow, FormField, KeyChoice, KeyPlays,
+    METER_PRESETS, MOST_FLATS, MOST_SHARPS, MeterChoice, NewSectionForm, TempoPlays, key_of,
     meter_text,
 };
-use composer::arrangement::{ArrangeColumn, ArrangeRow, ChangeRow, EntryRow, Origin, StartRow};
+use composer::arrangement::{
+    ArrangeColumn, ArrangeRow, ChangeRow, EntryRow, Origin, SectionRow, StartRow,
+};
 use composer::chord_symbol::note_name_text;
 use composer::key_signature::KeySignature;
 use composer::session::Session;
@@ -40,6 +43,8 @@ const BARS_UNITS: f32 = 63.0;
 const HARMONY_UNITS: f32 = 71.0;
 const ROW_UNITS: f32 = 3.0;
 const HEADING_UNITS: f32 = 2.6;
+/// The Song Composition title, above the column headings.
+const TITLE_UNITS: f32 = 2.6;
 
 /// The cells' left edges and widths, in units.
 fn cell_span(column: ArrangeColumn) -> (f32, f32) {
@@ -68,28 +73,10 @@ pub fn draw(
     let rows: Vec<ArrangeRow> = session.arrange_rows();
     let editor: &ArrangeEditor = session.arrange();
     let left: f32 = area.left_x_pixels;
-    let heading_baseline: f32 = area.top_y_pixels + 1.8 * unit;
-    for (column, title, color) in [
-        (NUMBER_UNITS, "#", colors::text_faint()),
-        (NAME_UNITS, "Section", colors::text_faint()),
-        (PLAYS_UNITS, "Plays", colors::text_faint()),
-        (KEY_UNITS, "Key", colors::text_faint()),
-        (METER_UNITS, "Meter", colors::text_faint()),
-        (TEMPO_UNITS, "Beats/min", colors::text_faint()),
-        (BARS_UNITS, "Bars", colors::derived_note()),
-        (HARMONY_UNITS, "Harmony (derived)", colors::derived_note()),
-    ] {
-        canvas.text(
-            title,
-            left + column * unit,
-            heading_baseline,
-            1.05 * unit,
-            Align::Left,
-            color,
-        )?;
-    }
+    draw_column_headings(canvas, area, unit)?;
     let row_height: f32 = ROW_UNITS * unit;
-    let rows_top: f32 = area.top_y_pixels + HEADING_UNITS * unit;
+    // The Song Composition title, then the column headings.
+    let rows_top: f32 = area.top_y_pixels + (TITLE_UNITS + HEADING_UNITS) * unit;
     let divider_x: f32 = left + DERIVED_UNITS * unit - 0.5 * unit;
     canvas.line(
         (divider_x, area.top_y_pixels + 0.5 * unit),
@@ -103,14 +90,32 @@ pub fn draw(
         .iter()
         .filter(|row: &&ArrangeRow| matches!(row, ArrangeRow::Entry(_)))
         .count();
-    for (shown, (index, row)) in rows
+    // The sections list starts under its own heading, which takes the
+    // place of one row.
+    let mut next_top: f32 = rows_top;
+    let mut heading_drawn: bool = rows[..first_row.min(rows.len())]
+        .iter()
+        .any(|row: &ArrangeRow| !row.in_composition());
+    for (index, row) in rows
         .iter()
         .enumerate()
         .skip(first_row)
-        .take(visible_rows)
-        .enumerate()
+        .take(visible_rows.saturating_sub(1))
     {
-        let top: f32 = rows_top + count_as_f32(shown) * row_height;
+        if !row.in_composition() && !heading_drawn {
+            heading_drawn = true;
+            canvas.text(
+                "Sections",
+                left + NUMBER_UNITS * unit,
+                next_top + 2.0 * unit,
+                1.1 * unit,
+                Align::Left,
+                colors::text_soft(),
+            )?;
+            next_top += row_height;
+        }
+        let top: f32 = next_top;
+        next_top += row_height;
         let row_area: ScreenRect = rect(
             left,
             top,
@@ -136,6 +141,7 @@ pub fn draw(
                     }
                 }
             }
+            ArrangeRow::Section(section) => draw_section(canvas, &drawn, section)?,
         }
         for column in row.columns() {
             let (start_units, width_units) = cell_span(*column);
@@ -155,6 +161,35 @@ pub fn draw(
                     column: *column,
                 }),
             );
+        }
+    }
+    let below: usize = rows
+        .len()
+        .saturating_sub(first_row + visible_rows.saturating_sub(1));
+    draw_rows_out_of_sight(canvas, area, unit, (first_row, below))
+}
+
+/// The rows out of sight, said where they are, so none is hidden unseen.
+fn draw_rows_out_of_sight(
+    canvas: &mut Canvas<'_>,
+    area: ScreenRect,
+    unit: f32,
+    (above, below): (usize, usize),
+) -> Result<(), RenderError> {
+    for (count, baseline, place) in [
+        (above, area.top_y_pixels + 1.9 * unit, "above"),
+        (below, area.bottom_y_pixels - 0.6 * unit, "below"),
+    ] {
+        if count > 0 {
+            let rows_word: &str = if count == 1 { "row" } else { "rows" };
+            canvas.text(
+                &format!("{count} more {rows_word} {place}   Up/Down scrolls"),
+                area.right_x_pixels - unit,
+                baseline,
+                1.0 * unit,
+                Align::Right,
+                colors::text_soft(),
+            )?;
         }
     }
     Ok(())
@@ -230,6 +265,118 @@ fn draw_change(
             colors::text_faint(),
         )?,
     }
+    Ok(())
+}
+
+/// The column headings over the rows.
+fn draw_column_headings(
+    canvas: &mut Canvas<'_>,
+    area: ScreenRect,
+    unit: f32,
+) -> Result<(), RenderError> {
+    canvas.text(
+        "Song Composition",
+        area.left_x_pixels + NUMBER_UNITS * unit,
+        area.top_y_pixels + 1.9 * unit,
+        1.2 * unit,
+        Align::Left,
+        colors::text_soft(),
+    )?;
+    let heading_baseline: f32 = area.top_y_pixels + (TITLE_UNITS + 1.8) * unit;
+    for (column, title, color) in [
+        (NUMBER_UNITS, "#", colors::text_faint()),
+        (NAME_UNITS, "Entries", colors::text_faint()),
+        (PLAYS_UNITS, "Plays", colors::text_faint()),
+        (KEY_UNITS, "Key", colors::text_faint()),
+        (METER_UNITS, "Meter", colors::text_faint()),
+        (TEMPO_UNITS, "Beats/min", colors::text_faint()),
+        (BARS_UNITS, "Bars", colors::derived_note()),
+        (HARMONY_UNITS, "Harmony (derived)", colors::derived_note()),
+    ] {
+        canvas.text(
+            title,
+            area.left_x_pixels + column * unit,
+            heading_baseline,
+            1.05 * unit,
+            Align::Left,
+            color,
+        )?;
+    }
+    Ok(())
+}
+
+/// A row of the sections list: the section's own name, key, meter and
+/// tempo as written, then, in the derived colour, its bars, whether it is
+/// the count-in, and how many entries play it.
+fn draw_section(
+    canvas: &mut Canvas<'_>,
+    drawn: &RowPlace,
+    section: &SectionRow,
+) -> Result<(), RenderError> {
+    draw_label(canvas, drawn, &section.section_name, colors::text())?;
+    draw_key_cell(
+        canvas,
+        drawn,
+        section
+            .key_words
+            .as_deref()
+            .and_then(composer::arrange_editor::key_from_words),
+        None,
+    )?;
+    match section.meter_words.as_deref() {
+        Some(words) => draw_cell_text(canvas, drawn, ArrangeColumn::Meter, words, colors::text())?,
+        None => draw_cell_text(
+            canvas,
+            drawn,
+            ArrangeColumn::Meter,
+            "meter line",
+            colors::text_faint(),
+        )?,
+    }
+    match section.tempo_words.as_deref() {
+        Some(words) => draw_cell_text(
+            canvas,
+            drawn,
+            ArrangeColumn::Tempo,
+            &tempo_number(Some(words)),
+            colors::text(),
+        )?,
+        None => draw_cell_text(
+            canvas,
+            drawn,
+            ArrangeColumn::Tempo,
+            "none",
+            colors::text_faint(),
+        )?,
+    }
+    if let Some(bars) = section.bar_count {
+        canvas.text(
+            &format!("{bars}"),
+            drawn.x(BARS_UNITS),
+            drawn.baseline(),
+            1.2 * drawn.unit,
+            Align::Left,
+            colors::derived_note(),
+        )?;
+    }
+    let played: String = match section.entry_count {
+        0 => String::from("no entry plays it"),
+        1 => String::from("1 entry plays it"),
+        many => format!("{many} entries play it"),
+    };
+    let words: String = if section.count_in {
+        format!("count-in   {played}")
+    } else {
+        played
+    };
+    canvas.text(
+        &words,
+        drawn.x(HARMONY_UNITS),
+        drawn.baseline(),
+        1.1 * drawn.unit,
+        Align::Left,
+        colors::derived_note(),
+    )?;
     Ok(())
 }
 
@@ -553,11 +700,79 @@ pub fn draw_dialog(
         inner_width,
         colors::text_soft(),
     )?;
+    draw_dialog_buttons(canvas, dialog, (left, buttons_top), unit)
+}
+
+/// A dialog's buttons along its bottom: OK (or its own word) and Cancel.
+fn draw_dialog_buttons(
+    canvas: &mut Canvas<'_>,
+    dialog: &ArrangeDialog,
+    (left, buttons_top): (f32, f32),
+    unit: f32,
+) -> Result<(), RenderError> {
+    // In the entry key and tempo dialogs and the change-line form the
+    // arrows reach Accept and Cancel too: the one with the cursor is framed.
+    let button_focus: Option<[bool; 2]> = match dialog {
+        ArrangeDialog::EntryKey(entry_key) => Some([
+            entry_key.focus == EntryKeyRow::Accept,
+            entry_key.focus == EntryKeyRow::Cancel,
+        ]),
+        ArrangeDialog::EntryTempo(entry_tempo) => Some([
+            entry_tempo.focus == EntryTempoRow::Accept,
+            entry_tempo.focus == EntryTempoRow::Cancel,
+        ]),
+        ArrangeDialog::NewChange(form) => Some([
+            form.focus == ChangeLineRow::Accept,
+            form.focus == ChangeLineRow::Cancel,
+        ]),
+        ArrangeDialog::NewSection(form) => Some([
+            form.field == FormField::Accept,
+            form.field == FormField::Cancel,
+        ]),
+        ArrangeDialog::ConfirmDeleteSection { button, .. } => Some([
+            *button == DeleteButton::Delete,
+            *button == DeleteButton::Cancel,
+        ]),
+        _ => None,
+    };
+    if let Some(focused) = button_focus {
+        let buttons: [(&str, ArrangeTarget, f32); 2] = [
+            (
+                // The delete question names what its first button does.
+                if matches!(dialog, ArrangeDialog::ConfirmDeleteSection { .. }) {
+                    "Delete"
+                } else {
+                    "Accept"
+                },
+                ArrangeTarget::Confirm,
+                0.0,
+            ),
+            ("Cancel", ArrangeTarget::Cancel, 11.0),
+        ];
+        for ((label, target, offset_units), has_focus) in buttons.into_iter().zip(focused) {
+            let area: ScreenRect = rect(
+                left + offset_units * unit,
+                buttons_top,
+                10.0 * unit,
+                2.4 * unit,
+            );
+            dialog_button(
+                canvas,
+                area,
+                label,
+                unit,
+                target == ArrangeTarget::Confirm,
+                HitTarget::Arrange(target),
+            )?;
+            if has_focus {
+                canvas.frame(area, 2.0, colors::focus_edge());
+            }
+        }
+        return Ok(());
+    }
     let ok_label: &str = match dialog {
-        ArrangeDialog::NewSection(form) if form.editing.is_some() => "Set it",
-        ArrangeDialog::ConfirmDeleteSection { .. } => "Delete",
-        ArrangeDialog::NewSection(_) | ArrangeDialog::OtherModeSection { .. } => "Make it",
         ArrangeDialog::AddEntry { .. } => "Add",
+        ArrangeDialog::CopySection { .. } => "Copy",
         _ => "OK",
     };
     dialog_button(
@@ -568,6 +783,10 @@ pub fn draw_dialog(
         true,
         HitTarget::Arrange(ArrangeTarget::Confirm),
     )?;
+    // A notice has nothing to cancel.
+    if matches!(dialog, ArrangeDialog::SectionMade { .. }) {
+        return Ok(());
+    }
     dialog_button(
         canvas,
         rect(left + 11.0 * unit, buttons_top, 10.0 * unit, 2.4 * unit),
@@ -589,25 +808,18 @@ fn draw_dialog_body(
     unit: f32,
 ) -> Result<(), RenderError> {
     match dialog {
-        ArrangeDialog::OtherModeSection {
-            section_name,
-            key,
-            field,
-            ..
-        } => draw_other_mode_body(
-            canvas,
-            (left, body_top, inner_width),
-            unit,
-            section_name,
-            *key,
-            field,
-        )?,
-        ArrangeDialog::Tempo {
-            field,
-            entry: Some(entry),
-            ..
-        } => draw_entry_tempo_body(canvas, (left, body_top, inner_width), unit, field, entry)?,
-        ArrangeDialog::Rename { field, .. } | ArrangeDialog::Tempo { field, .. } => {
+        ArrangeDialog::SectionMade { new_name, key } => {
+            draw_section_made_body(canvas, (left, body_top, inner_width), unit, new_name, *key)?;
+        }
+        ArrangeDialog::EntryTempo(entry_tempo) => {
+            draw_entry_tempo_body(canvas, (left, body_top, inner_width), unit, entry_tempo)?;
+        }
+        ArrangeDialog::NewChange(form) => {
+            draw_change_line_body(canvas, (left, body_top, inner_width), unit, form)?;
+        }
+        ArrangeDialog::Rename { field, .. }
+        | ArrangeDialog::CopySection { field, .. }
+        | ArrangeDialog::Tempo { field, .. } => {
             draw_field(
                 canvas,
                 rect(left, body_top, 30.0 * unit, 2.8 * unit),
@@ -616,11 +828,9 @@ fn draw_dialog_body(
                 true,
             )?;
         }
-        ArrangeDialog::Key {
-            choice,
-            entry: Some(entry),
-            ..
-        } => draw_entry_key_body(canvas, (left, body_top, inner_width), unit, *choice, entry)?,
+        ArrangeDialog::EntryKey(entry_key) => {
+            draw_entry_key_body(canvas, (left, body_top, inner_width), unit, entry_key)?;
+        }
         ArrangeDialog::Key {
             choice, can_clear, ..
         } => {
@@ -640,7 +850,11 @@ fn draw_dialog_body(
             draw_meter_choice(canvas, left, body_top, inner_width, unit, *choice, true)?;
         }
         ArrangeDialog::AddEntry { names, chosen, .. } => {
-            for (index, name) in names.iter().enumerate().take(12) {
+            // The change first, then the sections: choice 0, 1, 2, …
+            let choices: Vec<&str> = std::iter::once("Key or Tempo change")
+                .chain(names.iter().map(String::as_str))
+                .collect();
+            for (index, name) in choices.into_iter().enumerate().take(13) {
                 let line: ScreenRect = rect(
                     left,
                     body_top + count_as_f32(index) * 2.2 * unit,
@@ -671,6 +885,7 @@ fn draw_dialog_body(
         ArrangeDialog::ConfirmDeleteSection {
             section_name,
             entry_count,
+            ..
         } => draw_delete_question(
             canvas,
             (left, body_top, inner_width),
@@ -682,147 +897,406 @@ fn draw_dialog_body(
     Ok(())
 }
 
-/// An entry's tempo dialog: its choices, and the tempo field below them.
+/// The change-line form (E, Key or Tempo change): the Key line, chosen in
+/// the key grid below it, and the Tempo, typed in place.
+fn draw_change_line_body(
+    canvas: &mut Canvas<'_>,
+    (left, body_top, inner_width): (f32, f32, f32),
+    unit: f32,
+    form: &ChangeLineForm,
+) -> Result<(), RenderError> {
+    let row_height: f32 = 2.4 * unit;
+    let row_step: f32 = 2.8 * unit;
+    let value_left: f32 = left + ENTRY_KEY_VALUE_UNITS * unit;
+    let choosing: bool = form.grid.is_some();
+
+    let key_row: ScreenRect = rect(left, body_top, inner_width, row_height);
+    let (key_words, key_color): (String, [f32; 4]) = match form.key {
+        Some(key) => (key.to_string(), colors::text()),
+        None => (String::from("None"), colors::text_soft()),
+    };
+    draw_entry_key_line(
+        canvas,
+        (key_row, value_left, unit),
+        ("Key:", &key_words, key_color),
+        (form.focus == ChangeLineRow::Key, choosing),
+        ArrangeTarget::ChangeLineField(ChangeLineRow::Key),
+    )?;
+
+    let tempo_row: ScreenRect = rect(left, body_top + row_step, inner_width, row_height);
+    draw_entry_key_label(canvas, tempo_row, unit, "Tempo:", colors::text())?;
+    draw_field(
+        canvas,
+        rect(value_left, tempo_row.top_y_pixels, 12.0 * unit, row_height),
+        unit,
+        &form.tempo,
+        form.focus == ChangeLineRow::Tempo,
+    )?;
+    canvas.text(
+        "beats/min",
+        value_left + 13.0 * unit,
+        tempo_row.top_y_pixels + 1.65 * unit,
+        1.1 * unit,
+        Align::Left,
+        colors::text_soft(),
+    )?;
+    canvas.hit(
+        tempo_row,
+        HitTarget::Arrange(ArrangeTarget::ChangeLineField(ChangeLineRow::Tempo)),
+    );
+
+    // The key grid, always in view: grey and unmarked until a key is being
+    // chosen, then in colour.
+    let grid_place: (f32, f32, f32) = (left, body_top + 2.0 * row_step + 0.6 * unit, inner_width);
+    match form.grid {
+        Some(choice) => {
+            draw_key_grid_as(canvas, grid_place, unit, Some(choice), KeyGridLook::Colored)
+        }
+        None => draw_key_grid_as(canvas, grid_place, unit, None, KeyGridLook::Grey),
+    }
+}
+
+/// One radio button of a group.
+struct RadioButton<'a> {
+    words: &'a str,
+    /// The dot: the one selected.
+    selected: bool,
+    /// The focus frame: where ← → have moved; Space selects it.
+    cursor: bool,
+    /// Faint and passed over when it cannot be chosen.
+    open: bool,
+    target: ArrangeTarget,
+}
+
+/// A radio button group on one line: each button a ring with its words,
+/// the selected one with a dot in its ring.
+fn draw_radio_group(
+    canvas: &mut Canvas<'_>,
+    (left, top, row_height): (f32, f32, f32),
+    unit: f32,
+    buttons: &[RadioButton<'_>],
+) -> Result<(), RenderError> {
+    let mut button_left: f32 = left;
+    for button in buttons {
+        let width: f32 = canvas.text_width(button.words, 1.2 * unit) + 3.6 * unit;
+        let area: ScreenRect = rect(button_left, top, width, row_height);
+        let color: [f32; 4] = if button.open {
+            colors::text()
+        } else {
+            colors::text_faint()
+        };
+        if button.cursor {
+            canvas.frame(area, 2.0, colors::focus_edge());
+        }
+        draw_radio_button(
+            canvas,
+            (
+                area.left_x_pixels + 1.3 * unit,
+                f32::midpoint(area.top_y_pixels, area.bottom_y_pixels),
+            ),
+            0.65 * unit,
+            button.selected,
+            color,
+        );
+        canvas.text(
+            button.words,
+            area.left_x_pixels + 2.5 * unit,
+            area.top_y_pixels + 1.65 * unit,
+            1.2 * unit,
+            Align::Left,
+            color,
+        )?;
+        canvas.hit(area, HitTarget::Arrange(button.target));
+        button_left += width + 1.0 * unit;
+    }
+    Ok(())
+}
+
+/// An entry's tempo dialog: the Plays radio group, the Entry Tempo and
+/// Section Tempo fields, and the current song tempo in lighter grey (shown,
+/// never edited).
 fn draw_entry_tempo_body(
     canvas: &mut Canvas<'_>,
     (left, body_top, inner_width): (f32, f32, f32),
     unit: f32,
-    field: &TextField,
-    entry: &EntryChoices,
+    dialog: &EntryTempoDialog,
 ) -> Result<(), RenderError> {
-    let typed: String = format!("{} beats/min", field.text());
-    draw_entry_choices(
-        canvas,
-        (left, body_top, inner_width),
-        unit,
-        entry,
-        "Tempo",
-        &typed,
-    )?;
-    draw_field(
-        canvas,
-        rect(
-            left,
-            body_top + CHOICES_UNITS * unit,
-            30.0 * unit,
-            2.8 * unit,
+    let row_height: f32 = 2.4 * unit;
+    let row_step: f32 = 2.8 * unit;
+    let value_left: f32 = left + ENTRY_KEY_VALUE_UNITS * unit;
+
+    let plays_row: ScreenRect = rect(left, body_top, inner_width, row_height);
+    draw_entry_key_label(canvas, plays_row, unit, "Plays:", colors::text())?;
+    let section_open: bool = !dialog.section_tempo.text().trim().is_empty();
+    let buttons: Vec<RadioButton<'_>> = [
+        TempoPlays::Entry,
+        TempoPlays::Section,
+        TempoPlays::CurrentSongTempo,
+    ]
+    .into_iter()
+    .map(|plays: TempoPlays| RadioButton {
+        words: plays.word(),
+        selected: plays == dialog.plays,
+        cursor: dialog.focus == EntryTempoRow::Plays && plays == dialog.plays_cursor,
+        open: plays != TempoPlays::Section || section_open,
+        target: ArrangeTarget::TempoPlays(plays),
+    })
+    .collect();
+    draw_radio_group(canvas, (value_left, body_top, row_height), unit, &buttons)?;
+
+    // The two tempo fields, typed in place; empty is none.
+    let fields: [(&str, &TextField, EntryTempoRow); 2] = [
+        (
+            "Entry Tempo:",
+            &dialog.entry_tempo,
+            EntryTempoRow::EntryTempo,
         ),
+        (
+            "Section Tempo:",
+            &dialog.section_tempo,
+            EntryTempoRow::SectionTempo,
+        ),
+    ];
+    for (index, (label, field, row)) in fields.into_iter().enumerate() {
+        let line: ScreenRect = rect(
+            left,
+            body_top + count_as_f32(index + 1) * row_step,
+            inner_width,
+            row_height,
+        );
+        draw_entry_key_label(canvas, line, unit, label, colors::text())?;
+        draw_field(
+            canvas,
+            rect(value_left, line.top_y_pixels, 12.0 * unit, row_height),
+            unit,
+            field,
+            dialog.focus == row,
+        )?;
+        canvas.text(
+            "beats/min",
+            value_left + 13.0 * unit,
+            line.top_y_pixels + 1.65 * unit,
+            1.1 * unit,
+            Align::Left,
+            colors::text_soft(),
+        )?;
+        canvas.hit(line, HitTarget::Arrange(ArrangeTarget::TempoField(row)));
+    }
+
+    // current_song_tempo: shown in lighter grey; the cursor never stops
+    // here.
+    let song_row: ScreenRect = rect(left, body_top + 3.0 * row_step, inner_width, row_height);
+    draw_entry_key_label(
+        canvas,
+        song_row,
         unit,
-        field,
-        true,
-    )
+        "current_song_tempo:",
+        colors::text_faint(),
+    )?;
+    if let Some(words) = &dialog.current_song_tempo {
+        canvas.text(
+            words,
+            value_left + 0.8 * unit,
+            song_row.top_y_pixels + 1.65 * unit,
+            1.2 * unit,
+            Align::Left,
+            colors::text_faint(),
+        )?;
+    }
+    Ok(())
 }
 
-/// An entry's key dialog: its choices, and the key grid below them.
+/// Where the value of an entry key dialog's row starts, in units from the
+/// dialog's left edge, past its label.
+const ENTRY_KEY_VALUE_UNITS: f32 = 14.0;
+
+/// An entry's key dialog: the Plays radio group, the Entry Key and Section
+/// Key lines, the current song key in lighter grey (shown, never edited),
+/// and the key grid.
 fn draw_entry_key_body(
     canvas: &mut Canvas<'_>,
     (left, body_top, inner_width): (f32, f32, f32),
     unit: f32,
-    choice: KeyChoice,
-    entry: &EntryChoices,
+    dialog: &EntryKeyDialog,
 ) -> Result<(), RenderError> {
-    let chosen_key: String = choice.key().to_string();
-    draw_entry_choices(
+    let row_height: f32 = 2.4 * unit;
+    let row_step: f32 = 2.8 * unit;
+    let value_left: f32 = left + ENTRY_KEY_VALUE_UNITS * unit;
+    let choosing: bool = dialog.grid.is_some();
+
+    // Plays: a radio button group.
+    let plays_row: ScreenRect = rect(left, body_top, inner_width, row_height);
+    draw_entry_key_label(canvas, plays_row, unit, "Plays:", colors::text())?;
+    let buttons: Vec<RadioButton<'_>> =
+        [KeyPlays::Entry, KeyPlays::Section, KeyPlays::CurrentSongKey]
+            .into_iter()
+            .map(|plays: KeyPlays| RadioButton {
+                words: plays.word(),
+                selected: plays == dialog.plays,
+                cursor: dialog.focus == EntryKeyRow::Plays && plays == dialog.plays_cursor,
+                open: plays != KeyPlays::Section || dialog.section_key.is_some(),
+                target: ArrangeTarget::KeyPlays(plays),
+            })
+            .collect();
+    draw_radio_group(canvas, (value_left, body_top, row_height), unit, &buttons)?;
+
+    // Entry Key: the entry's own, or none selected.
+    let entry_row: ScreenRect = rect(left, body_top + row_step, inner_width, row_height);
+    let (entry_words, entry_color): (String, [f32; 4]) = match dialog.entry_key {
+        Some(key) => (key.to_string(), colors::text()),
+        None => (String::from("None selected"), colors::text_soft()),
+    };
+    draw_entry_key_line(
         canvas,
-        (left, body_top, inner_width),
-        unit,
-        entry,
-        "Key",
-        &chosen_key,
+        (entry_row, value_left, unit),
+        ("Entry Key:", &entry_words, entry_color),
+        (dialog.focus == EntryKeyRow::EntryKey, choosing),
+        ArrangeTarget::EntryKeyRow,
     )?;
-    draw_key_grid(
+
+    // Section Key: the section's own; the count-in has none.
+    let section_row: ScreenRect = rect(left, body_top + 2.0 * row_step, inner_width, row_height);
+    let (section_words, section_color): (String, [f32; 4]) = match dialog.section_key {
+        Some(key) => (key.to_string(), colors::text()),
+        None => (String::from("none (count-in)"), colors::text_faint()),
+    };
+    draw_entry_key_line(
         canvas,
-        left,
-        body_top + CHOICES_UNITS * unit,
-        inner_width,
+        (section_row, value_left, unit),
+        ("Section Key:", &section_words, section_color),
+        (dialog.focus == EntryKeyRow::SectionKey, choosing),
+        ArrangeTarget::SectionKeyRow,
+    )?;
+
+    // current_song_key: shown in lighter grey; the cursor never stops here.
+    let song_row: ScreenRect = rect(left, body_top + 3.0 * row_step, inner_width, row_height);
+    draw_entry_key_label(
+        canvas,
+        song_row,
         unit,
-        Some(choice),
-    )
-}
-
-/// The height of an entry dialog's four choices, in units, above the key
-/// grid or the tempo field.
-const CHOICES_UNITS: f32 = 9.6;
-
-/// An entry's key or tempo dialog: its four choices, the chosen one
-/// marked, each with the value it gives. The value being picked or typed
-/// shows on the chosen row when that row takes it (the entry's own, or the
-/// song's from here).
-fn draw_entry_choices(
-    canvas: &mut Canvas<'_>,
-    (left, top, width): (f32, f32, f32),
-    unit: f32,
-    entry: &EntryChoices,
-    what: &str,
-    given: &str,
-) -> Result<(), RenderError> {
-    let choices: [(EntryValueChoice, String, Option<String>); 4] = [
-        (
-            EntryValueChoice::Entry,
-            format!("Entry {what}"),
-            (entry.chosen == EntryValueChoice::Entry).then(|| given.to_string()),
-        ),
-        (
-            EntryValueChoice::Section,
-            format!("Section {what}"),
-            Some(
-                entry
-                    .section_words
-                    .clone()
-                    .unwrap_or_else(|| String::from("none of its own")),
-            ),
-        ),
-        (
-            EntryValueChoice::CurrentSong,
-            format!("Current Song {what}"),
-            entry.song_words.clone(),
-        ),
-        (
-            EntryValueChoice::SongFromHere,
-            format!("Song {what} from here"),
-            (entry.chosen == EntryValueChoice::SongFromHere).then(|| given.to_string()),
-        ),
-    ];
-    for (index, (choice, label, value)) in choices.iter().enumerate() {
-        let line: ScreenRect = rect(
-            left,
-            top + count_as_f32(index) * 2.3 * unit,
-            width,
-            2.1 * unit,
-        );
-        let open: bool = *choice != EntryValueChoice::Section || entry.section_words.is_some();
-        if *choice == entry.chosen {
-            canvas.fill(line, colors::selection_fill());
-            canvas.frame(line, 1.0, colors::selection_edge());
-        }
-        let label_color: [f32; 4] = if open {
-            colors::text()
-        } else {
-            colors::text_soft()
-        };
+        "current_song_key:",
+        colors::text_faint(),
+    )?;
+    if let Some(key) = dialog.current_song_key {
         canvas.text(
-            label,
-            line.left_x_pixels + 0.6 * unit,
-            line.top_y_pixels + 1.5 * unit,
+            &key.to_string(),
+            value_left + 0.8 * unit,
+            song_row.top_y_pixels + 1.65 * unit,
             1.2 * unit,
             Align::Left,
-            label_color,
+            colors::text_faint(),
         )?;
-        if let Some(value) = value {
-            canvas.text(
-                value,
-                line.left_x_pixels + 24.0 * unit,
-                line.top_y_pixels + 1.5 * unit,
-                1.2 * unit,
-                Align::Left,
-                colors::text_soft(),
-            )?;
-        }
-        canvas.hit(
-            line,
-            HitTarget::Arrange(ArrangeTarget::EntryChoice(*choice)),
-        );
     }
+
+    // Every key is always in view: grey and unmarked until a key is being
+    // chosen (the lines above already say each key), then in colour.
+    let grid_place: (f32, f32, f32) = (left, body_top + 4.0 * row_step + 0.6 * unit, inner_width);
+    match dialog.grid {
+        Some(choice) => {
+            draw_key_grid_as(canvas, grid_place, unit, Some(choice), KeyGridLook::Colored)?;
+        }
+        None => draw_key_grid_as(canvas, grid_place, unit, None, KeyGridLook::Grey)?,
+    }
+    Ok(())
+}
+
+/// A radio button: a ring, with a dot in it when selected. The canvas
+/// draws only straight lines, so the ring is a polygon of short segments
+/// and the dot a few rings packed together.
+fn draw_radio_button(
+    canvas: &mut Canvas<'_>,
+    (center_x, center_y): (f32, f32),
+    radius_pixels: f32,
+    selected: bool,
+    color: [f32; 4],
+) {
+    let ring = |canvas: &mut Canvas<'_>, radius: f32, thickness: f32| {
+        const SEGMENTS: u8 = 24;
+        for segment in 0..SEGMENTS {
+            // radians = (segment ÷ segments) × 2π
+            let angle = |index: u8| -> f32 {
+                f32::from(index) / f32::from(SEGMENTS) * std::f32::consts::TAU
+            };
+            let (start, end): (f32, f32) = (angle(segment), angle(segment + 1));
+            canvas.line(
+                (
+                    center_x + radius * start.cos(),
+                    center_y + radius * start.sin(),
+                ),
+                (center_x + radius * end.cos(), center_y + radius * end.sin()),
+                thickness,
+                color,
+            );
+        }
+    };
+    ring(canvas, radius_pixels, 1.5);
+    if selected {
+        // Small enough to leave a clear gap inside the ring; filled with
+        // one horizontal stroke per pixel row, each as wide as the disc is
+        // at that height: half width = √(r² − y²), in pixels.
+        let dot_radius: f32 = radius_pixels * 0.45;
+        let mut offset_y: f32 = -dot_radius;
+        while offset_y <= dot_radius {
+            let half_width: f32 = (dot_radius * dot_radius - offset_y * offset_y).sqrt();
+            canvas.line(
+                (center_x - half_width, center_y + offset_y),
+                (center_x + half_width, center_y + offset_y),
+                1.2,
+                color,
+            );
+            offset_y += 1.0;
+        }
+    }
+}
+
+/// The frame of the line the cursor is on: strong while the line takes the
+/// keys, faint while the key grid opened from it does.
+fn draw_entry_key_focus(canvas: &mut Canvas<'_>, row: ScreenRect, focused: bool, choosing: bool) {
+    if focused && choosing {
+        canvas.frame(row, 1.0, colors::selection_edge());
+    } else if focused {
+        canvas.frame(row, 2.0, colors::focus_edge());
+    }
+}
+
+/// A key line of an entry's key dialog: its label, its key, and its frame
+/// when the cursor is on it.
+fn draw_entry_key_line(
+    canvas: &mut Canvas<'_>,
+    (row, value_left, unit): (ScreenRect, f32, f32),
+    (label, words, color): (&str, &str, [f32; 4]),
+    (focused, choosing): (bool, bool),
+    target: ArrangeTarget,
+) -> Result<(), RenderError> {
+    draw_entry_key_focus(canvas, row, focused, choosing);
+    draw_entry_key_label(canvas, row, unit, label, colors::text())?;
+    canvas.text(
+        words,
+        value_left + 0.8 * unit,
+        row.top_y_pixels + 1.65 * unit,
+        1.2 * unit,
+        Align::Left,
+        color,
+    )?;
+    canvas.hit(row, HitTarget::Arrange(target));
+    Ok(())
+}
+
+fn draw_entry_key_label(
+    canvas: &mut Canvas<'_>,
+    row: ScreenRect,
+    unit: f32,
+    label: &str,
+    color: [f32; 4],
+) -> Result<(), RenderError> {
+    canvas.text(
+        label,
+        row.left_x_pixels + 0.6 * unit,
+        row.top_y_pixels + 1.65 * unit,
+        1.2 * unit,
+        Align::Left,
+        color,
+    )?;
     Ok(())
 }
 
@@ -859,81 +1333,74 @@ fn draw_delete_question(
     Ok(())
 }
 
-/// The prompt for a section in the other mode: what is made, and its name.
-fn draw_other_mode_body(
+/// The notice of a section made in the other mode, in one plain line.
+fn draw_section_made_body(
     canvas: &mut Canvas<'_>,
     (left, body_top, inner_width): (f32, f32, f32),
     unit: f32,
-    section_name: &str,
+    new_name: &str,
     key: Key,
-    field: &TextField,
 ) -> Result<(), RenderError> {
-    let lines: [String; 2] = [
-        format!("A copy is made in {key}, each note on its scale step, and this entry plays it."),
-        format!("\"{section_name}\" stays as it is. Name the new section:"),
-    ];
-    for (index, line) in lines.iter().enumerate() {
-        canvas.text_fitted(
-            line,
-            left,
-            body_top + (1.2 + 1.5 * count_as_f32(index)) * unit,
-            1.1 * unit,
-            inner_width,
-            colors::text_soft(),
-        )?;
-    }
-    draw_field(
-        canvas,
-        rect(left, body_top + 3.8 * unit, 40.0 * unit, 2.8 * unit),
-        unit,
-        field,
-        true,
-    )
+    canvas.text_fitted(
+        &format!("{new_name} created in {key} with notes transposed."),
+        left,
+        body_top + 1.6 * unit,
+        1.2 * unit,
+        inner_width,
+        colors::text(),
+    )?;
+    Ok(())
 }
 
 /// A dialog's title, the keys it takes, and its height in units.
 fn dialog_words(dialog: &ArrangeDialog) -> (String, &'static str, f32) {
     match dialog {
-        ArrangeDialog::OtherModeSection {
-            section_name,
-            section_key,
-            key,
-            ..
-        } => (
-            format!("\"{section_name}\" is in {section_key}: {key} needs a section of its own"),
-            "Enter makes it   Esc cancels",
-            17.0,
+        ArrangeDialog::SectionMade { .. } => (String::from("New section"), "Enter closes", 11.0),
+        ArrangeDialog::CopySection { section_name, .. } => (
+            format!("Copy section {section_name} as"),
+            "Type the new name   Enter copies   Esc cancels",
+            12.0,
         ),
         ArrangeDialog::Rename { section_name, .. } => (
             format!("Rename section \"{section_name}\" (every entry follows)"),
             "Enter renames   Esc cancels",
             12.0,
         ),
-        ArrangeDialog::Tempo {
-            entry: Some(entry), ..
-        } => (
-            format!("Tempo for entry \"{}\"", entry.entry_name),
-            "Up/Down choose   Type a tempo such as 112.5, + and - change it by 1   Enter sets it   Esc cancels",
-            21.5,
+        ArrangeDialog::EntryTempo(entry_tempo) => (
+            format!("Tempo for entry {}", entry_tempo.section_name),
+            if matches!(
+                entry_tempo.focus,
+                EntryTempoRow::EntryTempo | EntryTempoRow::SectionTempo
+            ) {
+                "Type the tempo, e.g. 112.5   + - change it by 1   Empty is none   Up/Down move   Esc cancels"
+            } else {
+                "Up/Down move   Left/Right and Space choose Plays   Esc cancels"
+            },
+            // Four lines and a clear line above the keys hint.
+            21.0,
         ),
         ArrangeDialog::Tempo { .. } => (
             String::from("Tempo in beats/min"),
             "Type a number such as 112.5   + and - change it by 1   Enter sets it   Esc cancels",
             12.0,
         ),
-        ArrangeDialog::Key {
-            entry: Some(entry), ..
-        } => (
-            format!("Key for entry \"{}\"", entry.entry_name),
-            "Up/Down choose   Left/Right round the circle of fifths   M major or minor   Enter sets it   Esc cancels",
-            24.5,
+        ArrangeDialog::EntryKey(entry_key) => (
+            format!("Key for entry {}", entry_key.section_name),
+            if entry_key.grid.is_some() {
+                "Arrows move   Enter puts the key on the line   Esc back to the line"
+            } else {
+                "Up/Down move   Left/Right and Space choose Plays   Enter opens the keys   Esc cancels"
+            },
+            // Room for four lines and the key grid, and a clear line
+            // between the grid and the keys hint.
+            27.3,
         ),
         ArrangeDialog::Key { can_clear, .. } => (
             String::from("Key"),
             if *can_clear {
-                "Left/Right round the circle of fifths   Up/Down major or minor   Enter picks   Delete: no key on this line   Esc cancels"
+                "Arrows move   Enter picks   Delete: no key on this line   Esc cancels"
             } else {
-                "Left/Right round the circle of fifths   Up/Down major or minor   Enter picks   Esc cancels"
+                "Arrows move   Enter picks   Esc cancels"
             },
             // The "No key of its own" button sits below the grid, so the
             // hint and buttons move down to clear it.
@@ -944,30 +1411,50 @@ fn dialog_words(dialog: &ArrangeDialog) -> (String, &'static str, f32) {
             "Up/Down or + and - the upper figure   Left/Right the lower figure   Enter picks   Esc cancels",
             14.0,
         ),
+        ArrangeDialog::NewChange(form) => (
+            String::from("Key or Tempo change"),
+            if form.grid.is_some() {
+                "Arrows move   Enter puts the key on the line   Esc back to the line"
+            } else {
+                "Up/Down move   Enter on Key opens the keys   Delete takes the key off   Esc cancels"
+            },
+            // Two lines, the key grid, and a clear line above the hint.
+            21.5,
+        ),
         ArrangeDialog::AddEntry { names, .. } => (
-            String::from("Add an entry for the section"),
+            String::from("Add an Entry to the Song"),
             "Up/Down choose   Enter adds   Esc cancels",
-            8.0 + 2.2 * count_as_f32(names.len().min(12)),
+            9.5 + 2.2 * count_as_f32((names.len() + 1).min(13)),
         ),
         ArrangeDialog::ConfirmDeleteSection { .. } => (
             String::from("Delete section"),
-            "Enter deletes   Esc keeps it   Ctrl+Z undoes",
+            "Left/Right move   Enter on Delete deletes   Enter on Cancel or Esc keeps it   Ctrl+Z undoes",
             16.0,
         ),
         ArrangeDialog::NewSection(form) if form.editing.is_some() => (
             format!(
-                "Section settings: \"{}\"",
+                "Section settings: {}",
                 form.editing
                     .as_ref()
                     .map_or("", |edited| edited.name.as_str())
             ),
-            "Up/Down or Tab field   Enter sets it   Esc cancels   (the meter changes only while the section holds rests)",
-            27.0,
+            if form.grid.is_some() {
+                "Arrows move   Enter puts the key in the field   Esc back to the field"
+            } else {
+                "Up/Down or Tab move   Enter accepts (on Key: opens the keys)   Esc cancels   The meter changes only while the section holds rests"
+            },
+            // The fields, the key grid, and a clear line above the hint.
+            34.2,
         ),
-        ArrangeDialog::NewSection(_) => (
+        ArrangeDialog::NewSection(form) => (
             String::from("New section"),
-            "Up/Down or Tab field   Enter makes it   Esc cancels   (its bars are set in the Section Editor, F3)",
-            27.0,
+            if form.grid.is_some() {
+                "Arrows move   Enter puts the key in the field   Esc back to the field"
+            } else {
+                "Up/Down or Tab move   Enter accepts (on Key: opens the keys)   Esc cancels   Its bars are composed in F3"
+            },
+            // The settings form's height, and the Bars line.
+            37.4,
         ),
     }
 }
@@ -1044,6 +1531,31 @@ fn draw_key_grid(
     unit: f32,
     chosen: Option<KeyChoice>,
 ) -> Result<(), RenderError> {
+    draw_key_grid_as(
+        canvas,
+        (left, top, width),
+        unit,
+        chosen,
+        KeyGridLook::Colored,
+    )
+}
+
+/// How the key grid looks: in colour while a key is being chosen, grey
+/// while it is only shown, so every key stays in view. The grey grid marks
+/// no key.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum KeyGridLook {
+    Colored,
+    Grey,
+}
+
+fn draw_key_grid_as(
+    canvas: &mut Canvas<'_>,
+    (left, top, width): (f32, f32, f32),
+    unit: f32,
+    chosen: Option<KeyChoice>,
+    look: KeyGridLook,
+) -> Result<(), RenderError> {
     let label_width: f32 = 6.0 * unit;
     let count: f32 = f32::from(MOST_SHARPS - MOST_FLATS + 1);
     let chip_width: f32 = (width - label_width) / count;
@@ -1065,15 +1577,25 @@ fn draw_key_grid(
                 chip_width - 0.2 * unit,
                 2.3 * unit,
             );
-            canvas.fill(chip, key_chip_color(key));
-            if chosen == Some(KeyChoice { fifths, mode }) {
-                canvas.frame(chip, 2.0, colors::focus_edge());
+            let colored: bool = look == KeyGridLook::Colored;
+            if colored {
+                canvas.fill(chip, key_chip_color(key));
+                if chosen == Some(KeyChoice { fifths, mode }) {
+                    canvas.frame(chip, 2.0, colors::focus_edge());
+                }
+            } else {
+                canvas.fill(chip, colors::panel());
+                canvas.frame(chip, 1.0, colors::border());
             }
             canvas.text_in(
                 &note_name_text(key.tonic()),
                 chip,
                 1.1 * unit,
-                colors::text(),
+                if colored {
+                    colors::text()
+                } else {
+                    colors::text_soft()
+                },
             )?;
             canvas.hit(
                 chip,
@@ -1152,17 +1674,26 @@ fn draw_new_section(
     for field in [
         FormField::Name,
         FormField::Meter,
+        FormField::Bars,
         FormField::Key,
         FormField::Tempo,
         FormField::CountIn,
-    ] {
+    ]
+    .into_iter()
+    // A section's settings do not change its bars (F3 does).
+    .filter(|field: &FormField| *field != FormField::Bars || form.editing.is_none())
+    {
         let focused: bool = form.field == field;
         let (label, height_units): (&str, f32) = match field {
             FormField::Name => ("Name", 3.2),
-            FormField::Meter => ("Meter", 5.0),
-            FormField::Key => ("Key", 3.2),
+            FormField::Meter => ("Meter", 6.2),
+            FormField::Bars => ("Bars", 3.2),
+            // The field, and the key grid under it.
+            FormField::Key => ("Key", 9.0),
             FormField::Tempo => ("Beats/min", 3.2),
             FormField::CountIn => ("Count-in", 3.2),
+            // Not in this list: the buttons are along the dialog's bottom.
+            FormField::Accept | FormField::Cancel => ("", 0.0),
         };
         let label_area: ScreenRect = rect(left, row_top, label_width - unit, 2.8 * unit);
         canvas.text(
@@ -1187,6 +1718,19 @@ fn draw_new_section(
                 canvas.hit(area, HitTarget::Arrange(ArrangeTarget::FormField(field)));
                 draw_field(canvas, area, unit, &form.name, focused)?;
             }
+            FormField::Bars => {
+                let area: ScreenRect = rect(field_left, row_top, 8.0 * unit, 2.8 * unit);
+                canvas.hit(area, HitTarget::Arrange(ArrangeTarget::FormField(field)));
+                draw_field(canvas, area, unit, &form.bars, focused)?;
+                canvas.text(
+                    "empty bars to start with",
+                    area.right_x_pixels + unit,
+                    row_top + 1.9 * unit,
+                    1.0 * unit,
+                    Align::Left,
+                    colors::text_faint(),
+                )?;
+            }
             FormField::Tempo => {
                 let area: ScreenRect = rect(field_left, row_top, 14.0 * unit, 2.8 * unit);
                 canvas.hit(area, HitTarget::Arrange(ArrangeTarget::FormField(field)));
@@ -1203,7 +1747,7 @@ fn draw_new_section(
                 }
             }
             FormField::Meter => {
-                let area: ScreenRect = rect(field_left, row_top, field_width, 4.6 * unit);
+                let area: ScreenRect = rect(field_left, row_top, field_width, 5.4 * unit);
                 canvas.hit(area, HitTarget::Arrange(ArrangeTarget::FormField(field)));
                 if focused {
                     canvas.frame(area, 1.0, colors::focus_edge());
@@ -1231,12 +1775,9 @@ fn draw_new_section(
                         colors::border()
                     },
                 );
-                // An existing section with no key of its own writes none.
-                let none: &str = if form.editing.is_some() {
-                    "no key of its own"
-                } else {
-                    "the composition's key"
-                };
+                // An empty key is only for the count-in, which takes the
+                // song's key; every other section writes its own.
+                let none: &str = "none (count-in only)";
                 let text: String = form.key.map_or_else(
                     || String::from(none),
                     |choice: KeyChoice| key_label_of(choice.key()),
@@ -1250,17 +1791,26 @@ fn draw_new_section(
                     colors::text(),
                 )?;
                 canvas.text(
-                    if form.editing.is_some() {
-                        "Left/Right fifths   M major/minor   Delete: no key of its own"
-                    } else {
-                        "Left/Right fifths   M major/minor   Delete: composition's key"
-                    },
+                    "Enter opens the keys   Delete: none (count-in only)",
                     area.right_x_pixels + unit,
                     row_top + 1.9 * unit,
                     1.0 * unit,
                     Align::Left,
                     colors::text_faint(),
                 )?;
+                // The key grid under the field, as in every key choice:
+                // grey and unmarked until Enter opens it, then in colour.
+                let grid_place: (f32, f32, f32) = (field_left, row_top + 3.2 * unit, field_width);
+                match form.grid {
+                    Some(choice) => draw_key_grid_as(
+                        canvas,
+                        grid_place,
+                        unit,
+                        Some(choice),
+                        KeyGridLook::Colored,
+                    )?,
+                    None => draw_key_grid_as(canvas, grid_place, unit, None, KeyGridLook::Grey)?,
+                }
             }
             FormField::CountIn => {
                 let area: ScreenRect = rect(field_left, row_top, 14.0 * unit, 2.8 * unit);
@@ -1293,6 +1843,8 @@ fn draw_new_section(
                     colors::text_faint(),
                 )?;
             }
+            // The buttons are drawn along the dialog's bottom.
+            FormField::Accept | FormField::Cancel => {}
         }
         row_top += height_units * unit;
     }

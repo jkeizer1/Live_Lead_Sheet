@@ -95,6 +95,10 @@ pub enum CompositionRowSource {
 /// The entry command that plays the Section Key (Song Notation, section 5).
 pub const USE_SECTION_KEY_DEFAULT: &str = "use_section_key_default";
 
+/// The entry command that plays the current song key: the key line above
+/// the entry, else the song's starting key.
+pub const USE_SONG_KEY: &str = "use_song_key";
+
 /// The entry command that plays the section's own tempo (Song Notation,
 /// section 5).
 pub const USE_SECTION_TEMPO_DEFAULT: &str = "use_section_tempo_default";
@@ -111,6 +115,9 @@ pub enum EntryKeyChoice {
     /// `use_section_key_default`: the Section Key, whatever key line stands
     /// above.
     UseSectionKeyDefault,
+    /// `use_song_key`: the current song key, the key line above, else the
+    /// song's starting key.
+    UseSongKey,
 }
 
 /// An entry of the composition: `"Verse"  repeat 2  key D major`.
@@ -459,6 +466,10 @@ fn read_composition_line(composition: &mut CompositionSource, index: usize, line
                 key_choice = EntryKeyChoice::UseSectionKeyDefault;
                 position += 1;
             }
+            USE_SONG_KEY => {
+                key_choice = EntryKeyChoice::UseSongKey;
+                position += 1;
+            }
             "tempo" => {
                 tempo_words = Some(words[position + 1..(position + 3).min(words.len())].join(" "));
                 position += 3;
@@ -494,6 +505,7 @@ pub fn entry_text(indent: &str, entry: &EntrySource) -> String {
         EntryKeyChoice::Inherited => {}
         EntryKeyChoice::SectionKeyOverride(key) => words.push(format!("key {key}")),
         EntryKeyChoice::UseSectionKeyDefault => words.push(String::from(USE_SECTION_KEY_DEFAULT)),
+        EntryKeyChoice::UseSongKey => words.push(String::from(USE_SONG_KEY)),
     }
     if let Some(tempo) = &entry.tempo_words {
         words.push(format!("tempo {tempo}"));

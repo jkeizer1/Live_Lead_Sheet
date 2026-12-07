@@ -21,10 +21,10 @@ use crate::arrange_editor::{
 use crate::arrange_writer::write_arrange_edit;
 use crate::arrangement::{ArrangeRow, arrangement_rows};
 use crate::edits::{
-    duplicate_entry, move_entry, set_entry_key, set_entry_repeat, set_entry_tempo, set_section_key,
+    duplicate_entry, move_entry, set_entry_key, set_entry_repeat, set_entry_tempo,
     set_section_tempo,
 };
-use crate::key_signature::{key_by_fifths, semitones_between, transposed_key};
+use crate::key_signature::{key_by_fifths, transposed_key};
 use crate::library::{Libraries, LibraryRow, LibraryTab};
 use crate::note_edits::{LengthKey, MarkKey};
 use crate::session_music::{
@@ -786,7 +786,12 @@ impl Session {
     /// The composition's rows, as F1 shows them.
     #[must_use]
     pub fn arrange_rows(&self) -> Vec<ArrangeRow> {
-        arrangement_rows(self.document.source(), self.document.song(), &self.timeline)
+        arrangement_rows(
+            self.document.text(),
+            self.document.source(),
+            self.document.song(),
+            &self.timeline,
+        )
     }
 
     /// F1's selected row and cell, and its open dialog.
@@ -851,8 +856,9 @@ impl Session {
                         self.take(text, &what);
                         if self.document.text() != before {
                             // Kept: a dialog left open for a correction
-                            // (the new-section form) has done its work.
-                            self.arrange.close_dialog();
+                            // (the new-section form) has done its work; a
+                            // notice may say what was made.
+                            self.arrange.edit_kept(&edit);
                             if let Some(row) = then_row {
                                 self.arrange.row = row;
                             }
@@ -1611,19 +1617,13 @@ impl Session {
         };
         // The written notes move with the key, and the chords keep sounding
         // moved by the same interval (Song Notation, section 4).
-        let semitones: i16 = semitones_between(key, new_key);
-        let retuned: String = crate::section_transpose::transpose_section_notes(
+        let new_text: String = crate::section_transpose::set_section_key_moving_notes(
             text,
             source,
             self.document.song(),
             section.name(),
-            key,
             new_key,
-            semitones,
         )?;
-        let new_source: SongSource = SongSource::read(&retuned);
-        let new_text: String =
-            set_section_key(&retuned, &new_source, section.name(), &new_key.to_string())?;
         Ok((
             new_text,
             format!(
@@ -2303,7 +2303,7 @@ mod arrange_tests {
     /// song file's reader then plays as the text player would.
     #[test]
     fn f1_edits_write_the_song_composition() {
-        use ArrangeKey::{Backspace, Delete, Down, End, Enter, Left, NewSection, Plus, Right, Up};
+        use ArrangeKey::{Delete, Down, End, Enter, Left, NewSection, Plus, Right, Up};
         let document: SongDocument =
             SongDocument::new("arrange_song.song", ARRANGE.to_string()).unwrap();
         let libraries: Libraries = Libraries::read(
@@ -2315,25 +2315,27 @@ mod arrange_tests {
         .unwrap();
         let mut session: Session = Session::new(document, libraries);
         session.handle(Command::SetMode(Mode::ArrangeSongSections));
+        // The start's key: G major, → D major along the major row.
         press(&mut session, &[Right, Plus, Up, Enter, Right, Enter]);
         press(&mut session, &[Down, Down, Delete]);
-        press(
-            &mut session,
-            &[Right, Right, Enter, Backspace, Backspace, Backspace],
-        );
+        // The Riff's tempo dialog: ↓ to Entry Tempo, type 112.5; ↑ to Plays,
+        // ← ← to `entry`, Space; ↓ ↓ ↓ to Accept, Enter.
+        press(&mut session, &[Right, Right, Enter, Down]);
         session.type_text("112.5");
+        press(&mut session, &[Up, Left, Left]);
+        session.type_text(" ");
+        press(&mut session, &[Down, Down, Down, Enter]);
         press(
             &mut session,
-            &[
-                Enter, Down, Plus, Down, Down, Left, Left, Left, Left, Enter, End,
-            ],
+            &[Down, Plus, Down, Down, Left, Left, Left, Left, Enter, End],
         );
         session.type_text(" B");
         press(&mut session, &[Enter, NewSection]);
         session.type_text("Outro");
         press(&mut session, &[Down]);
         session.type_text("-");
-        press(&mut session, &[Down, Right, Down]);
+        // The key: Enter opens the key grid on E major, → B major, Enter.
+        press(&mut session, &[Down, Down, Enter, Right, Enter, Down]);
         session.type_text("80");
         press(&mut session, &[Enter]);
         assert_eq!(
@@ -2347,8 +2349,8 @@ mod arrange_tests {
     }
 
     #[test]
-    fn f1_asks_for_a_section_of_its_own_for_a_key_of_the_other_mode() {
-        use ArrangeKey::{Down, Enter, Right};
+    fn f1_makes_a_section_of_its_own_for_a_key_of_the_other_mode() {
+        use ArrangeKey::{Down, Enter, KeyDialog, Left, Right, Up};
         let document: SongDocument =
             SongDocument::new("arrange_song.song", ARRANGE.to_string()).unwrap();
         let libraries: Libraries = Libraries::read(
@@ -2362,16 +2364,20 @@ mod arrange_tests {
         session.handle(Command::SetMode(Mode::ArrangeSongSections));
         // The Riff entry's key (its own A major), turned to its relative
         // minor, F# minor: the Riff is in G major, so the entry needs a
-        // section of its own.
-        press(&mut session, &[Down, Right, Right, Enter]);
-        session.type_text("m");
-        session.handle(Command::Arrange(Enter));
+        // section of its own. Enter opens the key dialog; ↓ to Entry Key,
+        // Enter opens the grid; ↓ is F# minor, below A major; Enter puts it
+        // on the line; ↓ ↓ to Accept, Enter: the section is made and a
+        // notice says so.
+        press(
+            &mut session,
+            &[
+                Down, Right, Right, Enter, Down, Enter, Down, Enter, Down, Down, Enter,
+            ],
+        );
         assert!(matches!(
             session.arrange().dialog,
-            Some(ArrangeDialog::OtherModeSection { .. })
+            Some(ArrangeDialog::SectionMade { .. })
         ));
-        assert_eq!(session.document().text(), ARRANGE, "nothing written yet");
-        press(&mut session, &[Enter]);
         let text: &str = session.document().text();
         assert!(text.contains("  \"Riff (F# minor)\"\n"), "{text}");
         assert!(
@@ -2379,6 +2385,74 @@ mod arrange_tests {
             "{text}"
         );
         assert!(text.contains("section \"Riff\"  key G major"), "{text}");
+        press(&mut session, &[Enter]);
+        assert!(session.arrange().dialog.is_none());
+        session.handle(Command::Undo);
+        assert_eq!(session.document().text(), ARRANGE);
+        // In one visit: the entry's key A major ← D major ↓ B minor, and
+        // the Section Key G major → D major (its grid stays in major). One
+        // Accept writes both; the new section is copied from the Riff in D
+        // major.
+        press(
+            &mut session,
+            &[
+                KeyDialog, Down, Enter, Left, Down, Enter, Down, Enter, Right, Enter, Down, Enter,
+            ],
+        );
+        assert!(matches!(
+            session.arrange().dialog,
+            Some(ArrangeDialog::SectionMade { .. })
+        ));
+        let text: String = session.document().text().to_string();
+        assert!(text.contains("section \"Riff\"  key D major"), "{text}");
+        assert!(
+            text.contains("section \"Riff (B minor)\"  key B minor"),
+            "{text}"
+        );
+        assert!(text.contains("  \"Riff (B minor)\"\n"), "{text}");
+        press(&mut session, &[Enter]);
+        session.handle(Command::Undo);
+        assert_eq!(session.document().text(), ARRANGE, "one step to undo");
+        // The Section Key in the other mode: the Intro's G major ↓ E minor
+        // shows on its line; Accept makes the section in E minor and the
+        // Intro plays it; the notice says so.
+        press(
+            &mut session,
+            &[Up, KeyDialog, Down, Down, Enter, Down, Enter],
+        );
+        assert_eq!(entry_key_dialog(&session).section_key, Some(key("E minor")));
+        press(&mut session, &[Down, Enter]);
+        assert!(matches!(
+            session.arrange().dialog,
+            Some(ArrangeDialog::SectionMade { .. })
+        ));
+        let text: String = session.document().text().to_string();
+        assert!(
+            text.contains("section \"Intro (E minor)\"  key E minor"),
+            "{text}"
+        );
+        assert!(text.contains("  \"Intro (E minor)\"  repeat 2\n"), "{text}");
+        assert!(text.contains("section \"Intro\"  key G major"), "{text}");
+        press(&mut session, &[Enter]);
+        session.handle(Command::Undo);
+        assert_eq!(session.document().text(), ARRANGE);
+        // The Riff entry plays its own A major; its Section Key G major ↓ E
+        // minor: Accept makes the section in E minor, the notice shows, and
+        // the entry plays the new section.
+        press(
+            &mut session,
+            &[Down, KeyDialog, Down, Down, Enter, Down, Enter, Down, Enter],
+        );
+        assert!(matches!(
+            session.arrange().dialog,
+            Some(ArrangeDialog::SectionMade { .. })
+        ));
+        let text: String = session.document().text().to_string();
+        assert!(
+            text.contains("section \"Riff (E minor)\"  key E minor"),
+            "{text}"
+        );
+        assert!(text.contains("  \"Riff (E minor)\"\n"), "{text}");
     }
 
     #[test]
@@ -2395,11 +2469,9 @@ mod arrange_tests {
         .unwrap();
         let mut session: Session = Session::new(document, libraries);
         session.handle(Command::SetMode(Mode::ArrangeSongSections));
-        // The Bridge entry, the last row: its section's settings, as written.
-        press(
-            &mut session,
-            &[Down, Down, Down, Down, Down, SectionSettings],
-        );
+        // The Bridge entry, row 5 (the sections list follows): its
+        // section's settings, as written.
+        press(&mut session, &[Down, Down, Down, Down, SectionSettings]);
         let Some(ArrangeDialog::NewSection(form)) = &session.arrange().dialog else {
             panic!("no settings form: {:?}", session.arrange().dialog);
         };
@@ -2455,37 +2527,47 @@ mod arrange_tests {
         assert!(session.arrange().dialog.is_none());
     }
 
-    /// The open entry dialog's choices.
-    fn entry_choices(session: &Session) -> crate::arrange_editor::EntryChoices {
+    /// The open entry tempo dialog.
+    fn entry_tempo_dialog(session: &Session) -> crate::arrange_editor::EntryTempoDialog {
         match &session.arrange().dialog {
-            Some(
-                ArrangeDialog::Key {
-                    entry: Some(entry), ..
-                }
-                | ArrangeDialog::Tempo {
-                    entry: Some(entry), ..
-                },
-            ) => entry.clone(),
-            other => panic!("no entry dialog open: {other:?}"),
+            Some(ArrangeDialog::EntryTempo(dialog)) => dialog.clone(),
+            other => panic!("no entry tempo dialog open: {other:?}"),
         }
+    }
+
+    /// The open entry key dialog.
+    fn entry_key_dialog(session: &Session) -> crate::arrange_editor::EntryKeyDialog {
+        match &session.arrange().dialog {
+            Some(ArrangeDialog::EntryKey(dialog)) => dialog.clone(),
+            other => panic!("no entry key dialog open: {other:?}"),
+        }
+    }
+
+    fn key(words: &str) -> Key {
+        crate::arrange_editor::key_from_words(words).unwrap()
     }
 
     #[test]
     fn t_and_k_on_an_entry_offer_its_choices_and_s_in_f3_opens_the_settings() {
-        use crate::arrange_editor::EntryValueChoice;
-        use ArrangeKey::{Enter, Escape, KeyDialog, TempoDialog, Up};
+        use crate::arrange_editor::{KeyPlays, TempoPlays};
+        use ArrangeKey::{Down, Enter, Escape, KeyDialog, Left, TempoDialog};
         let mut session: Session = arrange_session();
-        // The Bridge entry, the last row: T opens its tempo dialog on the
-        // song's 120 beats/min from the change line above.
-        let bridge: usize = session.arrange_rows().len() - 1;
+        // The Bridge entry, the last row: T opens its tempo dialog; it
+        // plays the current song tempo, 120 beats/min from the change line
+        // above; its section's own tempo is 90.
+        // Rows: 0 start, 1 Intro, 2 Riff, 3 change line, 4 Riff, 5 Bridge,
+        // then the sections list.
+        let bridge: usize = 5;
         select_row(&mut session, bridge);
         press(&mut session, &[TempoDialog]);
-        let choices = entry_choices(&session);
-        assert_eq!(choices.chosen, EntryValueChoice::CurrentSong);
-        assert_eq!(choices.section_words.as_deref(), Some("90 beats/min"));
-        assert_eq!(choices.song_words.as_deref(), Some("120 beats/min"));
-        // Up to Section Tempo, Enter.
-        press(&mut session, &[Up, Enter]);
+        let dialog = entry_tempo_dialog(&session);
+        assert_eq!(dialog.plays, TempoPlays::CurrentSongTempo);
+        assert_eq!(dialog.section_tempo.text(), "90");
+        assert_eq!(dialog.current_song_tempo.as_deref(), Some("120 beats/min"));
+        // ← to `section`, Space selects it; ↓ ↓ ↓ to Accept, Enter.
+        press(&mut session, &[Left]);
+        session.type_text(" ");
+        press(&mut session, &[Down, Down, Down, Enter]);
         let text: &str = session.document().text();
         assert!(
             text.contains("  \"Bridge\"  use_section_tempo_default\n"),
@@ -2499,23 +2581,32 @@ mod arrange_tests {
                 .map(|entry| entry.milli_beats_per_minute),
             Some(90_000)
         );
-        // K: the same choices for the key, Section Key the Bridge's C major.
+        // K: the Bridge plays the current song key, E major from the change
+        // line above; its section is in C major. ← to `section`, Enter.
         press(&mut session, &[KeyDialog]);
-        let choices = entry_choices(&session);
-        assert_eq!(choices.chosen, EntryValueChoice::CurrentSong);
-        assert_eq!(choices.section_words.as_deref(), Some("C major"));
-        assert_eq!(choices.song_words.as_deref(), Some("E major"));
-        press(&mut session, &[Up, Enter]);
+        let dialog = entry_key_dialog(&session);
+        assert_eq!(dialog.plays, KeyPlays::CurrentSongKey);
+        assert_eq!(dialog.section_key, Some(key("C major")));
+        assert_eq!(dialog.current_song_key, Some(key("E major")));
+        // ← moves to the `section` radio button, selecting nothing; Space
+        // selects it. Then ↓ past Entry Key and Section Key to Accept,
+        // Enter.
+        press(&mut session, &[Left]);
+        assert_eq!(entry_key_dialog(&session).plays, KeyPlays::CurrentSongKey);
+        session.type_text(" ");
+        assert_eq!(entry_key_dialog(&session).plays, KeyPlays::Section);
+        press(&mut session, &[Down, Down, Down, Enter]);
         let text: &str = session.document().text();
         assert!(
             text.contains("  \"Bridge\"  use_section_key_default  use_section_tempo_default\n"),
             "{text}"
         );
-        // The Intro's section has no tempo of its own: Up from Current Song
-        // passes Section Tempo by.
+        assert!(session.arrange().dialog.is_none());
+        // The Intro's section has no tempo of its own: ← from
+        // `current_song_tempo` passes `section` by.
         select_row(&mut session, 1);
-        press(&mut session, &[TempoDialog, Up]);
-        assert_eq!(entry_choices(&session).chosen, EntryValueChoice::Entry);
+        press(&mut session, &[TempoDialog, Left]);
+        assert_eq!(entry_tempo_dialog(&session).plays_cursor, TempoPlays::Entry);
         press(&mut session, &[Escape]);
         // S in F3 opens the settings form in F1; Esc comes back to F3.
         session.handle(Command::SetMode(Mode::SectionEditor));
@@ -2530,80 +2621,376 @@ mod arrange_tests {
     }
 
     #[test]
-    fn song_key_and_tempo_from_here_write_the_line_above_the_entry() {
-        use ArrangeKey::{Backspace, Down, Enter, KeyDialog, Right, TempoDialog};
+    fn t_on_an_entry_sets_its_tempo_and_its_sections() {
+        use crate::arrange_editor::{EntryTempoRow, TempoPlays};
+        use ArrangeKey::{Backspace, Down, Enter, Escape, Left, Right, TempoDialog, Up};
         let mut session: Session = arrange_session();
         // Rows: 0 start, 1 Intro, 2 Riff (key A major), 3 change line,
-        // 4 Riff, 5 Bridge.
-        // The first Riff, in A major of its own: Song Key from here puts a
-        // change line above it, and the Riff's own key goes.
+        // 4 Riff, 5 Bridge. The first Riff writes no tempo, and its section
+        // has none.
         select_row(&mut session, 2);
-        press(&mut session, &[KeyDialog, Down, Down, Down, Enter]);
-        let text: String = session.document().text().to_string();
-        assert!(
-            text.contains("  \"Intro\"  repeat 2\n  key A major\n  \"Riff\"\n"),
-            "{text}"
-        );
-        // Rows now: 0 start, 1 Intro, 2 change, 3 Riff, 4 change, 5 Riff,
-        // 6 Bridge. The second Riff's Song Tempo from here: the change line
-        // just above it takes the tempo and keeps its key.
-        select_row(&mut session, 5);
-        press(
-            &mut session,
-            &[TempoDialog, Down, Backspace, Backspace, Backspace],
-        );
+        press(&mut session, &[TempoDialog]);
+        let dialog = entry_tempo_dialog(&session);
+        assert_eq!(dialog.plays, TempoPlays::CurrentSongTempo);
+        assert_eq!(dialog.entry_tempo.text(), "");
+        assert_eq!(dialog.section_tempo.text(), "");
+        // ↓ to Entry Tempo, type 132; ↑ to Plays, ← ← to `entry`, Space;
+        // ↓ ↓ to Section Tempo, type 110; ↓ to Accept, Enter.
+        press(&mut session, &[Down]);
         session.type_text("132");
+        press(&mut session, &[Up, Left, Left]);
+        session.type_text(" ");
+        assert_eq!(entry_tempo_dialog(&session).plays, TempoPlays::Entry);
+        press(&mut session, &[Down, Down]);
+        session.type_text("110");
+        press(&mut session, &[Down]);
+        assert_eq!(entry_tempo_dialog(&session).focus, EntryTempoRow::Accept);
+        // Nothing is written before Accept.
+        assert_eq!(session.document().text(), ARRANGE);
         press(&mut session, &[Enter]);
         let text: String = session.document().text().to_string();
         assert!(
-            text.contains("  key E major  tempo 132 beats/min\n  \"Riff\"\n"),
+            text.contains("  \"Riff\"  key A major  tempo 132 beats/min\n"),
             "{text}"
         );
-        // The Intro follows the start: Song Tempo from here changes the
-        // start's tempo. Song Key from here is refused there, since the
-        // start's key transposes no entry.
+        assert!(
+            text.contains("section \"Riff\"  key G major\n  meter 4/4  tempo 110 beats/min\n"),
+            "{text}"
+        );
+        assert!(session.arrange().dialog.is_none());
+        session.handle(Command::Undo);
+        assert_eq!(session.document().text(), ARRANGE, "one step to undo");
+        // `entry` with no Entry Tempo: Accept asks for one.
         select_row(&mut session, 1);
-        press(
-            &mut session,
-            &[TempoDialog, Down, Down, Backspace, Backspace, Backspace],
-        );
-        session.type_text("104");
-        press(&mut session, &[Enter]);
-        let text: String = session.document().text().to_string();
-        assert!(
-            text.contains("  key G major  meter 4/4  tempo 104 beats/min\n"),
-            "{text}"
-        );
-        // The Bridge follows an entry: a new change line with the tempo
-        // alone.
-        select_row(&mut session, 6);
-        press(
-            &mut session,
-            &[TempoDialog, Down, Backspace, Backspace, Backspace],
-        );
-        session.type_text("96");
-        press(&mut session, &[Enter]);
-        let text: String = session.document().text().to_string();
-        assert!(
-            text.contains("  \"Riff\"\n  tempo 96 beats/min\n  \"Bridge\"\n"),
-            "{text}"
-        );
-        // Last, as its message stays up: Song Key from here on the Intro.
-        select_row(&mut session, 1);
-        session.handle(Command::Arrange(KeyDialog));
+        press(&mut session, &[TempoDialog, Left, Left]);
+        session.type_text(" ");
+        press(&mut session, &[Down, Down, Down]);
+        session.handle(Command::Arrange(Enter));
         assert_eq!(
-            entry_choices(&session).song_words.as_deref(),
-            Some("G major (no key line above)")
+            session.message().map(|message| message.text.as_str()),
+            Some("Type Entry Tempo.")
         );
-        for key in [Down, Down, Right, Enter] {
-            session.handle(Command::Arrange(key));
+        assert!(session.arrange().dialog.is_some());
+        session.handle(Command::Arrange(Escape));
+        // The Bridge's Section Tempo emptied: the section has no tempo of
+        // its own. ← → move between Accept and Cancel.
+        select_row(&mut session, 5);
+        // (The message above stays up until the next write.)
+        for moved in [TempoDialog, Down, Down, Backspace, Backspace, Down, Right] {
+            session.handle(Command::Arrange(moved));
         }
-        assert_eq!(
-            session.message().map(|message| message.kind),
-            Some(MessageKind::Problem)
+        assert_eq!(entry_tempo_dialog(&session).focus, EntryTempoRow::Cancel);
+        session.handle(Command::Arrange(Left));
+        press(&mut session, &[Enter]);
+        let text: String = session.document().text().to_string();
+        assert!(
+            text.contains("section \"Bridge\"\n  meter 3/4  key C major\n"),
+            "{text}"
         );
-        assert_eq!(session.document().text(), text, "nothing written");
-        session.handle(Command::Arrange(ArrangeKey::Escape));
+        // Cancel and Esc write nothing.
+        let before: String = text;
+        press(&mut session, &[TempoDialog, Down]);
+        session.type_text("50");
+        press(&mut session, &[Escape]);
+        assert_eq!(session.document().text(), before, "nothing written");
+    }
+
+    #[test]
+    fn k_on_an_entry_sets_what_it_plays_and_its_section_key() {
+        use crate::arrange_editor::{EntryKeyRow, KeyPlays};
+        use ArrangeKey::{Down, Enter, Escape, KeyDialog, Left, Right, Up};
+        let mut session: Session = arrange_session();
+        // Rows: 0 start, 1 Intro, 2 Riff (key A major), 3 change line,
+        // 4 Riff, 5 Bridge. The first Riff plays its own A major; its
+        // section is in G major; with no key line above, the current song
+        // key is the section's.
+        select_row(&mut session, 2);
+        press(&mut session, &[KeyDialog]);
+        let dialog = entry_key_dialog(&session);
+        assert_eq!(dialog.plays, KeyPlays::Entry);
+        assert_eq!(dialog.entry_key, Some(key("A major")));
+        assert_eq!(dialog.section_key, Some(key("G major")));
+        assert_eq!(dialog.current_song_key, Some(key("G major")));
+        // ↓ to Entry Key, Enter opens the grid on A major; ↓ F# minor, ↑
+        // back to A major (↑ again stays), → E major; Enter puts it on the
+        // line. Nothing is written yet.
+        press(&mut session, &[Down, Enter, Down, Up, Up, Right, Enter]);
+        let dialog = entry_key_dialog(&session);
+        assert_eq!(dialog.focus, EntryKeyRow::EntryKey);
+        assert_eq!(dialog.entry_key, Some(key("E major")));
+        assert_eq!(dialog.grid, None);
+        // ↓ to the Section Key: its grid stays in major, G → D. Esc first
+        // goes back to the line with nothing taken.
+        press(&mut session, &[Down, Enter, Right, Escape]);
+        assert_eq!(entry_key_dialog(&session).section_key, Some(key("G major")));
+        press(&mut session, &[Enter, Right, Enter]);
+        let dialog = entry_key_dialog(&session);
+        assert_eq!(dialog.focus, EntryKeyRow::SectionKey);
+        assert_eq!(dialog.section_key, Some(key("D major")));
+        assert_eq!(session.document().text(), ARRANGE, "nothing written yet");
+        // ↓ to Accept, Enter: both written as one step, the section's
+        // notes moved with its key, down a fourth.
+        session.handle(Command::Arrange(Down));
+        assert_eq!(entry_key_dialog(&session).focus, EntryKeyRow::Accept);
+        press(&mut session, &[Enter]);
+        let text: String = session.document().text().to_string();
+        assert!(text.contains("  \"Riff\"  key E major\n"), "{text}");
+        assert!(text.contains("section \"Riff\"  key D major\n"), "{text}");
+        assert!(
+            text.contains("  line \"Bass\"  | D2:h G1:h | A1:w |\n"),
+            "{text}"
+        );
+        assert!(session.arrange().dialog.is_none());
+        session.handle(Command::Undo);
+        assert_eq!(session.document().text(), ARRANGE, "one step to undo");
+        // Cancel, and Esc, write nothing: → → to `current_song_key`, then
+        // ↓ ↓ ↓ ↓ to Cancel.
+        press(
+            &mut session,
+            &[KeyDialog, Right, Right, Down, Down, Down, Down],
+        );
+        assert_eq!(entry_key_dialog(&session).focus, EntryKeyRow::Cancel);
+        // ← and → move between Cancel and Accept, side by side.
+        press(&mut session, &[Left]);
+        assert_eq!(entry_key_dialog(&session).focus, EntryKeyRow::Accept);
+        press(&mut session, &[Right]);
+        assert_eq!(entry_key_dialog(&session).focus, EntryKeyRow::Cancel);
+        press(&mut session, &[Enter]);
+        assert!(session.arrange().dialog.is_none());
+        press(&mut session, &[KeyDialog, Right, Right, Escape]);
+        assert!(session.arrange().dialog.is_none());
+        assert_eq!(session.document().text(), ARRANGE, "nothing written");
+        // Accepted, `current_song_key` (→ → to it, Space selects it): the
+        // entry's own key goes, `use_song_key` is written, and the Riff
+        // plays the song's starting key, G major (no key line is above it).
+        press(&mut session, &[KeyDialog, Right, Right]);
+        session.type_text(" ");
+        press(&mut session, &[Down, Down, Down]);
+        let dialog = entry_key_dialog(&session);
+        assert_eq!(dialog.plays, KeyPlays::CurrentSongKey);
+        assert_eq!(dialog.current_song_key, Some(key("G major")));
+        press(&mut session, &[Enter]);
+        assert!(
+            session
+                .document()
+                .text()
+                .contains("  \"Intro\"  repeat 2\n  \"Riff\"  use_song_key\n"),
+            "{}",
+            session.document().text()
+        );
+        assert_eq!(
+            session.timeline().entries[1].key.map(|key| key.to_string()),
+            Some(String::from("G major"))
+        );
+        // Up from Plays stays there; the Entry Key is none selected.
+        press(&mut session, &[KeyDialog, Up]);
+        let dialog = entry_key_dialog(&session);
+        assert_eq!(dialog.grid, None);
+        assert_eq!(dialog.entry_key, None, "None selected");
+        // `entry` selected with no entry key: Accept asks for one.
+        press(&mut session, &[Left, Left]);
+        session.type_text(" ");
+        press(&mut session, &[Down, Down, Down]);
+        assert_eq!(entry_key_dialog(&session).plays, KeyPlays::Entry);
+        session.handle(Command::Arrange(Enter));
+        assert_eq!(
+            session.message().map(|message| message.text.as_str()),
+            Some("Select Entry Key.")
+        );
+        assert!(session.arrange().dialog.is_some());
+        session.handle(Command::Arrange(Escape));
+    }
+
+    #[test]
+    fn a_new_section_starts_with_the_empty_bars_asked_for() {
+        use ArrangeKey::{Backspace, Down, Enter, NewSection};
+        let mut session: Session = arrange_session();
+        // N on the Bridge entry: a name, ↓ past the meter to Bars, 4 for 1,
+        // Enter: the section is written with four bars of rest in 4/4.
+        select_row(&mut session, 5);
+        press(&mut session, &[NewSection]);
+        session.type_text("Outro");
+        press(&mut session, &[Down, Down, Backspace]);
+        session.type_text("4");
+        press(&mut session, &[Enter]);
+        let text: &str = session.document().text();
+        assert!(
+            text.contains("  line \"Keys\"  | r:w | r:w | r:w | r:w |"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn the_sections_list_follows_the_composition() {
+        use crate::arrange_editor::{ArrangeTarget, FormField, KeyChoice};
+        use crate::arrangement::{ArrangeColumn, ArrangeRow};
+        use ArrangeKey::{
+            AddEntry, Delete, DeleteSection, Down, Enter, Escape, KeyDialog, Left, Right,
+            SectionSettings, Up,
+        };
+        let mut session: Session = arrange_session();
+        // Rows: 0 start, 1 Intro, 2 Riff, 3 change line, 4 Riff, 5 Bridge;
+        // then the sections: 6 Intro, 7 Riff, 8 Bridge.
+        let rows: Vec<ArrangeRow> = session.arrange_rows();
+        let ArrangeRow::Section(riff) = &rows[7] else {
+            panic!("row 7 is not a section: {:?}", rows[7]);
+        };
+        assert_eq!(riff.section_name, "Riff");
+        assert_eq!(riff.key_words.as_deref(), Some("G major"));
+        assert_eq!(riff.entry_count, 2);
+        assert_eq!(riff.bar_count, Some(2));
+        // Enter on a section's Key opens its settings form on the key; K
+        // does the same; S opens it on the name.
+        session.handle(Command::ArrangeClick {
+            target: ArrangeTarget::Cell {
+                row: 7,
+                column: ArrangeColumn::Key,
+            },
+            double: false,
+        });
+        let form_field = |session: &Session| match &session.arrange().dialog {
+            Some(ArrangeDialog::NewSection(form)) => form.field,
+            other => panic!("no settings form: {other:?}"),
+        };
+        assert_eq!(form_field(&session), FormField::Key);
+        press(&mut session, &[Escape, KeyDialog]);
+        assert_eq!(form_field(&session), FormField::Key);
+        press(&mut session, &[Escape, SectionSettings]);
+        assert_eq!(form_field(&session), FormField::Name);
+        // ↓ reaches Accept, then Cancel; ← back to Accept.
+        press(&mut session, &[Down, Down, Down, Down, Down]);
+        assert_eq!(form_field(&session), FormField::Accept);
+        press(&mut session, &[Down]);
+        assert_eq!(form_field(&session), FormField::Cancel);
+        press(&mut session, &[Left]);
+        assert_eq!(form_field(&session), FormField::Accept);
+        // The Key field opens the key grid: G major ↓ E minor, Enter puts it
+        // in the field; Esc then closes the form with nothing written.
+        press(&mut session, &[Up, Up, Up, Enter, Down, Enter]);
+        match &session.arrange().dialog {
+            Some(ArrangeDialog::NewSection(form)) => {
+                assert_eq!(form.key.map(KeyChoice::key), Some(key("E minor")));
+                assert_eq!(form.grid, None);
+            }
+            other => panic!("no settings form: {other:?}"),
+        }
+        press(&mut session, &[Escape]);
+        assert_eq!(session.document().text(), ARRANGE, "nothing written");
+        // E from the list adds the entry at the end of the song.
+        press(&mut session, &[AddEntry, Down, Enter]);
+        let text: String = session.document().text().to_string();
+        assert!(
+            text.contains("  \"Bridge\"\n  \"Intro\"\nsong_composition_close"),
+            "{text}"
+        );
+        session.handle(Command::Undo);
+        // Delete on a section row deletes nothing and says to use
+        // Shift+Delete, which asks; → to Cancel, Enter keeps it.
+        select_row(&mut session, 8);
+        session.handle(Command::Arrange(Delete));
+        assert_eq!(
+            session.message().map(|message| message.text.as_str()),
+            Some("Shift+Delete deletes a section.")
+        );
+        assert!(session.arrange().dialog.is_none());
+        for step in [DeleteSection, Right] {
+            session.handle(Command::Arrange(step));
+        }
+        assert!(matches!(
+            session.arrange().dialog,
+            Some(ArrangeDialog::ConfirmDeleteSection {
+                button: crate::arrange_editor::DeleteButton::Cancel,
+                ..
+            })
+        ));
+        // (The Shift+Delete message stays up until the next write.)
+        session.handle(Command::Arrange(Enter));
+        assert!(session.arrange().dialog.is_none());
+        assert!(session.document().text().contains("Bridge"), "kept");
+        // Delete again, ← back to Delete, Enter: the section and its
+        // entries go.
+        for step in [DeleteSection, Right, Left] {
+            session.handle(Command::Arrange(step));
+        }
+        press(&mut session, &[Enter]);
+        assert!(!session.document().text().contains("Bridge"));
+    }
+
+    #[test]
+    fn a_section_row_copies_and_moves_its_section() {
+        use ArrangeKey::{Duplicate, Enter, MoveRowDown, MoveRowUp};
+        let mut session: Session = arrange_session();
+        // The sections list: 6 Intro, 7 Riff, 8 Bridge. Alt+↓ on the Riff:
+        // it goes after the Bridge, and the cursor with it.
+        select_row(&mut session, 7);
+        press(&mut session, &[MoveRowDown]);
+        let text: String = session.document().text().to_string();
+        let riff: usize = text.find("section \"Riff\"").unwrap();
+        let bridge: usize = text.find("section \"Bridge\"").unwrap();
+        assert!(bridge < riff, "{text}");
+        assert_eq!(session.arrange().row, 8);
+        // Alt+↑ brings it back where it was.
+        press(&mut session, &[MoveRowUp]);
+        assert_eq!(session.document().text(), ARRANGE);
+        // D on the Riff asks a name, "Riff copy"; Enter writes the copy
+        // just after it, with no entry playing it. (Alt+↑ left the cursor
+        // on the Riff.)
+        assert_eq!(session.arrange().row, 7);
+        press(&mut session, &[Duplicate]);
+        assert!(matches!(
+            session.arrange().dialog,
+            Some(ArrangeDialog::CopySection { .. })
+        ));
+        press(&mut session, &[Enter]);
+        let text: String = session.document().text().to_string();
+        assert!(
+            text.contains(
+                "  line \"Bass\"  | G2:h C2:h | D2:w |\n\nsection \"Riff copy\"  key G major\n"
+            ),
+            "{text}"
+        );
+        assert!(!text.contains("  \"Riff copy\""), "no entry plays it");
+    }
+
+    #[test]
+    fn e_adds_an_entry_or_a_key_and_tempo_change() {
+        use ArrangeKey::{AddEntry, Down, Enter, Right, Up};
+        let mut session: Session = arrange_session();
+        // Rows: 0 start, 1 Intro, 2 Riff (key A major), 3 change line,
+        // 4 Riff, 5 Bridge. On the first Riff, E lists the change first,
+        // then the sections: ↓ to Intro, Enter adds it after the Riff.
+        select_row(&mut session, 2);
+        press(&mut session, &[AddEntry, Down, Enter]);
+        let text: String = session.document().text().to_string();
+        assert!(
+            text.contains("  \"Riff\"  key A major\n  \"Intro\"\n"),
+            "{text}"
+        );
+        session.handle(Command::Undo);
+        assert_eq!(session.document().text(), ARRANGE);
+        // An empty change line is refused.
+        select_row(&mut session, 2);
+        press(&mut session, &[AddEntry, Enter, Down, Down]);
+        session.handle(Command::Arrange(Enter));
+        assert_eq!(
+            session.message().map(|message| message.text.as_str()),
+            Some("Choose a key or type a tempo.")
+        );
+        // ↑ ↑ back to Key: Enter opens the grid on A major, → E major,
+        // Enter; ↓ to Tempo: 132; ↓ to Accept, Enter: the line goes after
+        // the Riff. (The refusal's message stays up until the write.)
+        for step in [Up, Up, Enter, Right, Enter, Down] {
+            session.handle(Command::Arrange(step));
+        }
+        session.type_text("132");
+        session.handle(Command::Arrange(Down));
+        press(&mut session, &[Enter]);
+        let text: String = session.document().text().to_string();
+        assert!(
+            text.contains("  \"Riff\"  key A major\n  key E major  tempo 132 beats/min\n"),
+            "{text}"
+        );
+        assert!(session.arrange().dialog.is_none());
     }
 
     #[test]

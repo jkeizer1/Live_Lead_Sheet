@@ -303,7 +303,8 @@ fn arrange_key(code: KeyCode, shift: bool, alt: bool, dialog: bool) -> Option<Ar
         // K is the key and T the tempo, with or without Shift.
         KeyCode::KeyK => Some(ArrangeKey::KeyDialog),
         KeyCode::KeyT => Some(ArrangeKey::TempoDialog),
-        KeyCode::KeyN => Some(ArrangeKey::NewSection),
+        // N, or Ins (from the sections list too), makes a new section.
+        KeyCode::KeyN | KeyCode::Insert => Some(ArrangeKey::NewSection),
         KeyCode::KeyE => Some(ArrangeKey::AddEntry),
         KeyCode::KeyD => Some(ArrangeKey::Duplicate),
         KeyCode::KeyM => Some(ArrangeKey::ToggleMute),

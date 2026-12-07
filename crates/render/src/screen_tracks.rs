@@ -50,7 +50,10 @@ pub fn draw(
     place: Option<TimelinePlace>,
 ) -> Result<(), RenderError> {
     let timeline: &Timeline = session.timeline();
-    let Some(entry) = timeline.entries.get(session.selection.entry) else {
+    // The entry playing, else the selected entry: during play the view
+    // follows the music from section to section.
+    let shown_entry: usize = place.map_or(session.selection.entry, |place| place.entry_index);
+    let Some(entry) = timeline.entries.get(shown_entry) else {
         return Ok(());
     };
     let left: f32 = area.left_x_pixels;
@@ -290,7 +293,8 @@ fn draw_bar(
     uncoupled: &[bool],
     shown: &[bool],
 ) -> Result<(), RenderError> {
-    let entry_index: usize = session.selection.entry;
+    // The entry shown: the one playing, else the selected one.
+    let entry_index: usize = place.map_or(session.selection.entry, |place| place.entry_index);
     let total_height: f32 = CHORD_ROW_UNITS * unit + lane_heights.iter().sum::<f32>();
     let bar_area: ScreenRect = rect(bar_left, row_top, bar_width - 0.2 * unit, total_height);
     if session.selection.contains_bar(entry_index, bar_index) {
