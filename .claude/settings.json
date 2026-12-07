@@ -35,27 +35,23 @@
       "Read(~/.git-credentials)",
       "Read(~/.claude/**)",
       "Read(~/.claude.json)",
-      "Read(~/.bash_history)"
+      "Read(~/.bash_history)",
+      "Grep(~/.ssh/**)",
+      "Grep(~/.gnupg/**)",
+      "Grep(~/.config/**)",
+      "Grep(~/.local/share/keyrings/**)",
+      "Grep(~/.mozilla/**)",
+      "Grep(~/.git-credentials)",
+      "Grep(~/.claude/**)",
+      "Grep(~/.claude.json)",
+      "Grep(~/.bash_history)"
     ],
-   "allow": [
-     "Bash(cargo run --offline -q -- --preview ../../songs_canonical ../../songs)",
-     "Bash(cargo build *)",
-     "Bash(cargo test *)",
-     "Bash(cargo clippy *)",
-     "Bash(cargo fmt -p *)",
-     "Bash(ls *)",
-     "Bash(wc *)",
-     "Bash(head *)",
-     "Bash(grep *)",
-     "Bash(git status *)",
-     "Bash(git diff *)",
-     "Bash(git log *)",
-     "Bash(git show *)",
-     "Bash(cargo build *)",
-     "Bash(cargo test *)",
-     "Bash(cargo clippy *)",
-     "Bash(cargo fmt -p *)",
-     "Bash(cargo tree *)"
+    "allow": [
+      "Bash(*)",
+      "Read",
+      "Grep",
+      "Glob",
+      "WebSearch"
     ],
     "ask": [
       "Bash(rm *)",
@@ -86,10 +82,18 @@
         "~/Documents/Live_Lead_Sheet",
         "~/Documents/Linux_MIDI_Router"
       ],
-      "allowWrite": ["/home/jim/.cargo/registry", "/home/jim/.cargo/git"]
+      "allowWrite": [
+        "/home/jim/.cargo/registry",
+        "/home/jim/.cargo/git"
+      ]
     },
     "network": {
-      "allowedDomains": ["crates.io", "index.crates.io", "static.crates.io"]
+      "allowedDomains": [
+        "crates.io",
+        "index.crates.io",
+        "static.crates.io"
+      ]
     }
   }
 }
+

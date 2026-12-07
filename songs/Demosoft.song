@@ -2,6 +2,7 @@
 # verse that plays twice. It names no port, channel or device; Demo.studio
 # says where each track goes.
 song "Demo"
+chord_numeral_standard key_dependent
 
 track "Clock"
   type clock_and_transport

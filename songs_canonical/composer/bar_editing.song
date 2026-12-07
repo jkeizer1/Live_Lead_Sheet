@@ -1,6 +1,7 @@
 # Read by crates/composer (session/edit_tests.rs, the tests of F3 bar editing).
 # One section per case, found by its name: lengths, rests, kept text (a comment, a function, repeat signs), bars, a second key, a track of rests not yet composed.
 song "Bar editing"
+chord_numeral_standard key_dependent
 
 track "Clock"
   type clock_and_transport

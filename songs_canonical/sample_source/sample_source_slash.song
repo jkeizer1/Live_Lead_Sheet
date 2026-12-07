@@ -1,6 +1,7 @@
 # Canonical test song: crates/song_text/tests/sample_source_plan.rs, tests `each_rhythm_element_samples_the_source_at_its_own_place` and `a_written_note_on_a_rhythm_line_plays_itself`. Studio: sample_source.studio.
 # Section 1: `?:q ?:q ?:q ?:q` over D2 A2 F2 D2 samples the source on each beat. Section 2: the written G3 twice, then `?:q ?:q` samples F2 and D2.
 song "Sample source slash"
+chord_numeral_standard key_dependent
 
 track "Clock"
   type clock_and_transport

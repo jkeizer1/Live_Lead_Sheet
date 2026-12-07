@@ -4,16 +4,16 @@ A live lead sheet for improvising: it plays a song (chords, rhythm, bass)
 to MIDI instruments and shows key, meter, chord names and voicings on a
 staff, with the bars ahead in view. Owner: Jim.
 
-## Read first
 
-- `docs/Concept/Concept Brief.md` — what and why.
-- `docs/Specifications/Experience Functional Specification.md` — the
-  numbered requirements (EFS-n.m). V1 is the leader only.
-- `docs/Architecture/Architecture.md` — principles (A-n), parts,
-  technology, decision record (D-n), development environment, next steps.
+## Reference docs (search first — never read whole files)
 
-When a requirement or decision is unclear, ask Jim. Do not invent
-behaviour the documents don't state.
+- `docs/Concept/Concept Brief.md` — product vision, scope, and rationale.
+- `docs/Specifications/Experience Functional Specification.md` — numbered requirements (`EFS-n.m`). V1 is the leader only.
+- `docs/Architecture/Architecture.md` — architectural principles (`A-n`), modules, 
+   allowed V1 crates ("Technology — V1"), and decision record (`D-n`).
+
+Do not preload these files at the start of a session. When a requirement or decision is unclear, search for the relevant section first; if still unclear, ask Jim. Do not invent behaviour the documents don't state.
+
 
 ## Focus
 
@@ -46,6 +46,15 @@ adapters), but do not build them.
 - **Editor Keys Cheat Sheet is Jim's primary reference.** Any change to a key or
   control updates `docs/Architecture/Editor Keys Cheat Sheet.md` in the same step
   (and bumps its revision), as for README.md. No proposal needed.
+
+- **Never use shell commands (`grep`, `sed`, `cat`, `head`, `find`) to read or search files.** 
+  Always use the built-in `Grep`, `Glob`, `Read`, and `Edit` tools. 
+  Reserve `Bash` strictly for `cargo` and read-only `git` commands.
+- **Never `Read` an entire file in `docs/` at once.** First use `Grep` to find 
+  the exact Markdown heading (`##`) or keyword, then use `Read` with `offset` and `limit`
+  to read only that section (50–100 lines). When updating `docs/` or
+  resolving `OPEN_QUESTION` blocks, spawn a subagent (`Agent` tool) to 
+  do the reading and editing so large Markdown files do not accumulate in the main session context.
 - **Never use `sudo` or install system packages.** If a package is
   needed, stop and give Jim the exact `apt` command, so he can take a
   Timeshift snapshot first and run it himself.
@@ -60,9 +69,6 @@ adapters), but do not build them.
   organisation or several people. Avoid single-author crates and
   abandonment risk, even at the cost of a higher crate count. A proposal
   states who maintains the crate and how widely it is used.
-- **Use with shell commands instead of the read tool** (`grep`,
-  `sed`, `cat`, `head`). Shell commands raise a permission prompt each
-  time; Read does not. Use Bash only for `cargo` and read-only `git`.
 - **Untracked dotfiles in Claude's `git status`** (`.bashrc`, `.profile`,
   `.gitconfig`, `.mcp.json`, `.vscode`, `.idea`, `.claude/…`) are sandbox
   placeholders, not in Jim's project. Ignore them; never report them.
@@ -103,7 +109,7 @@ adapters), but do not build them.
 - Don't re-organize documents without permission; example moving detail to an 
   appendix without permission.  
 - Write with a human reader in mind; not a machine; not in lawyer style
-- Once an decision is settled avoid attempting to enumerate and resolve outlier cases 
+- Once a decision is settled avoid attempting to enumerate and resolve outlier cases 
   unless they pose a risk (e.g. program crashes, disruptions to the player playing)
 - Perfection is the enemy of the good relative to documents; when Jim says to accept
   a limitation -> accept it. 

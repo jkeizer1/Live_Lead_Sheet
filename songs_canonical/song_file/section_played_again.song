@@ -1,6 +1,7 @@
 # Canonical test song: crates/song_text/src/song_file.rs, test `a_section_named_twice_in_the_composition_plays_twice`.
 # A and B are defined once; the composition plays A, B, A three times, B with repeat 0 (left out), then D. B writes 140 beats/min, which no entry asks for (use_section_tempo_default), so every entry plays the composition's 100.
 song "Sections played again"
+chord_numeral_standard key_dependent
 
 track "Clock"
   type clock_and_transport

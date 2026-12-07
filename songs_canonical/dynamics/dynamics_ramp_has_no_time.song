@@ -1,6 +1,7 @@
 # Canonical test song: crates/song_text/tests/dynamics_plan.rs reads this file.
 # A ramp with no length in a bar the other elements already fill: the loader must refuse it and say the ramp has no time.
 song "Dynamics ramp has no time"
+chord_numeral_standard key_dependent
 
 track "Clock"
   type clock_and_transport

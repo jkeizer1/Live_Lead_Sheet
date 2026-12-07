@@ -1,6 +1,7 @@
 # Canonical test song (deliberately wrong): crates/song_text/examples/song_notation_test/main.rs, case "a line for a track the song does not have".
 # The loader must refuse it with one message: "Drums" is not a track of the song.
 song "T"
+chord_numeral_standard key_dependent
 track "Clock"
  type clock_and_transport
 section "A"  key C major

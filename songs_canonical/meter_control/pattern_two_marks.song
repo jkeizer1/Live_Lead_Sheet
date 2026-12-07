@@ -1,6 +1,7 @@
 # Canonical test song (deliberately wrong): crates/song_text/tests/meter_control_plan.rs, test `pattern_two_marks`.
 # The meter_control line holds two mp marks. The loader must refuse it: one mp mark, which repeats to the end of the section by itself.
 song "T"
+chord_numeral_standard key_dependent
 track "Clock"
   type clock_and_transport
 track "Meter"

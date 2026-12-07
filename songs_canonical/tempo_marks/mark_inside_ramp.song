@@ -1,6 +1,7 @@
 # Canonical test song (deliberately wrong): crates/song_text/tests/tempo_marks_plan.rs, test `mark_inside_ramp`.
 # A tempo mark in a bar a ramp covers. The loader must refuse it: bar 2 is inside the 2_bars ramp that starts in bar 1.
 song "T"
+chord_numeral_standard key_dependent
 track "Clock"
   type clock_and_transport
 track "Keys"

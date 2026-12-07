@@ -1,6 +1,7 @@
 # Canonical test song (deliberately wrong): crates/song_text/tests/meter_control_plan.rs, test `pattern_meter_with_slash`.
 # The pattern is written with a slash, [3/4 5/4]. The loader must refuse it: write 3_4, with an underscore.
 song "T"
+chord_numeral_standard key_dependent
 track "Clock"
   type clock_and_transport
 track "Meter"

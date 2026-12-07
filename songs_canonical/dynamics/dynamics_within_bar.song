@@ -4,6 +4,7 @@
 #   cargo run --release -p song_text --example song_play_test -- \
 #     songs_canonical/dynamics/dynamics_within_bar.song songs_canonical/dynamics/dynamics.studio
 song "Dynamics within a bar"
+chord_numeral_standard key_dependent
 
 track "Clock"
   type clock_and_transport

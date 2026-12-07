@@ -4,6 +4,7 @@
 #   cargo run --release -p song_text --example song_play_test -- \
 #     songs_canonical/function_form/function_form.song songs_canonical/function_form/function_form.studio
 song "Function form cases"
+chord_numeral_standard key_dependent
 
 track "Clock"
   type clock_and_transport

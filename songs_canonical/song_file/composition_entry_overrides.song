@@ -1,6 +1,7 @@
 # Canonical test song: crates/song_text/src/song_file.rs, test `a_composition_entry_may_change_key_and_tempo`.
 # One section "Riff" is played three times: as written, in D major at 120 beats/min, then again with no override (the override held for one entry, so it is back in C major at 100 beats/min).
 song "Entry overrides"
+chord_numeral_standard key_dependent
 
 track "Clock"
   type clock_and_transport

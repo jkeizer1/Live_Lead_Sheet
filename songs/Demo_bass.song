@@ -3,6 +3,7 @@
 # Demo.studio. If every note gets its gate here, the missing gates in
 # Demo.song come from notes that touch.
 song "Demo_bass"
+chord_numeral_standard key_dependent
 
 track "Clock"
   type clock_and_transport

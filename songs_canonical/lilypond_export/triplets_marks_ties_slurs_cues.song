@@ -1,6 +1,7 @@
 # Canonical test song (valid): crates/lilypond_export/src/score.rs, test `triplets_marks_ties_slurs_cues`.
 # A triplet, a slurred note, a tie, a fermata and a cue.
 song "T"
+chord_numeral_standard key_dependent
 track "Clock"
   type clock_and_transport
 track "Manual"

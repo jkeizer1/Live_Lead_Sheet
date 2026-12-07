@@ -2,6 +2,7 @@
 # loads it and expects the loader to refuse it with one message.
 # The mistake: A rest on a source line: a source holds notes, it does not rest.
 song "Sample source cases"
+chord_numeral_standard key_dependent
 
 track "Clock"
   type clock_and_transport

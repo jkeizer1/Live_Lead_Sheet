@@ -62,16 +62,9 @@ Changing a section's meter barely works today. The work:
 - Song Notation section 5 and the Data Model: add `use_song_key`. One
   document at a time, with Jim's yes on each wording (CLAUDE.md).
 - Song Notation Q35, revised 6 Dec: remove the rule that a key override
-  keeps major or minor. On hold at Jim's request until F1 and K are
-  debugged. It was never a technical limit: `composer/src/mode_section.rs`
-  already moves every note to its scale step in the other mode and maps
-  each chord to its degree there, but it writes the result as a new
-  section's text. The work: do the same mapping in the song reader's
-  transposition, while the song is read (as a same-mode override already
-  moves notes), so an override or a key line may change major or minor
-  with no copy; then drop the same-mode refusals, the new-section path and
-  its notice from the K dialog, and carry it into Song Notation, the Data
-  Model and the Editor Draft, one document at a time.
+  keeps major or minor. Dec 7 - See revisions to Song_Notation regarding
+  mandatory numeral standard and the specification modal transpositions.
+
 
 ## 4. How Jim wants to work today
 

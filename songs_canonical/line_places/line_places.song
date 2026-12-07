@@ -1,6 +1,7 @@
 # Read by crates/song_text (src/line_places.rs, the tests of where each element of a line is composed).
 # One section per case, found by its name: single elements and a rest, a repeat group, a function group and a function written again, tempo marks in bars.
 song "Line places"
+chord_numeral_standard key_dependent
 
 track "Clock"
   type clock_and_transport

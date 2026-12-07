@@ -1,6 +1,7 @@
 # Canonical test song (valid): crates/song_text/src/song_file.rs, test `the_composition_tempo_keeps_its_beats_per_minute_across_meters`.
 # No section writes a tempo: the composition's 120 beats/min applies to each (4/4 q 120, 3/4 q 120, 6/8 dotted q 120 = q 180, 4/4 q 120).
 song "T"
+chord_numeral_standard key_dependent
 track "Clock"
   type clock_and_transport
 track "Keys"

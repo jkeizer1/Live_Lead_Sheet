@@ -5,6 +5,7 @@
 #   cargo run --release -p song_text --example song_play_test -- \
 #     songs_canonical/legato_mark/legato_mark.song songs_canonical/legato_mark/legato_mark.studio
 song "Legato mark cases"
+chord_numeral_standard key_dependent
 
 track "Clock"
   type clock_and_transport

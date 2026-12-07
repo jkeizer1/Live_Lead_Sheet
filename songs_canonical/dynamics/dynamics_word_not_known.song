@@ -1,6 +1,7 @@
 # Canonical test song: crates/song_text/tests/dynamics_plan.rs reads this file.
 # A dynamics line with a word that is not a level: the loader must refuse it and list the marks that exist.
 song "Dynamics word not known"
+chord_numeral_standard key_dependent
 
 track "Clock"
   type clock_and_transport

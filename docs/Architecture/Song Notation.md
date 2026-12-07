@@ -1,5 +1,10 @@
 # Live Lead Sheet — Song Notation
 
+Revision 38 — 7 Dec 2026 (Q42 closed: a key change between major and minor keeps a note that already sounds the target step, maps chords outside the scale by their root, is made in the key dialog, and edits go to a section in its own key)
+
+Revision 37 — 7 Dec 2026 Addresses Mode Changes without Copy; see "An override may be major or minor, whatever the section's own mode." and 
+"Chord numerals in a minor key" updated specifications.
+
 Revision 36 — 6 Dec 2026 (Q35 revised: a key override may be major or minor whatever the section's mode, each note on its scale step, no copy; the specification text is still to follow)
 
 Revision 35 — 5 Dec 2026 (Q41: an entry plays its own tempo, else with `use_section_tempo_default` its section's, else the current song tempo; the count-in plays the current song tempo)
@@ -588,8 +593,13 @@ song_composition_close
 ```
 
 
-**Chord numerals in a minor key.** A numeral (`III`, `VI`, `bVII`) names a
-step of a scale on the key's tonic. In a minor key two practices count
+**Chord numerals in a minor key.** 
+
+Every song declares `chord_numeral_standard` once, on the line after `song` (`key_dependent` or `major_referential`),
+so a major section overridden to a minor key in `song_composition` has a defined standard.
+A song that omits the line is refused, and the message says to add it.
+
+A numeral (`III`, `VI`, `bVII`) names a step of a scale on the key's tonic. In a minor key two practices count
 that step differently, so a song that writes numerals in a minor key says
 which, once, on the line after `song`:
 
@@ -603,11 +613,6 @@ which, once, on the line after `song`:
   `bVII`.
 - The chords on steps 1, 2, 4 and 5, and the leading-tone chord (`vii°`),
   are written the same in both.
-- The line applies to every section of the song. A song in major keys, and
-  a song of notes only, need no line. A song with a minor key that writes
-  numerals and omits the line is refused, and the message says to add it.
-
-
 
 
 ### Tracks and their types
@@ -813,12 +818,36 @@ key changes, as standard notation requires.
     override's. `notes midi_note` lines do not move. The song file never
     changes and no copy of the section is made, so an edit of the section
     is heard in every song composition entry that names it.
-  - **An override keeps major or minor.** It changes the tonic only: a
-    major section is overridden with a major key, a minor section with a
-    minor key. A section overridden with the other mode is refused, e.g.
-    `"Verse" is in C major. Its key override must be major too, e.g. E major.`
-    Playing a section in the other mode needs a section of its own; the
-    editor makes one (Editor Draft, F1).
+
+
+**An override may be major or minor, whatever the section's own mode.**
+
+  When an entry (or a key line above it) overrides a section with a key of the other mode,
+  the section is transposed in two steps while the song is read: first to the target
+  key's tonic in the section's original mode (to the nearest tonic, up or down;
+  a tritone goes down), then between major and natural minor at that tonic:
+
+   - **Pitched notes (`notes pitched`):** 
+      Each note moves to the same scale step (1 to 7)
+      in the target key's natural scale, keeping any chromatic 
+      alteration (`F#4` on step 4 in C major becomes `F#4` on step 4 in C minor).
+      When moving from minor to major, a raised sixth or seventh step 
+      (such as `A♮` or `B♮` in C minor) maps to the natural sixth or seventh step of 
+      the major scale (`A♮` or `B♮` in C major) rather than double-sharpening it.
+   - **Chord numerals:**
+       Each diatonic chord moves to the chord on the same
+       scale step of the target natural scale (pure natural minor:
+      `I` ↔ `i`, `ii` ↔ `ii°`, `iii` ↔ `♭III`, `IV` ↔ `iv`, `V` ↔ `v`, `vi` ↔ `♭VI`,
+      `vii°` ↔ `♭VII`, keeping sevenths and extensions on the new quality:
+      `IM7` ↔ `i7`, `ii7` ↔ `iiø7`, `V7` ↔ `v7`). The clef places the resulting
+      chord in the target key and keeps it in the register it moved 
+      to (section 4, "Where a chord is placed").
+   - **In the editor:**
+      Moving a section's own key across modes
+      (`K` and `F` in F2) applies the same mapping and rewrites the section's
+      notes and numerals in the file, using the song's `chord_numeral_standard`
+      to spell the new numerals.
+
   - To change the key or the tempo for everything that follows, write
     `key` and `tempo` on a line of their own between entries (as `key E
     major  tempo 140 beats/min` above). Every entry below that line takes
@@ -1990,6 +2019,23 @@ composition entry play at: the song's, its section's, or its own?
   count-in plays at the tempo of the entry after it, so it counts the
   music's tempo.
 - Jim, 5 Dec 2026: the count-in plays the song's tempo.
+
+**Q42 (CLOSED, Jim, 7 Dec 2026):** When a key changes between major and minor, what happens to the notes and chords that section 5 does not cover, which editor sets a section's own key in the other mode, and where may a musician edit a section that an entry plays in the other mode?
+- **Conclusion (Jim, 7 Dec 2026):**
+  - **Where the mode changes.** The key dialog, shared across the editors, may set any key, major or minor, for an entry or as a section's own key, and the section is transposed to it. When the mode differs, the major ↔ natural minor rules of section 5 apply to the section's notes and chord numerals. There is no F2 key for changing the mode: `K` and `F` in F2 move the Section Key by a semitone or a fifth and keep its major or minor.
+  - **A note that already sounds the target scale's step keeps its pitch**, in both directions. B♮ in C minor is B in C major. B♭ in C major (a blue seventh) is B♭ in C minor, not B𝄫. E♮ in C minor (a Picardy third) is E in C major, not E♯. Any other chromatic note keeps its alteration on its step: F♯ in C major is F♯ in C minor. This includes the rule for a raised sixth or seventh already in section 5.
+  - **A chord outside the source scale** keeps its kind and its root's distance from the tonic, and is written on its step with the song's `chord_numeral_standard`. `V7` in C minor (G7) is `V7` in C major. `bVII` in C major (B♭ major) is B♭ major in C minor, written `VII` or `bVII` as the standard says. A chord of the source scale follows the table in section 5, pure natural minor, with no exception for the dominant: `V` ↔ `v`, `V7` ↔ `v7`.
+  - **Edits go to a section in its own key.** F3 may draw a section in the key of an entry of the other mode (a `Transposition:` line under `Section Key:`), for looking and listening. Typing or pasting notes or chords in that view is refused, with a short message saying to edit the section in its Section Key. Copying out of such a view takes the section's notes as composed.
+  - **Every song file declares the standard.** On 7 Dec 2026 every song (the canonical songs and the musician's songs) was given `chord_numeral_standard key_dependent` on the line after `song`, and a new song is made with that line.
+- Context: Revision 37 lets a key override be major or minor, whatever the section's own mode. Each pitched note moves to its scale step keeping its alteration, and each chord of the source scale moves to the chord on the same step of the target scale. It names `K` and `F` in F2 as the editor's way to move a section's own key across modes. A survey of the code on 7 Dec 2026 found four gaps:
+  - `K` and `F` in F2 never change the mode. Only the key dialog and the section settings form in F1 can give a section a key of the other mode, and the dialog then made a copy of the section.
+  - Keeping the alteration of a lowered third, sixth or seventh going into minor needs a double flat, which the notation does not write, so the song would be refused when it loads.
+  - Chords outside the source scale were not covered.
+  - The editor's copy code kept `V` and `V7` unchanged going into minor.
+- Why edits go to the section in its own key: the move into the other mode is not one-to-one. In a C minor view of a C major section, the section's B shows as B♭, and so does its B♭. Only B♯ would show as B♮. A B♮ typed in that view (the leading tone, common in minor) therefore has no plain note in the C major section that shows as B♮. Chords behave the same way: a `V7` typed in the view would come back as `v7`. Same-mode views reverse exactly and are not affected.
+- Options considered for edits in a view of the other mode: (a) refuse typing and pasting there, with a message; (b) write back through the reverse mapping and accept that the view may then show another note than the one typed; (c) write back whatever note reproduces what was typed (B♮ → B♯), which puts strange spellings, and sometimes double sharps, in the section. Jim chose (a).
+- Still to do: carry the conclusion into the specifications, one document at a time: Song Notation section 5 (the "In the editor" bullet names `K` and `F` in F2; the key-line bullet still says a key line must keep its major or minor; the rules above for altered notes and for chords outside the scale), Editor Keys Cheat Sheet (the entry key dialog's copy of a section in the other mode), and Editor Draft ("A key override in F1").
+- Raised 7 Dec 2026, while planning the cross-mode transposition after Song Notation Revision 37.
 
 ### Deferred (Jim, 11 Nov 2026)
 

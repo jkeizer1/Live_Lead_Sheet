@@ -1,6 +1,7 @@
 # Canonical test song: crates/song_text/tests/minor_key.rs reads this file and expects exactly this content.
 # A song in C minor and then A minor whose parts are notes: it loads and plans; each section's key is a minor key.
 song "Minor key notes"
+chord_numeral_standard key_dependent
 
 track "Clock"
   type clock_and_transport

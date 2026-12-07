@@ -1,6 +1,7 @@
 # Canonical test song (valid): crates/note_spelling/src/spelled_line.rs, test `five_in_a_quarter`.
 # Five eighth-note-sized notes in one quarter (fitQ): the spelling cannot draw it and must say so.
 song "T"
+chord_numeral_standard key_dependent
 track "Clock"
   type clock_and_transport
 track "Keys"

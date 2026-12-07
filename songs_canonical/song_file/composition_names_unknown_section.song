@@ -1,6 +1,7 @@
 # Canonical test song (deliberately wrong): crates/song_text/src/song_file.rs, test `a_composition_entry_must_name_a_defined_section`.
 # The song_composition names "B", which no section defines. The loader must refuse it and say "B" is not a section of this song.
 song "Unknown section"
+chord_numeral_standard key_dependent
 
 track "Clock"
   type clock_and_transport

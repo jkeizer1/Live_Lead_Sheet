@@ -1,6 +1,7 @@
 # Canonical test song (deliberately wrong): crates/song_text/tests/meter_control_plan.rs, test `pattern_with_end`.
 # The mp mark is followed by _end. The loader must refuse it: nothing follows the closing bracket, since the pattern repeats to the end of the section by itself.
 song "T"
+chord_numeral_standard key_dependent
 track "Clock"
   type clock_and_transport
 track "Meter"

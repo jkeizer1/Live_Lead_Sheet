@@ -1,6 +1,7 @@
 # crates/composer/src/song_settings.rs, tests in that file (every settings edit starts from this song).
 # A valid song: clock, a mono Beat, a lead poly Keys, a mono Bass and a Cues track, two sections.
 song "Settings base"
+chord_numeral_standard key_dependent
 
 track "Clock"
   type clock_and_transport

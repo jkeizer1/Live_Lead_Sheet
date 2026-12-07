@@ -1,6 +1,7 @@
 # Read by crates/composer (voice_lines.rs, test a_missing_voice_line_is_added_as_rests).
 # The count-in lacks the Keys and Bass lines, the Verse the Beat and Bass lines; the editor adds them as rests.
 song "Missing voice lines"
+chord_numeral_standard key_dependent
 
 track "Clock"
   type clock_and_transport

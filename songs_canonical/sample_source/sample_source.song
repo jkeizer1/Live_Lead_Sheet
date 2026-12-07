@@ -7,6 +7,7 @@
 #   cargo run --release -p song_text --example song_play_test -- \
 #     songs_canonical/sample_source/sample_source.song songs_canonical/sample_source/sample_source.studio
 song "Sample source"
+chord_numeral_standard key_dependent
 
 track "Clock"
   type clock_and_transport

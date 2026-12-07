@@ -1,6 +1,7 @@
 # Canonical test song (valid): crates/note_spelling/src/spelled_line.rs, test `triplets`.
 # Two triplets and a quarter note in one bar.
 song "T"
+chord_numeral_standard key_dependent
 track "Clock"
   type clock_and_transport
 track "Keys"

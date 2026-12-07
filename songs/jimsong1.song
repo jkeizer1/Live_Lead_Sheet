@@ -2,6 +2,7 @@
 # NT Preset Nov7
 
 song "Nov7 General Testing"
+chord_numeral_standard key_dependent
 
 track "Clock"
   type clock_and_transport

@@ -1,6 +1,7 @@
 # crates/composer/src/repair.rs, tests in that file: a_clean_pair_has_no_problems.
 # A valid song, read together with clean.studio.
 song "Repair test"
+chord_numeral_standard key_dependent
 
 track "Clock"
   type clock_and_transport

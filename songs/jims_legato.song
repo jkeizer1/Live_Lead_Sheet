@@ -6,6 +6,7 @@
 # cargo run --release -p song_text --example song_play_test -- songs/jims_legato.song songs/jims_legato.studio
 
 song "Nov 12 General Testing"
+chord_numeral_standard key_dependent
 
 track "Clock"
   type clock_and_transport

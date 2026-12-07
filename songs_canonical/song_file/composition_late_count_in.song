@@ -1,6 +1,7 @@
 # Canonical test song (deliberately wrong): crates/song_text/src/song_file.rs, test `a_count_in_is_only_allowed_on_the_first_section_played`.
 # "Intro" has a count-in but is not the first section played. The loader must refuse it.
 song "Late count-in"
+chord_numeral_standard key_dependent
 
 track "Clock"
   type clock_and_transport

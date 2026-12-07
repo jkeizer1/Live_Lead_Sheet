@@ -1,6 +1,7 @@
 # Read by crates/composer (mode_section.rs, test `a_major_section_is_copied_into_a_minor_key_by_scale_step`).
 # "Verse" in C major: chords I ii7 V7 vi, a bass with M3, M6, M7 and the chromatic A4, a beat on a MIDI note track. The second entry is to play it in A minor.
 song "Other mode"
+chord_numeral_standard key_dependent
 
 track "Clock"
   type clock_and_transport

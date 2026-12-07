@@ -1,6 +1,7 @@
 # Canonical test song (deliberately wrong): crates/song_text/tests/tempo_marks_plan.rs, test `tempo_without_unit`.
 # A tempo mark with no unit. The loader must refuse it: the unit beats/min is written.
 song "T"
+chord_numeral_standard key_dependent
 track "Clock"
   type clock_and_transport
 track "Keys"

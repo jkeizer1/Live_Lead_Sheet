@@ -1,6 +1,6 @@
 # song_notation_test
 
-Revision 8 — 4 Dec 2026 (no short forms: every element writes its colon and length; `/` repeats a chord only)
+Revision 10 — 7 Dec 2026 (every song declares `chord_numeral_standard`)
 
 ## What it proves
 
@@ -69,3 +69,4 @@ seventh, and where it sits on the staff) are worked out in `song_play_test`.
 - Revision 8, 4 Dec 2026: Song Notation Revision 33 removed the short forms. The canonical bad songs write every other element in full, so each still gives its one message; "a first note with no length" now reads `"I" has no length. Write it after a colon, e.g. I:q`.
 - Revision 7, 27 Nov 2026: tracks declare `notes pitched` or `notes midi_note` and the program prints it; the canonical songs write pitched lines as intervals (Song Notation Revision 29), so the expected line numbers moved down by the inserted `notes` lines.
 - Revision 9, 5 Dec 2026: Song Notation Revision 34 names the notes. The canonical songs write named notes in place of intervals and no `tonic_octave`; every section but the count-in writes a key. The expected messages are unchanged.
+- Revision 10, 7 Dec 2026: every song declares `chord_numeral_standard` (Song Notation Revision 37). The canonical songs write `chord_numeral_standard key_dependent` on the line after `song`, so the expected line numbers below it moved down by one.

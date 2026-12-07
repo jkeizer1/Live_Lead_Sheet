@@ -3,6 +3,7 @@
 # cargo run --release -p song_text --example song_play_test -- ~/Documents/Live_Lead_Sheet/songs/Nov15SameAgain/Nov15SameAgain.song ~/Documents/Live_Lead_Sheet/songs/Nov15SameAgain/Nov15SameAgain.studio
 
 song "Same Again Test"
+chord_numeral_standard key_dependent
 
 track "Clock"
   type clock_and_transport

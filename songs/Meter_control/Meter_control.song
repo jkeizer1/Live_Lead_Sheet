@@ -6,6 +6,7 @@
 #   cargo run --release -p song_text --example song_play_test -- \
 #     songs/Meter_control/Meter_control.song songs/Meter_control/Meter_control.studio
 song "Meter control"
+chord_numeral_standard key_dependent
 
 track "Clock"
   type clock_and_transport

@@ -1,6 +1,7 @@
 # Read by crates/composer (song_source, edits, timeline, session tests) and by the editor's layout preview.
 # A small song with a count-in, a coupled verse, a chorus reused in D major, and an uncoupled bridge.
 song "Composer demo"
+chord_numeral_standard key_dependent
 
 track "Clock"
   type clock_and_transport

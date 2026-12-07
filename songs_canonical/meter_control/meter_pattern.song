@@ -4,6 +4,7 @@
 #   cargo run --release -p song_text --example song_play_test -- \
 #     songs_canonical/meter_control/meter_pattern.song songs_canonical/meter_control/meter_pattern.studio
 song "Meter pattern cases"
+chord_numeral_standard key_dependent
 
 track "Clock"
   type clock_and_transport

@@ -1,6 +1,7 @@
 # Canonical test song (deliberately wrong): crates/song_text/src/song_file.rs, test `an_entry_writes_a_tempo_or_the_section_tempo_default_not_both`.
 # The entry "Riff" writes both a tempo and use_section_tempo_default. The loader must refuse it at the entry (line 19) and say to keep one.
 song "Tempo and section tempo default"
+chord_numeral_standard key_dependent
 
 track "Clock"
   type clock_and_transport

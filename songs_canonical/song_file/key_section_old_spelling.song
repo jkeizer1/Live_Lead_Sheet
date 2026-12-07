@@ -1,6 +1,7 @@
 # Canonical test song (deliberately wrong): crates/song_text/src/song_file.rs, test `key_section_is_refused_with_the_new_spelling`.
 # The entry "Riff" writes key section, the spelling before use_section_key_default. The loader must refuse it at the entry (line 19) and give the new spelling.
 song "Key section old spelling"
+chord_numeral_standard key_dependent
 
 track "Clock"
   type clock_and_transport

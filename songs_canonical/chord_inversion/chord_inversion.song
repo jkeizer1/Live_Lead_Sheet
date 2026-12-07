@@ -4,6 +4,7 @@
 #   cargo run --release -p song_text --example song_play_test -- \
 #     songs_canonical/chord_inversion/chord_inversion.song songs_canonical/chord_inversion/chord_inversion.studio
 song "Chord inversion cases"
+chord_numeral_standard key_dependent
 
 track "Clock"
   type clock_and_transport

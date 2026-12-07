@@ -378,9 +378,9 @@ fn a_length_a_mark_a_tie_or_a_rest_on_a_source_is_refused() {
         let errors: Vec<String> = errors_of(file_name, text);
         assert_eq!(errors.len(), 1, "{file_name}: {errors:?}");
         assert!(errors[0].contains(expected), "{file_name}: {}", errors[0]);
-        // The source line is line 16 of each of these files.
+        // The source line is line 18 of each of these files.
         assert!(
-            errors[0].starts_with(&format!("{file_name} line 17:")),
+            errors[0].starts_with(&format!("{file_name} line 18:")),
             "{}",
             errors[0]
         );

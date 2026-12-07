@@ -936,27 +936,25 @@ mod tests {
     }
 
     #[test]
-    fn the_numeral_standard_is_added_changed_and_removed() {
-        let with: String =
-            set_numeral_standard(BASE, &source(), Some(NumeralStandard::KeyDependent)).unwrap();
+    fn the_numeral_standard_is_changed_and_changed_back() {
+        // The base song declares key_dependent, as every song does.
         assert_eq!(
-            reads(&with).numeral_standard(),
+            reads(BASE).numeral_standard(),
             Some(NumeralStandard::KeyDependent)
         );
-        let changed: String = set_numeral_standard(
-            &with,
-            &SongSource::read(&with),
-            Some(NumeralStandard::MajorReferential),
-        )
-        .unwrap();
+        let changed: String =
+            set_numeral_standard(BASE, &source(), Some(NumeralStandard::MajorReferential)).unwrap();
         assert_eq!(
             reads(&changed).numeral_standard(),
             Some(NumeralStandard::MajorReferential)
         );
-        let without: String =
-            set_numeral_standard(&changed, &SongSource::read(&changed), None).unwrap();
-        assert_eq!(reads(&without).numeral_standard(), None);
-        assert_eq!(without, BASE);
+        let back: String = set_numeral_standard(
+            &changed,
+            &SongSource::read(&changed),
+            Some(NumeralStandard::KeyDependent),
+        )
+        .unwrap();
+        assert_eq!(back, BASE);
     }
 
     #[test]

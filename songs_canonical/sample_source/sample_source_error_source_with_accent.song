@@ -2,6 +2,7 @@
 # loads it and expects the loader to refuse it with one message.
 # The mistake: A source chord given an accent mark (I>): a source takes none.
 song "Sample source cases"
+chord_numeral_standard key_dependent
 
 track "Clock"
   type clock_and_transport

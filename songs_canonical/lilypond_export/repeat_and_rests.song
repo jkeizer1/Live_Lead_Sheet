@@ -1,6 +1,7 @@
 # Canonical test song (valid): crates/lilypond_export/src/score.rs, test `repeat_and_rests`.
 # A section repeated twice in 3/8 with one chord line; the Bass has no line and rests.
 song "T"
+chord_numeral_standard key_dependent
 track "Clock"
   type clock_and_transport
 track "Manual"

@@ -1,6 +1,7 @@
 # Canonical test song (valid): crates/lilypond_export/src/score.rs, test `compound_meter`.
 # 6/8 at 60 beats/min: the beat is a dotted quarter note.
 song "T"
+chord_numeral_standard key_dependent
 track "Clock"
   type clock_and_transport
 track "Manual"

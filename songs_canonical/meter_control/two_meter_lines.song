@@ -1,6 +1,7 @@
 # Canonical test song (deliberately wrong): crates/song_text/tests/meter_control_plan.rs, test `two_meter_lines`.
 # A section with two meter_control lines. The loader must refuse it: a section has one.
 song "T"
+chord_numeral_standard key_dependent
 track "Clock"
   type clock_and_transport
 track "Meter"

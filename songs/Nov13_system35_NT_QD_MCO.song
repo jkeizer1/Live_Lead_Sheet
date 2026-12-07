@@ -2,6 +2,7 @@
 # cargo run --release -p song_text --example song_play_test -- songs/Nov13_system35_NT_QD.song songs/Nov13_system35_NT_QD.studio
 
 song "System35 Testing"
+chord_numeral_standard key_dependent
 
 track "Clock"
   type clock_and_transport

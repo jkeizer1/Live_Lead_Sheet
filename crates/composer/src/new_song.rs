@@ -54,6 +54,7 @@ pub fn new_song_files(name: &str) -> Result<NewSongFiles, String> {
     let song_text: String = format!(
         "# {name}: a new song. Song settings (F6) manages its tracks and its studio.\n\
          song \"{name}\"\n\
+         chord_numeral_standard key_dependent\n\
          \n\
          track \"Clock\"\n\
          \x20 type clock_and_transport\n\
@@ -109,6 +110,11 @@ mod tests {
         let files = new_song_files("Blue Bossa").unwrap();
         let song = parse_song("Blue Bossa.song", &files.song_text);
         assert!(song.is_ok(), "{song:?}");
+        // Every song declares how its chord numerals are counted.
+        assert_eq!(
+            song.ok().and_then(|song| song.numeral_standard()),
+            Some(vocabulary::numeral_standard::NumeralStandard::KeyDependent)
+        );
         let studio = parse_studio("Blue Bossa.studio", &files.studio_text).unwrap();
         assert_eq!(studio.name(), "Blue Bossa studio");
         assert!(files.router_text.contains("name = \"Blue Bossa\""));

@@ -6,6 +6,7 @@
 #   cargo run --release -p song_text --example song_play_test -- \
 #     songs/Tempo_marks/Tempo_marks.song songs/Tempo_marks/Tempo_marks.studio
 song "Tempo marks"
+chord_numeral_standard key_dependent
 
 track "Clock"
   type clock_and_transport

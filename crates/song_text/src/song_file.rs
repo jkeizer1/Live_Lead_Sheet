@@ -1909,7 +1909,7 @@ mod tests {
             "../../../songs_canonical/song_file/undeclared_track.song"
         ));
         assert_eq!(errors.len(), 1);
-        assert!(errors[0].contains("test.song line 17:"));
+        assert!(errors[0].contains("test.song line 18:"));
         assert!(errors[0].contains("\"Drums\" is not a track of the song"));
     }
 
@@ -1958,7 +1958,7 @@ mod tests {
         // A third error follows (section "S" has no usable line, as track "A"
         // failed): the two track mistakes come first.
         assert!(errors.len() >= 2, "{errors:?}");
-        assert!(errors[0].contains("test.song line 8:"));
+        assert!(errors[0].contains("test.song line 9:"));
         assert!(errors[1].contains("\"bass_synth\" is not a track type"));
     }
 
@@ -2019,7 +2019,7 @@ mod tests {
             "../../../songs_canonical/song_file/section_tempo_default_on_a_section.song"
         ));
         assert_eq!(errors.len(), 1, "{errors:?}");
-        assert!(errors[0].starts_with("test.song line 14:"), "{errors:?}");
+        assert!(errors[0].starts_with("test.song line 15:"), "{errors:?}");
         assert!(
             errors[0].contains("use_section_tempo_default belongs on a song composition entry"),
             "{errors:?}"
@@ -2032,7 +2032,7 @@ mod tests {
             "../../../songs_canonical/song_file/entry_tempo_and_section_tempo_default.song"
         ));
         assert_eq!(errors.len(), 1, "{errors:?}");
-        assert!(errors[0].starts_with("test.song line 19:"), "{errors:?}");
+        assert!(errors[0].starts_with("test.song line 20:"), "{errors:?}");
         assert!(
             errors[0].contains("an entry writes either a tempo or use_section_tempo_default"),
             "{errors:?}"
@@ -2294,7 +2294,7 @@ mod tests {
             "../../../songs_canonical/song_file/key_line_other_mode.song"
         ));
         assert_eq!(errors.len(), 1, "{errors:?}");
-        assert!(errors[0].starts_with("test.song line 21:"), "{errors:?}");
+        assert!(errors[0].starts_with("test.song line 22:"), "{errors:?}");
         assert!(
             errors[0].contains("write use_section_key_default"),
             "{errors:?}"
@@ -2307,7 +2307,7 @@ mod tests {
             "../../../songs_canonical/song_file/section_key_default_on_a_section.song"
         ));
         assert_eq!(errors.len(), 1, "{errors:?}");
-        assert!(errors[0].starts_with("test.song line 14:"), "{errors:?}");
+        assert!(errors[0].starts_with("test.song line 15:"), "{errors:?}");
         assert!(
             errors[0].contains("use_section_key_default belongs on a song composition entry"),
             "{errors:?}"
@@ -2320,7 +2320,7 @@ mod tests {
             "../../../songs_canonical/song_file/tonic_octave_removed.song"
         ));
         assert_eq!(errors.len(), 1, "{errors:?}");
-        assert!(errors[0].starts_with("test.song line 17:"), "{errors:?}");
+        assert!(errors[0].starts_with("test.song line 18:"), "{errors:?}");
         assert!(
             errors[0].contains("tonic_octave is no longer written"),
             "{errors:?}"
@@ -2333,7 +2333,7 @@ mod tests {
             "../../../songs_canonical/song_file/key_section_old_spelling.song"
         ));
         assert_eq!(errors.len(), 1, "{errors:?}");
-        assert!(errors[0].starts_with("test.song line 19:"), "{errors:?}");
+        assert!(errors[0].starts_with("test.song line 20:"), "{errors:?}");
         assert!(
             errors[0].contains("key section is now written use_section_key_default"),
             "{errors:?}"
@@ -2346,7 +2346,7 @@ mod tests {
             "../../../songs_canonical/song_file/section_key_override_and_default.song"
         ));
         assert_eq!(errors.len(), 1, "{errors:?}");
-        assert!(errors[0].starts_with("test.song line 19:"), "{errors:?}");
+        assert!(errors[0].starts_with("test.song line 20:"), "{errors:?}");
         assert!(
             errors[0].contains(
                 "an entry writes one of key, use_section_key_default or use_song_key, not two"
@@ -2363,7 +2363,7 @@ mod tests {
         assert_eq!(errors.len(), 1, "{errors:?}");
         assert_eq!(
             errors[0],
-            "test.song line 20: \"Riff\" is in C major. Its key override must be major too, \
+            "test.song line 21: \"Riff\" is in C major. Its key override must be major too, \
              e.g. A major"
         );
     }
@@ -2373,7 +2373,7 @@ mod tests {
         let errors: Vec<String> = errors_of(include_str!(
             "../../../songs_canonical/song_file/track_without_notes.song"
         ));
-        assert!(errors[0].starts_with("test.song line 8:"), "{errors:?}");
+        assert!(errors[0].starts_with("test.song line 9:"), "{errors:?}");
         assert!(errors[0].contains("Add notes pitched"), "{errors:?}");
     }
 
@@ -2383,7 +2383,7 @@ mod tests {
             "../../../songs_canonical/song_file/section_without_key.song"
         ));
         assert_eq!(errors.len(), 1, "{errors:?}");
-        assert!(errors[0].starts_with("test.song line 14:"), "{errors:?}");
+        assert!(errors[0].starts_with("test.song line 15:"), "{errors:?}");
         assert!(errors[0].contains("has no key. Add its key"), "{errors:?}");
     }
 
@@ -2393,7 +2393,7 @@ mod tests {
             "../../../songs_canonical/song_file/count_in_with_key.song"
         ));
         assert_eq!(errors.len(), 1, "{errors:?}");
-        assert!(errors[0].starts_with("test.song line 19:"), "{errors:?}");
+        assert!(errors[0].starts_with("test.song line 20:"), "{errors:?}");
         assert!(errors[0].contains("takes the song's key"), "{errors:?}");
     }
 
@@ -2404,7 +2404,7 @@ mod tests {
         ));
         assert_eq!(errors.len(), 1, "{errors:?}");
         assert!(
-            errors[0].starts_with("test.song line 15:")
+            errors[0].starts_with("test.song line 16:")
                 && errors[0].contains("\"P5\" is an interval. Notes are named now"),
             "{errors:?}"
         );
@@ -2544,7 +2544,7 @@ mod tests {
         ));
         // The refused track leaves its section without a line: a second
         // message follows from the first, so only the first is checked.
-        assert!(errors[0].starts_with("test.song line 12:"), "{}", errors[0]);
+        assert!(errors[0].starts_with("test.song line 13:"), "{}", errors[0]);
         assert!(errors[0].contains("+8va"), "{}", errors[0]);
     }
 
@@ -2608,7 +2608,7 @@ mod tests {
         ] {
             let errors: Vec<String> = errors_of(text);
             assert_eq!(errors.len(), 1, "{written}: {errors:?}");
-            assert!(errors[0].starts_with("test.song line 16:"), "{}", errors[0]);
+            assert!(errors[0].starts_with("test.song line 17:"), "{}", errors[0]);
         }
     }
 
@@ -2654,7 +2654,7 @@ mod tests {
         ));
         assert_eq!(errors.len(), 1, "{errors:?}");
         // Reported at the section's line, where the meter and tempo meet.
-        assert!(errors[0].starts_with("test.song line 15:"), "{}", errors[0]);
+        assert!(errors[0].starts_with("test.song line 16:"), "{}", errors[0]);
     }
 
     #[test]
@@ -2663,7 +2663,7 @@ mod tests {
             "../../../songs_canonical/song_file/meter_15_8.song"
         ));
         assert_eq!(errors.len(), 1, "{errors:?}");
-        assert!(errors[0].starts_with("test.song line 16:"), "{}", errors[0]);
+        assert!(errors[0].starts_with("test.song line 17:"), "{}", errors[0]);
         assert!(errors[0].contains("15/8 is not read yet"), "{}", errors[0]);
     }
 
@@ -2698,7 +2698,7 @@ mod tests {
             "../../../songs_canonical/song_file/grouping_not_filling_the_bar.song"
         ));
         assert_eq!(errors.len(), 1, "{errors:?}");
-        assert!(errors[0].starts_with("test.song line 11:"), "{}", errors[0]);
+        assert!(errors[0].starts_with("test.song line 12:"), "{}", errors[0]);
         assert!(
             errors[0].contains("the grouping 2+2+2 adds up to 6 pulses, but a bar of 7/8 has 7"),
             "{}",
@@ -2712,7 +2712,7 @@ mod tests {
             "../../../songs_canonical/song_file/grouping_not_numbers.song"
         ));
         assert_eq!(errors.len(), 1, "{errors:?}");
-        assert!(errors[0].starts_with("test.song line 12:"), "{}", errors[0]);
+        assert!(errors[0].starts_with("test.song line 13:"), "{}", errors[0]);
         assert!(
             errors[0].contains("\"2+x\" is not a grouping"),
             "{}",
@@ -2777,7 +2777,7 @@ mod tests {
     fn repeat_sign_error(text: &str) -> String {
         let errors: Vec<String> = errors_of(text);
         assert_eq!(errors.len(), 1, "{errors:?}");
-        assert!(errors[0].starts_with("test.song line 13:"), "{}", errors[0]);
+        assert!(errors[0].starts_with("test.song line 14:"), "{}", errors[0]);
         errors[0].clone()
     }
 
@@ -2886,7 +2886,7 @@ mod tests {
     fn euclid_error(text: &str) -> String {
         let errors: Vec<String> = errors_of(text);
         assert_eq!(errors.len(), 1, "{errors:?}");
-        assert!(errors[0].starts_with("test.song line 17:"), "{}", errors[0]);
+        assert!(errors[0].starts_with("test.song line 18:"), "{}", errors[0]);
         errors[0].clone()
     }
 
@@ -2943,13 +2943,13 @@ mod tests {
 
     #[test]
     fn a_mistake_in_a_continuation_names_its_own_text_line() {
-        // Bar 3, on line 16, is short; the message counts bars along the line.
+        // Bar 3, on line 19, is short; the message counts bars along the line.
         let errors: Vec<String> = errors_of(include_str!(
             "../../../songs_canonical/song_file/continuation_bar_short.song"
         ));
         assert_eq!(errors.len(), 1, "{errors:?}");
         assert!(
-            errors[0].starts_with("test.song line 18: line \"Keys\": bar 3 is 4/4 and short"),
+            errors[0].starts_with("test.song line 19: line \"Keys\": bar 3 is 4/4 and short"),
             "{}",
             errors[0]
         );
@@ -2957,23 +2957,23 @@ mod tests {
 
     #[test]
     fn bars_not_under_a_line_are_refused() {
-        // Before any line in the section (line 17).
+        // Before any line in the section (line 18).
         let errors: Vec<String> = errors_of(include_str!(
             "../../../songs_canonical/song_file/bars_before_any_line.song"
         ));
         assert_eq!(errors.len(), 1, "{errors:?}");
         assert!(
-            errors[0].starts_with("test.song line 17: bars with no line above them"),
+            errors[0].starts_with("test.song line 18: bars with no line above them"),
             "{}",
             errors[0]
         );
-        // After a setting (line 19), which ends the line above it.
+        // After a setting (line 20), which ends the line above it.
         let errors: Vec<String> = errors_of(include_str!(
             "../../../songs_canonical/song_file/bars_after_a_setting.song"
         ));
         assert_eq!(errors.len(), 1, "{errors:?}");
         assert!(
-            errors[0].starts_with("test.song line 19: bars with no line above them"),
+            errors[0].starts_with("test.song line 20: bars with no line above them"),
             "{}",
             errors[0]
         );

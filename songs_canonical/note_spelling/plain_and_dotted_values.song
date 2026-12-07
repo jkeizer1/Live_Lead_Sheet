@@ -1,6 +1,7 @@
 # Canonical test song (valid): crates/note_spelling/src/spelled_line.rs, test `plain_and_dotted_values`.
 # Plain and dotted values over two bars: a quarter, a dotted eighth, a sixteenth, a half; then a whole note.
 song "T"
+chord_numeral_standard key_dependent
 track "Clock"
   type clock_and_transport
 track "Keys"

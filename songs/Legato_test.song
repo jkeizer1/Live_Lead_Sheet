@@ -10,6 +10,7 @@
 #   cargo run --release -p song_text --example song_play_test -- \
 #     songs/Legato_test.song songs/Demo.studio
 song "Legato test"
+chord_numeral_standard key_dependent
 
 track "Clock"
   type clock_and_transport

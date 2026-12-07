@@ -1,6 +1,7 @@
 # Canonical test song (valid): crates/lilypond_export/src/score.rs, test `voice_layers`.
 # Three voice layers on the Manual; layers 1 and 2 share the upper staff, layer 3 lies below middle C.
 song "T"
+chord_numeral_standard key_dependent
 track "Clock"
   type clock_and_transport
 track "Manual"

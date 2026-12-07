@@ -1,6 +1,7 @@
 # Read by crates/composer (session/edit_tests.rs, test a_new_section_is_composed_from_its_rests).
 # A section as F1's N makes it: one bar of rest on the lead, no line yet for the bass or the beat, and no chord anywhere.
 song "New section"
+chord_numeral_standard key_dependent
 
 track "Clock"
   type clock_and_transport

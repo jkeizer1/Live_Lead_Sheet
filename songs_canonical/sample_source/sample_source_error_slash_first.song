@@ -1,6 +1,7 @@
 # Canonical test song: crates/song_text/tests/sample_source_plan.rs, test `a_slash_on_a_rhythm_line_is_refused`.
 # The loader must refuse it: a / repeats a chord only, never a rhythm element, and the message says to write ?:q again.
 song "Sample source slash first"
+chord_numeral_standard key_dependent
 
 track "Clock"
   type clock_and_transport

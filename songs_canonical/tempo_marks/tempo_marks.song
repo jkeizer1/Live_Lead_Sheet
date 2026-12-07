@@ -4,6 +4,7 @@
 #   cargo run --release -p song_text --example song_play_test -- \
 #     songs_canonical/tempo_marks/tempo_marks.song songs_canonical/tempo_marks/tempo_marks.studio
 song "Tempo mark cases"
+chord_numeral_standard key_dependent
 
 track "Clock"
   type clock_and_transport

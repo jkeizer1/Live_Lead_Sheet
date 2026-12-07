@@ -1,6 +1,7 @@
 # Canonical test song (deliberately wrong): crates/song_text/tests/tempo_marks_plan.rs, test `ramp_over_no_bars`.
 # A ramp over 0_bars. The loader must refuse it: a ramp that takes no bars never moves.
 song "T"
+chord_numeral_standard key_dependent
 track "Clock"
   type clock_and_transport
 track "Keys"

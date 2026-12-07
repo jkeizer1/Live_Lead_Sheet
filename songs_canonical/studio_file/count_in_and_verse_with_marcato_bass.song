@@ -6,6 +6,7 @@
 #
 # A one-bar count-in, then a two-bar verse played twice.
 song "Song test count-in and verse"
+chord_numeral_standard key_dependent
 
 track "Clock"
   type clock_and_transport

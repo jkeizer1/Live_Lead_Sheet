@@ -1,6 +1,7 @@
 # Canonical test song (deliberately wrong): crates/song_text/tests/tempo_marks_plan.rs, test `ramp_past_section_end`.
 # A ramp of 3 bars in bar 3 of a 4-bar section. The loader must refuse it: it needs bars 3 to 5 and the section has 2 left.
 song "T"
+chord_numeral_standard key_dependent
 track "Clock"
   type clock_and_transport
 track "Keys"

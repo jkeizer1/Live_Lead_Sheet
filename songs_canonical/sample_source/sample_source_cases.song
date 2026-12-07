@@ -4,6 +4,7 @@
 # its section and bars. Studio: sample_source.studio. Change a copy in
 # songs/, not this file.
 song "Sample source cases"
+chord_numeral_standard key_dependent
 
 track "Clock"
   type clock_and_transport

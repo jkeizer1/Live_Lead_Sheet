@@ -1,6 +1,7 @@
 # Read by crates/composer (voice_lines.rs, tests a_missing_voice_line_is_added_as_rests and a_complete_song_is_left_as_it_is).
 # missing_voice_lines.song as the editor completes it: every voice track has a line in every section.
 song "Missing voice lines"
+chord_numeral_standard key_dependent
 
 track "Clock"
   type clock_and_transport

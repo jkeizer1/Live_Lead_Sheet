@@ -1,6 +1,7 @@
 # Canonical test song (deliberately wrong): crates/song_text/tests/meter_control_plan.rs, test `pattern_length_not_multiple`.
 # The pattern [3_4 5_4] is two bars and the section is three. The loader must refuse it: the section's length must be a multiple of the pattern's.
 song "T"
+chord_numeral_standard key_dependent
 track "Clock"
   type clock_and_transport
 track "Meter"
