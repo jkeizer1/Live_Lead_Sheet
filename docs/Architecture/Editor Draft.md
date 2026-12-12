@@ -1,5 +1,11 @@
 # Live Lead Sheet — Editor, first draft
 
+Revision 14 — 12 Dec 2026 (B Alt+Ins: a bar inside a repeat, before its first bar)
+
+Revision 13 — 12 Dec 2026 (a new sample source bar holds the clef's default note, now built)
+
+Revision 12 — 12 Dec 2026 (bars: every line together, new bars, and repeat signs as bars are inserted, duplicated and deleted)
+
 Revision 11 — 7 Dec 2026 (an entry's modifiers; the section as composed or an entry as it plays; keys of either mode, no copy)
 
 A first working editor and player screen, built as a fast sprint to be tried,
@@ -126,6 +132,23 @@ the top, with repeats written out so each entry is as wide as it plays, is
 always shown: every
 entry as wide as it lasts, on a lane coloured by its key, with the playhead
 (EFS-1.2).
+
+**Bars.** A section's bars are the same in every line, so the bar keys
+(Editor Cheat Sheet, "Bars") change every line of the section together; to
+change one line's bars only, copy and paste. Every line must have the same
+repeat signs; where they differ, the bar keys refuse and name the two lines.
+A new bar is rests. A sample source line cannot hold rests, so there a new
+bar is the clef's default note: the section's tonic placed by the clef (Song
+Notation, section 4) on a pitched track, the note on the clef's middle line
+on a MIDI note track (B4 treble, D3 bass); another source bar is copied in to
+change it. In a repeat, the repeat signs are written in the text of the
+repeat's first and last bars, so they move when those bars change. A bar
+inserted or duplicated after the repeat's last bar takes the closing sign. A
+bar inserted before the repeat's first bar stands before the opening sign,
+outside the repeat. With B Alt+Ins it is inside instead, and the opening sign
+moves to it. When the repeat's first or last bar is deleted, its sign moves to
+the bar now at that end; when its only bar is deleted, the signs are deleted
+with it.
 
 **Browsing is free.** Moving through a library shows the row applied to the
 selected bars at once, rendered as the song would be, marked PREVIEW. Nothing

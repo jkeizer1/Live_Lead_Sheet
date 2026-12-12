@@ -1,0 +1,89 @@
+# Canonical test song (valid): no automated test yet; drawn by the render example screen_preview (song=songs_canonical/f3_marks/f3_marks.song mode=3 entry=N) for the F3 marks review.
+# Every mark Song Notation defines, one bar per mark where possible, one section per family: articulations, ties, chord repeat and octave shifts, octave signs, dynamics levels, dynamics ramps, cues, tempo marks, repeat signs.
+song "F3 marks"
+chord_numeral_standard key_dependent
+
+track "Clock"
+  type clock_and_transport
+
+track "Keys"
+  type poly_voice
+  notes pitched
+  clef grand
+  lead
+
+track "Bass"
+  type mono_voice
+  notes pitched
+  clef bass
+
+track "Cues"
+  type cue_control
+  cue "Go"        destination "SQ-1"  start
+  cue "Keys hit"  destination track "Keys"  note 36 velocity 100
+
+# Bars: 1 accent, 2 marcato, 3 softer, 4 still softer, 5 staccato, 6 legato, 7 fermata (on a note and on a rest), 8 marks together.
+section "Articulations"
+  key C major  meter 4/4  tempo 100 beats/min
+  line "Keys"  | E4:q> G4:q> C5:q> I:q> | E4:q>> G4:q>> C5:q>> I:q>> | E4:q< G4:q< C5:q< I:q< | E4:q<< G4:q<< C5:q<< I:q<< | E4:q' G4:q' C5:q' I:q' | E4:q_ F4:q_ G4:q_ A4:q | C5:h^ r:h^ | C5:q>' C5:q>>_ D5:q E5:q>^ |
+  line "Bass"  | C2:q> E2:q> G2:q> C3:q> | C2:q>> E2:q>> G2:q>> C3:q>> | C2:q< E2:q< G2:q< C3:q< | C2:q<< E2:q<< G2:q<< C3:q<< | C2:q' E2:q' G2:q' C3:q' | C2:q_ D2:q_ E2:q_ F2:q | G2:h^ r:h^ | C2:q>' C2:q>>_ D2:q E2:q>^ |
+
+# Bars: 1 a tie inside the bar, 2 into 3 a tie across the barline, 4 a chord tied inside the bar, 5 into 6 a chord tied across the barline.
+section "Ties"
+  key C major  meter 4/4  tempo 100 beats/min
+  line "Keys"  | C5:h~ C5:h | r:h G4:h~ | G4:q r:q r:h | I:h~ I:h | r:h V:h~ | V:q r:q r:h |
+  line "Bass"  | C2:h~ C2:h | r:h G2:h~ | G2:q r:q r:h | C2:h~ C2:h | r:h G2:h~ | G2:q r:q r:h |
+
+# Bars: 1 the chord again with /, 2 / carried over the barline, 3 / with its own marks, 4 an octave up in the brackets, 5 an octave down in the brackets.
+section "Chords"
+  key C major  meter 4/4  tempo 100 beats/min
+  line "Keys"  | I:q /:q /:q /:q | /:w | IV:q /:q> /:e' /:e r:q | vi:h vi[+P8]:h | V7:h V7[-P8]:h |
+
+# Bars: 1 plain, 2 +8va at the bar's start, 3 still under it, 4 -8va, 5 loco, 6 +8va then loco inside one bar.
+section "Octave signs"
+  key C major  meter 4/4  tempo 100 beats/min
+  line "Keys"  | C5:w | +8va C5:w | E5:w | -8va C4:w | loco C4:w | E5:q +8va E5:q E5:q loco E5:q |
+  line "Bass"  | C2:w | C2:w | C2:w | -8va C2:w | loco C2:w | C2:q -8va C2:q C2:q loco C2:q |
+
+# Bars: one level each, pp to ff.
+section "Dynamics levels"
+  key C major  meter 4/4  tempo 100 beats/min
+  line "Keys"  | I:w | I:w | I:w | I:w | I:w | I:w |
+  line "Keys"  dynamics  | pp:w | p:w | mp:w | mf:w | f:w | ff:w |
+
+# Bars: 1 p, 2 a crescendo over the bar, 3 f, 4 a diminuendo over the bar, 5 p, 6 pp < ff inside one bar, 7 ff > pp inside one bar, 8 a crescendo over the second half, ending on 9 at ff.
+section "Dynamics ramps"
+  key C major  meter 4/4  tempo 100 beats/min
+  line "Keys"  | I:q /:q /:q /:q | I:q /:q /:q /:q | I:q /:q /:q /:q | I:q /:q /:q /:q | I:q /:q /:q /:q | I:q /:q /:q /:q | I:q /:q /:q /:q | I:q /:q /:q /:q | I:w |
+  line "Keys"  dynamics  | p:w | <:w | f:w | >:w | p:w | pp < ff | ff > pp | mf:h <:h | ff:w |
+
+# Bars: 1 a cue to a device, 2 none, 3 a cue to a device and a cue to the Keys track (drawn above the Keys staff), 4 none.
+section "Cues"
+  key C major  meter 4/4  tempo 100 beats/min
+  line "Keys"  | I:w | IV:w | V:w | I:w |
+  line "Cues"  | "Go":w | r:w | "Go":h "Keys hit":h | r:w |
+
+# Bars: 1 plain, 2 a tempo change, 3 holds it, 4 a ramp over two bars, 5 inside the ramp, 6 holds its end.
+section "Tempo marks"
+  key C major  meter 4/4  tempo 100 beats/min
+  line "Keys"  | I:w | tempo 130 beats/min IV:w | V:w | tempo 110 ramp_to 140 beats/min 2_bars I:w | IV:w | V:w |
+  line "Bass"  | C2:w | F2:w | G2:w | C2:w | F2:w | G2:w |
+
+# Bars: 1 plain, 2 and 3 inside |% %| (twice), 4 inside |%3 %| (three times), 5 plain. Plays 8 bars.
+section "Repeat signs"
+  key C major  meter 4/4  tempo 100 beats/min
+  line "Keys"  | I:w |% IV:w | V:w %|%3 vi:w %| I:w |
+  line "Bass"  | C2:w |% F2:w | G2:w %|%3 A2:w %| C2:w |
+
+song_composition
+  key C major  meter 4/4  tempo 100 beats/min
+  "Articulations"
+  "Ties"
+  "Chords"
+  "Octave signs"
+  "Dynamics levels"
+  "Dynamics ramps"
+  "Cues"
+  "Tempo marks"
+  "Repeat signs"
+song_composition_close

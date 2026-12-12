@@ -1,0 +1,54 @@
+# Canonical test song: crates/composer/src/composed_bars.rs, tests `each_bar_as_played_names_its_composed_bar` and `lines_with_different_repeat_signs_are_named`; crates/composer/src/session/edit_tests.rs, tests `the_selection_steps_through_a_repeated_passage_once`, `a_selection_stops_at_the_repeat_sign`, `a_bar_added_next_to_a_repeated_bar_is_inside_the_signs`, `repeated_bars_duplicated_stay_inside_the_signs`, `a_new_sample_source_bar_holds_the_clefs_default_note`, `a_repeated_bar_moves_inside_its_repeat_and_not_across_a_sign` and `a_repeated_bar_removed_hands_its_sign_on_or_takes_the_group`; crates/app/src/key_map.rs, the key map tests (the song gives them a session to press keys in).
+# One section per case: no repeat signs, one group played twice, a group played three times, two groups back to back, lines whose repeat signs differ, and sampled lines (a new source bar holds the clef's default note).
+song "Composed bars"
+chord_numeral_standard key_dependent
+
+track "Clock"
+  type clock_and_transport
+
+track "Keys"
+  type poly_voice
+  notes pitched
+  clef treble
+  lead
+
+track "Bass"
+  type mono_voice
+  notes pitched
+  clef bass
+
+section "Plain"  key C major  meter 4/4
+  line "Keys"  | I:w | V:w |
+  line "Bass"  | C2:w | G2:w |
+
+section "One group"  key C major  meter 4/4
+  line "Keys"  |% I:w | V:w %| IV:w |
+  line "Bass"  |% C2:w | G2:w %| F2:w |
+
+section "Three plays"  key C major  meter 4/4
+  line "Keys"  | I:w |%3 IV:w %| V:w |
+  line "Bass"  | C2:w |%3 F2:w %| G2:w |
+
+section "Back to back"  key C major  meter 4/4
+  line "Keys"  |% I:w %|%3 V:w %|
+  line "Bass"  |% C2:w %|%3 G2:w %|
+
+section "Lines differ"  key C major  meter 4/4
+  line "Keys"  |% I:w %|
+  line "Bass"  | C2:w | C2:w |
+
+section "Sampled"  key C major  meter 4/4
+  line "Keys"  sample_source  | vi | IV |
+  line "Keys"                 | ?:w | ?:w |
+  line "Bass"  sample_source  | A2 | F2 |
+  line "Bass"                 | ?:w | ?:w |
+
+song_composition
+  key C major  meter 4/4  tempo 100 beats/min
+  "Plain"
+  "One group"
+  "Three plays"
+  "Back to back"
+  "Lines differ"
+  "Sampled"
+song_composition_close

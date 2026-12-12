@@ -8,7 +8,7 @@
 
 use composer::arrange_editor::ArrangeKey;
 use composer::note_edits::{BaseValue, LengthKey, MarkKey};
-use composer::session::{Command, EntryKey, Mode, Pane, Session, TextEntry, Zoom};
+use composer::session::{Command, EntryKey, Mode, Operator, Pane, Session, TextEntry, Zoom};
 use composer::session_music::Step;
 use winit::keyboard::{KeyCode, ModifiersState};
 
@@ -68,9 +68,17 @@ pub fn action_for(code: KeyCode, modifiers: ModifiersState, session: &Session) -
             _ => {}
         }
     }
+    // A letter (B, S) waits for the key that says what to do; any other key
+    // ends the wait and is not acted on.
+    if let Some(operator) = session.operator() {
+        return operator_key(operator, code, shift, alt).map(Action::Session);
+    }
     let in_section_editor: bool = session.mode == Mode::SectionEditor && session.pane == Pane::Main;
     if in_section_editor && let Some(found) = section_editor_key(code, shift, control, alt) {
         return command(found);
+    }
+    if in_section_editor && unused_in_section_editor(code, shift, control, alt) {
+        return None;
     }
     if control {
         return match code {
@@ -147,26 +155,88 @@ pub fn action_for(code: KeyCode, modifiers: ModifiersState, session: &Session) -
         KeyCode::KeyA => command(Command::CycleAccent),
         KeyCode::KeyR => command(Command::ToggleRest),
         KeyCode::KeyC => command(Command::ConvertLineForm),
-        KeyCode::KeyB => command(Command::BassFromRoots),
+        // Shift+B: plain B, in the Section Editor, names the bars.
+        KeyCode::KeyB if shift => command(Command::BassFromRoots),
         KeyCode::KeyN => command(Command::NewSectionFromProgression),
         KeyCode::KeyL => Some(Action::LoopEntry),
         _ => None,
     }
 }
 
-/// The Section Editor's own keys (Editor Cheat Sheet, "Bar editing in
-/// F3"). Plain key: the note; Alt: the bar; Ctrl: the section. The mark
-/// keys are where a US keyboard has them.
-fn section_editor_key(code: KeyCode, shift: bool, control: bool, alt: bool) -> Option<Command> {
-    if control && alt {
-        return match code {
+/// Keys the Section Editor no longer uses that would reach a key of another
+/// mode: Shift+D and Alt+D the D that duplicates the selected entry, Shift+[
+/// and Shift+] the [ and ] that change an entry's plays, Alt+Left/Right the
+/// plain arrows. In F3 they do nothing; Alt+Up/Down still move an octave.
+fn unused_in_section_editor(code: KeyCode, shift: bool, control: bool, alt: bool) -> bool {
+    !control
+        && ((shift
+            && matches!(
+                code,
+                KeyCode::KeyD | KeyCode::BracketLeft | KeyCode::BracketRight
+            ))
+            || (alt && !matches!(code, KeyCode::ArrowUp | KeyCode::ArrowDown)))
+}
+
+/// The keys that may follow B or S in the Section Editor (Editor Cheat
+/// Sheet, "Bars"). A modifier pressed on its own leaves the letter waiting;
+/// any other key ends the wait and is not acted on.
+fn operator_key(operator: Operator, code: KeyCode, shift: bool, alt: bool) -> Option<Command> {
+    if matches!(
+        code,
+        KeyCode::ShiftLeft
+            | KeyCode::ShiftRight
+            | KeyCode::ControlLeft
+            | KeyCode::ControlRight
+            | KeyCode::AltLeft
+            | KeyCode::AltRight
+            | KeyCode::SuperLeft
+            | KeyCode::SuperRight
+    ) {
+        return None;
+    }
+    if code == KeyCode::Escape {
+        return Some(Command::EndOperator { escape: true });
+    }
+    let found: Option<Command> = match operator {
+        Operator::Bars => match code {
             KeyCode::ArrowLeft => Some(Command::MoveBars(-1)),
             KeyCode::ArrowRight => Some(Command::MoveBars(1)),
+            KeyCode::Insert if alt => Some(Command::InsertBarIntoRepeat),
+            KeyCode::Insert => Some(Command::InsertBar { before: shift }),
+            KeyCode::Delete => Some(Command::DeleteBars),
+            KeyCode::KeyD => Some(Command::DuplicateBars),
+            KeyCode::KeyR => Some(Command::RepeatSigns),
+            // + with or without Shift, as F1's plays.
+            KeyCode::Equal | KeyCode::NumpadAdd => Some(Command::RepeatGroupPlays(1)),
+            KeyCode::Minus | KeyCode::NumpadSubtract => Some(Command::RepeatGroupPlays(-1)),
             _ => None,
-        };
+        },
+        Operator::Section => match code {
+            KeyCode::ArrowLeft => Some(Command::StepSection(-1)),
+            KeyCode::ArrowRight => Some(Command::StepSection(1)),
+            KeyCode::Enter | KeyCode::NumpadEnter => Some(Command::AskSectionSettings),
+            _ => None,
+        },
+    };
+    Some(found.unwrap_or(Command::EndOperator { escape: false }))
+}
+
+/// The Section Editor's own keys (Editor Cheat Sheet, "Bar editing in
+/// F3"). Plain key: the note; Ctrl: the bar; B and S name the bars and the
+/// section for the key after them. The mark keys are where a US keyboard
+/// has them.
+fn section_editor_key(code: KeyCode, shift: bool, control: bool, alt: bool) -> Option<Command> {
+    // No F3 key of its own takes Alt: Alt+Up/Down move an octave in every
+    // mode, and the others do nothing here (`unused_in_section_editor`).
+    if alt && !control {
+        return None;
     }
-    if control {
+    if control && !alt {
         return match code {
+            KeyCode::ArrowLeft if shift => Some(Command::ExtendBars(-1)),
+            KeyCode::ArrowRight if shift => Some(Command::ExtendBars(1)),
+            KeyCode::ArrowLeft => Some(Command::StepBar(-1)),
+            KeyCode::ArrowRight => Some(Command::StepBar(1)),
             KeyCode::KeyC => Some(Command::CopyNotes),
             KeyCode::KeyX => Some(Command::CutNotes),
             KeyCode::KeyV => Some(Command::PasteNotes),
@@ -181,18 +251,6 @@ fn section_editor_key(code: KeyCode, shift: bool, control: bool, alt: bool) -> O
             _ => None,
         };
     }
-    if alt {
-        return match code {
-            KeyCode::ArrowLeft if shift => Some(Command::ExtendBars(-1)),
-            KeyCode::ArrowRight if shift => Some(Command::ExtendBars(1)),
-            KeyCode::ArrowLeft => Some(Command::StepBar(-1)),
-            KeyCode::ArrowRight => Some(Command::StepBar(1)),
-            KeyCode::KeyI | KeyCode::Insert => Some(Command::InsertBar { before: shift }),
-            KeyCode::Delete => Some(Command::DeleteBars),
-            KeyCode::KeyD => Some(Command::DuplicateBars),
-            _ => None,
-        };
-    }
     let length = |base: BaseValue| Some(Command::Length(LengthKey::Value(base)));
     let mark = |mark: MarkKey| Some(Command::Mark(mark));
     if shift {
@@ -202,10 +260,7 @@ fn section_editor_key(code: KeyCode, shift: bool, control: bool, alt: bool) -> O
             KeyCode::Minus => mark(MarkKey::Legato),
             KeyCode::Digit6 => mark(MarkKey::Fermata),
             KeyCode::Backquote => mark(MarkKey::Tie),
-            KeyCode::Digit5 => Some(Command::RepeatSigns),
             KeyCode::Digit9 => Some(Command::WrapFunction),
-            KeyCode::BracketLeft => Some(Command::RepeatGroupPlays(-1)),
-            KeyCode::BracketRight => Some(Command::RepeatGroupPlays(1)),
             KeyCode::KeyI => Some(Command::InsertNote { before: true }),
             _ => None,
         };
@@ -222,8 +277,9 @@ fn section_editor_key(code: KeyCode, shift: bool, control: bool, alt: bool) -> O
         KeyCode::Equal => Some(Command::Length(LengthKey::Double)),
         KeyCode::Quote => mark(MarkKey::Staccato),
         KeyCode::KeyI | KeyCode::Insert => Some(Command::InsertNote { before: false }),
-        // The section settings form, as S opens it in F1.
-        KeyCode::KeyS => Some(Command::AskSectionSettings),
+        // The next key acts on the selected bars, or the section.
+        KeyCode::KeyB => Some(Command::StartOperator(Operator::Bars)),
+        KeyCode::KeyS => Some(Command::StartOperator(Operator::Section)),
         KeyCode::Delete => Some(Command::DeleteNotes { backspace: false }),
         KeyCode::Backspace => Some(Command::DeleteNotes { backspace: true }),
         KeyCode::Home => Some(Command::NoteEdge {
@@ -314,5 +370,198 @@ fn arrange_key(code: KeyCode, shift: bool, alt: bool, dialog: bool) -> Option<Ar
         KeyCode::Tab | KeyCode::Escape => None,
         _ if shift => None,
         _ => editing,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use composer::library::Libraries;
+    use composer::song_document::SongDocument;
+
+    const SONG: &str = include_str!("../../../songs_canonical/composed_bars/composed_bars.song");
+    const PROGRESSIONS: &str =
+        include_str!("../../../songs_canonical/composer/composer_progressions.library");
+    const RHYTHMS: &str =
+        include_str!("../../../songs_canonical/composer/composer_rhythms.library");
+
+    const NONE: ModifiersState = ModifiersState::empty();
+    const SHIFT: ModifiersState = ModifiersState::SHIFT;
+    const CONTROL: ModifiersState = ModifiersState::CONTROL;
+    const ALT: ModifiersState = ModifiersState::ALT;
+
+    fn session_in(mode: Mode) -> Session {
+        let document: SongDocument =
+            SongDocument::new("composed_bars.song", SONG.to_string()).unwrap();
+        let libraries: Libraries =
+            Libraries::read("p.library", PROGRESSIONS, "r.library", RHYTHMS).unwrap();
+        let mut session: Session = Session::new(document, libraries);
+        session.handle(Command::SetMode(mode));
+        session
+    }
+
+    fn command_for(session: &Session, code: KeyCode, modifiers: ModifiersState) -> Option<Command> {
+        match action_for(code, modifiers, session) {
+            Some(Action::Session(command)) => Some(command),
+            Some(other) => panic!("{code:?} gave {other:?}, not a command"),
+            None => None,
+        }
+    }
+
+    /// Presses the key and carries out what it asks.
+    fn press(session: &mut Session, code: KeyCode, modifiers: ModifiersState) -> Option<Command> {
+        let found: Option<Command> = command_for(session, code, modifiers);
+        if let Some(command) = found {
+            session.handle(command);
+        }
+        found
+    }
+
+    #[test]
+    fn b_then_a_key_acts_on_the_bars() {
+        let session: Session = session_in(Mode::SectionEditor);
+        let after_b = |code: KeyCode, modifiers: ModifiersState| -> Option<Command> {
+            let mut session: Session = session_in(Mode::SectionEditor);
+            press(&mut session, KeyCode::KeyB, NONE);
+            command_for(&session, code, modifiers)
+        };
+        assert_eq!(
+            command_for(&session, KeyCode::KeyB, NONE),
+            Some(Command::StartOperator(Operator::Bars))
+        );
+        assert_eq!(
+            after_b(KeyCode::ArrowLeft, NONE),
+            Some(Command::MoveBars(-1))
+        );
+        assert_eq!(
+            after_b(KeyCode::ArrowRight, NONE),
+            Some(Command::MoveBars(1))
+        );
+        assert_eq!(
+            after_b(KeyCode::Insert, NONE),
+            Some(Command::InsertBar { before: false })
+        );
+        assert_eq!(
+            after_b(KeyCode::Insert, SHIFT),
+            Some(Command::InsertBar { before: true })
+        );
+        assert_eq!(
+            after_b(KeyCode::Insert, ALT),
+            Some(Command::InsertBarIntoRepeat)
+        );
+        assert_eq!(after_b(KeyCode::Delete, NONE), Some(Command::DeleteBars));
+        assert_eq!(after_b(KeyCode::KeyD, NONE), Some(Command::DuplicateBars));
+        assert_eq!(after_b(KeyCode::KeyR, NONE), Some(Command::RepeatSigns));
+        assert_eq!(
+            after_b(KeyCode::Equal, SHIFT),
+            Some(Command::RepeatGroupPlays(1))
+        );
+        assert_eq!(
+            after_b(KeyCode::Minus, NONE),
+            Some(Command::RepeatGroupPlays(-1))
+        );
+        assert_eq!(
+            after_b(KeyCode::Escape, NONE),
+            Some(Command::EndOperator { escape: true })
+        );
+        // A key B does not take ends the wait and is not acted on.
+        assert_eq!(
+            after_b(KeyCode::Digit4, NONE),
+            Some(Command::EndOperator { escape: false })
+        );
+    }
+
+    #[test]
+    fn a_move_keeps_b_waiting_and_any_other_key_ends_it() {
+        let mut session: Session = session_in(Mode::SectionEditor);
+        press(&mut session, KeyCode::KeyB, NONE);
+        // Shift pressed on its own, on the way to Shift+Ins, leaves B waiting.
+        assert_eq!(press(&mut session, KeyCode::ShiftLeft, SHIFT), None);
+        assert_eq!(session.operator(), Some(Operator::Bars));
+        press(&mut session, KeyCode::ArrowRight, NONE);
+        assert_eq!(session.operator(), Some(Operator::Bars));
+        assert_eq!(
+            command_for(&session, KeyCode::ArrowRight, NONE),
+            Some(Command::MoveBars(1))
+        );
+        press(&mut session, KeyCode::KeyD, NONE);
+        assert_eq!(session.operator(), None);
+        press(&mut session, KeyCode::KeyB, NONE);
+        press(&mut session, KeyCode::Digit4, NONE);
+        assert_eq!(session.operator(), None);
+    }
+
+    #[test]
+    fn s_then_a_key_acts_on_the_section() {
+        let mut session: Session = session_in(Mode::SectionEditor);
+        assert_eq!(
+            press(&mut session, KeyCode::KeyS, NONE),
+            Some(Command::StartOperator(Operator::Section))
+        );
+        assert_eq!(
+            command_for(&session, KeyCode::ArrowRight, NONE),
+            Some(Command::StepSection(1))
+        );
+        assert_eq!(
+            command_for(&session, KeyCode::Enter, NONE),
+            Some(Command::AskSectionSettings)
+        );
+        press(&mut session, KeyCode::ArrowLeft, NONE);
+        assert_eq!(session.operator(), Some(Operator::Section));
+    }
+
+    #[test]
+    fn ctrl_steps_bars_in_f3_and_sections_elsewhere() {
+        let f3: Session = session_in(Mode::SectionEditor);
+        assert_eq!(
+            command_for(&f3, KeyCode::ArrowLeft, CONTROL),
+            Some(Command::StepBar(-1))
+        );
+        assert_eq!(
+            command_for(&f3, KeyCode::ArrowRight, CONTROL | SHIFT),
+            Some(Command::ExtendBars(1))
+        );
+        let f4: Session = session_in(Mode::SongHarmony);
+        assert_eq!(
+            command_for(&f4, KeyCode::ArrowRight, CONTROL),
+            Some(Command::StepSection(1))
+        );
+    }
+
+    #[test]
+    fn keys_f3_no_longer_uses_do_nothing_there() {
+        let f3: Session = session_in(Mode::SectionEditor);
+        for (code, modifiers) in [
+            (KeyCode::KeyD, SHIFT),
+            (KeyCode::KeyD, ALT),
+            (KeyCode::KeyI, ALT),
+            (KeyCode::Delete, ALT),
+            (KeyCode::ArrowLeft, ALT),
+            (KeyCode::BracketLeft, SHIFT),
+            (KeyCode::BracketRight, SHIFT),
+            (KeyCode::Digit5, SHIFT),
+        ] {
+            assert_eq!(command_for(&f3, code, modifiers), None, "{code:?}");
+        }
+        // Alt+Up still moves an octave.
+        assert_eq!(
+            command_for(&f3, KeyCode::ArrowUp, ALT),
+            Some(Command::Move(Step::Octave(1)))
+        );
+    }
+
+    #[test]
+    fn shift_b_takes_the_bass_from_the_roots() {
+        let f4: Session = session_in(Mode::SongHarmony);
+        assert_eq!(
+            command_for(&f4, KeyCode::KeyB, SHIFT),
+            Some(Command::BassFromRoots)
+        );
+        assert_eq!(command_for(&f4, KeyCode::KeyB, NONE), None);
+        let f3: Session = session_in(Mode::SectionEditor);
+        assert_eq!(
+            command_for(&f3, KeyCode::KeyB, SHIFT),
+            Some(Command::BassFromRoots)
+        );
     }
 }

@@ -102,7 +102,8 @@ holds nothing but rests (a new section), otherwise in the Section Editor.
 | F1 to F5 | The mode (above) |
 | Ctrl+`-` / Ctrl+`=` (or Ctrl+wheel) | Staff: narrower bars, more across / wider bars, fewer across. While editing, the selected entry starts at the left edge (a longer one turns whole pages from there); while playing the staff moves by half (the half shift) |
 | Arrows | Move the selection: entry (F4), bar (F2, F4, F5), line or track (F2, F3, F5), note (F3: round the selected section, from its last note to its first and back); in F1 see below |
-| Ctrl+Left / Ctrl+Right | The previous / next section of the composition, in every mode; in the composed view, the previous / next section in F1's sections list, still as composed |
+| Ctrl+Left / Ctrl+Right | The previous / next section of the composition (in F3: S then Left / Right); in the composed view, the previous / next section in F1's sections list, still as composed. In F3, Ctrl+Left / Right step to the previous / next bar and Ctrl+Shift+Left / Right widen the selection by whole bars |
+| B, then a key (F3) | The selected bars: Left / Right move them earlier / later, Ins / Shift+Ins insert a bar of rests after / before (before a repeat's first bar, outside the repeat; Alt+Ins puts it inside, as the repeat's new first bar), Del deletes them, D duplicates them, R puts repeat signs round them or takes them off, + / − one play more / fewer of their repeat. The keys are listed along the bottom while B waits; Left, Right, + and − may be pressed again; Esc or any other key ends it, and that key does nothing |
 | Shift+Left/Right | Widen or narrow the bar range |
 | Shift+Up/Down | Move the selection a semitone (F2: the section's key) |
 | Ctrl+Up/Down | Move it a scale step: a note to the next scale note, a chord to the next degree's chord (F2: a key by a fifth) |
@@ -112,11 +113,11 @@ holds nothing but rests (a new section), otherwise in the Section Editor.
 | T / Shift+T | Section tempo up/down 5 beats/min |
 | [ / ] | One repeat fewer / more for the selected entry |
 | Shift+Delete | In any mode: goes to F1 on the selected entry and asks whether to delete its section and every entry that plays it (as in F1). Cancelled, it goes back to the mode it was asked from; done, it stays in F1. Delete alone does nothing outside F1; an entry is removed in F1 |
-| S | In F3: the section settings form for the section shown, in F1; a new key moves the section's notes and numerals, in either mode, as the key dialog does. When it closes, written or cancelled, F3 comes back. F3's header shows `Section Tempo:` beside the section key |
+| S, then Enter | In F3: the section settings form for the section shown, in F1; a new key moves the section's notes and numerals, in either mode, as the key dialog does. When it closes, written or cancelled, F3 comes back. F3's header shows `Section Tempo:` beside the section key |
 | Click on `Section Key:` or a `Transposition:` line (F3's header) | `Section Key: C major` shows the section as composed (the line then ends `(as composed)`); below it, one `Transposition:` line per other key the entries play the section in, and a click shows the first entry that plays it so. An entry that plays the section in the other mode (major or minor) refuses edits and Ctrl+C there; edit it as composed |
 | A | Accent, marcato, none on the selected note (F3) |
 | R | The selected rest becomes a note of the same length (the root of the lead's chord there, on a bass; the chord, on a chord track), or a note becomes a rest (F3) |
-| B | The selected mono track plays the roots of the lead's chords |
+| Shift+B | The selected mono track plays the roots of the lead's chords |
 | C, C again | Change the selected track's line in the section between coupled and sampled; the first press asks. Every note sounds as before; a sampled line whose source changes while a note sounds (track and hold) stays sampled |
 | N | A new section after the entry, from the progression under the library cursor (F2 to F5; in F1, N opens the new-section form) |
 | Tab | Between the main view and the library browser |
@@ -143,7 +144,7 @@ Every song and studio that a test uses (the unit tests, the integration tests an
 the test that reads it (`song_file/`, `studio_file/`, `studio_writer/`, `repair/`, `song_settings/`, `sample_source/`,
 `legato_mark/`, `note_spelling/`, `lilypond_export/`, `song_notation_test/`,
 `count_in_and_verse/`, `chord_inversion/`, `layer_merge/`, `dynamics/`,
-`octave_annotation/`, `tempo_change/`, `meter_control/`, `tempo_marks/`, `minor_key/`, `progression_library/`, `function_form/`, `line_places/`, `composer/`, `sender/`). Each file starts with two comment lines: which test reads
+`octave_annotation/`, `tempo_change/`, `meter_control/`, `tempo_marks/`, `minor_key/`, `progression_library/`, `function_form/`, `line_places/`, `composer/`, `composed_bars/`, `sender/`). Each file starts with two comment lines: which test reads
 it, what case it is, and for a bad file, what the loader must say. A test checks
 exactly what its file says, so edit a copy in `songs/` to experiment, not the
 canonical file.

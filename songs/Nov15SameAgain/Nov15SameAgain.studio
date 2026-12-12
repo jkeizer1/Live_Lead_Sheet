@@ -5,11 +5,10 @@ port "Clock"
 port "NTBass"
 
 track "Clock"
-  port "Clock" channel 16
+  port "Clock"  channel 16
 
 track "NTBass"
   port "NTBass"  channel 1
-  octave_offset 1 octaves
   velocity mezzo_forte 80  accent 115
-  retrigger_gap 100 ms
-
+  octave_offset 1 octaves
+  retrigger_gap 29 ms

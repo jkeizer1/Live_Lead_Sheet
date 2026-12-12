@@ -16,11 +16,13 @@ track "NTBass"
 
 
 song_composition
-  key C major  meter 4/4  tempo 100 beats/min
+  key C major  meter 4/4  tempo 130 beats/min
   "A"  repeat 2
   "B"  repeat 2
+  tempo 150 beats/min
+  "B"  key C minor
+  "A"  key C minor
   "C"
-  "A"  repeat 2
 song_composition_close
 
 section "A"

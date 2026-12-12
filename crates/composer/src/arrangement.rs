@@ -290,7 +290,7 @@ mod tests {
     fn each_entry_plays_the_key_and_tempo_the_song_file_gives_it() {
         let song: Song = read_song("arrange_song.song", ARRANGE).unwrap();
         let source: SongSource = SongSource::read(ARRANGE);
-        let timeline: Timeline = Timeline::build(&song, &source);
+        let timeline: Timeline = Timeline::build(&song, &source, ARRANGE);
         let played: Vec<(String, String, u64)> = timeline
             .entries
             .iter()

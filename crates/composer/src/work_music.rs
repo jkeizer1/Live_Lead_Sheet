@@ -8,16 +8,18 @@
 use vocabulary::key::Key;
 use vocabulary::numeral_standard::NumeralStandard;
 use vocabulary::roman_chord::VoicedChord;
-use vocabulary::song::{ElementContents, Line, Section, Song, TrackKind, TrackNotes};
+use vocabulary::song::{
+    ElementContents, Line, Section, Song, Track, TrackKind, TrackNotes, VoiceKind,
+};
 
-use crate::apply::played;
+use crate::apply::{ApplyTarget, played};
 use crate::line_bars::BarHarmony;
 use crate::line_edit::{WorkElement, WorkLine, check_written, line_in_text, write_work_line};
 use crate::line_text::{NoteSpelling, WrittenBar, WrittenElement, WrittenSound};
 use crate::note_edits::{NoteRange, clear_broken_ties};
 use crate::session_music::{
-    FIRST_LAYER, SectionPlace, Step, Target, lead_harmony, line_of, moved, spelling_for,
-    stepped_through_chord_tones, target_for,
+    FIRST_LAYER, SectionPlace, Step, Target, chord_place_of, lead_harmony, line_of, moved,
+    spelling_for, stepped_through_chord_tones, target_for,
 };
 use crate::song_document::read_song;
 
@@ -122,22 +124,54 @@ pub fn toggle_rests(
 /// has no key, the note on the clef's middle line. The musician then moves
 /// it with the interval keys.
 fn no_chord_default(target: &Target<'_>, bar_index: usize) -> Result<ElementContents, String> {
-    let TrackKind::Voice { notes, clef, .. } = target.track.kind() else {
-        return Err(format!(
-            "track \"{}\" is not a voice track",
-            target.track.name()
-        ));
+    clef_default(target.song, target.section, target.track, bar_index)
+}
+
+/// The clef's default note on `track` in `section`: the section's tonic, the
+/// I chord on a chord track and its root on a single-note track, placed by
+/// the clef (Song Notation, section 4); on a MIDI note track, which has no
+/// key, the note on the clef's middle line. A new bar on a sample source
+/// line, which cannot hold rests, holds it (Editor Cheat Sheet, Q12), as R
+/// gives it where the lead has no chord. `bar_index` (0 the first) names
+/// the bar in a message.
+///
+/// # Errors
+///
+/// When the track is not a voice track, or a pitched single-note track's
+/// section has no key to place the root by.
+pub(crate) fn clef_default(
+    song: &Song,
+    section: &Section,
+    track: &Track,
+    bar_index: usize,
+) -> Result<ElementContents, String> {
+    let TrackKind::Voice {
+        voice, notes, clef, ..
+    } = track.kind()
+    else {
+        return Err(format!("track \"{}\" is not a voice track", track.name()));
     };
     if *notes == TrackNotes::MidiNote {
         return Ok(ElementContents::Notes(vec![clef.middle_of_staff()]));
     }
+    let apply_target: ApplyTarget = match voice {
+        VoiceKind::Poly => ApplyTarget::Chords,
+        VoiceKind::Mono => ApplyTarget::Roots {
+            place: chord_place_of(section, track).ok_or_else(|| {
+                format!(
+                    "\"{}\" has no pitched notes to place a root on",
+                    track.name()
+                )
+            })?,
+        },
+    };
     let tonic_chord: ElementContents = ElementContents::Chord(VoicedChord::plain(
         song_text::contents_text::parse_chord("I")?,
     ));
     played(
         &tonic_chord,
-        target_for(target)?,
-        target.song.numeral_standard(),
+        apply_target,
+        song.numeral_standard(),
         bar_index + 1,
     )
     .map_err(|error| error.to_string())

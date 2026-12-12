@@ -21,6 +21,5 @@ track "Keys"
 
 track "Bass"
   port "Bass"  channel 2
-  octave_offset -2 octaves
   velocity mezzo_forte 100  accent 115
   retrigger_gap 2 ms

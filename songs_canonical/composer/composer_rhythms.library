@@ -1,4 +1,4 @@
-# Read by crates/composer (apply tests, library browsing tests).
+# Read by crates/composer (apply tests, library browsing tests) and crates/app/src/key_map.rs (key map tests).
 # Four 4/4 rhythms and one 3/4 rhythm, enough to check apply's rules and the browser's meter filter.
 
 rhythm "Whole-note pulse"

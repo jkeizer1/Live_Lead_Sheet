@@ -6,38 +6,45 @@
 //! before, and now follows another, is written out in full. The new text
 //! is read back, and every line must hold what the change gives.
 
+use std::collections::BTreeMap;
 use std::ops::Range;
 
 use song_text::line_places::{BarPlace, LinePlaces, RepeatGroup, bar_layout, line_places};
 use song_text::rhythm_bar::ElementForm;
-use vocabulary::song::{Line, LineRole, Section, Song, Track, TrackKind, VoiceLayerNumber};
+use vocabulary::song::{
+    ElementContents, Line, LineRole, Section, Song, Track, TrackKind, VoiceLayerNumber,
+};
 use vocabulary::time_signature::TimeSignature;
 
+use crate::composed_bars::same_bars;
 use crate::line_bars::written_bars_of_line;
 use crate::line_edit::{
     PartInText, TextEdit, apply_edits, bars_texts, check_written, element_text, parts_of, rests,
 };
-use crate::line_text::{NoteSpelling, WrittenBar, WrittenElement};
+use crate::line_text::{NoteSpelling, WrittenBar, WrittenElement, contents_text};
 use crate::session_music::{SectionPlace, spelling_for};
 use crate::song_document::read_song;
 use crate::song_source::{LineSource, SectionSource, SongSource};
+use crate::work_music::clef_default;
 
 /// A change to a section's bars, by the bars as played (0 the first).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BarChange {
-    /// A bar of rests before bar `before` (the bar count: after the last).
+    /// A bar of rests before bar `at`, or after it. Next to a bar inside
+    /// repeat signs, the new bar is inside them too, and plays each time
+    /// through (Editor Cheat Sheet, Q12); before a group's first bar it
+    /// stands outside, before the opening sign, unless `into_repeat`: then
+    /// it is inside, and the opening sign moves to it.
     Insert {
-        before: usize,
+        at: usize,
+        after: bool,
+        into_repeat: bool,
     },
-    Delete {
-        first: usize,
-        last: usize,
-    },
+    /// Inside repeat signs too: the bar goes from every time through, and
+    /// the signs move to the bars left, or go with the group's last bar.
+    Delete { first: usize, last: usize },
     /// The bars written again after themselves.
-    Duplicate {
-        first: usize,
-        last: usize,
-    },
+    Duplicate { first: usize, last: usize },
     /// The bars one bar earlier or later.
     Move {
         first: usize,
@@ -45,19 +52,11 @@ pub enum BarChange {
         later: bool,
     },
     /// Repeat signs round the bars: they play twice.
-    RepeatOn {
-        first: usize,
-        last: usize,
-    },
+    RepeatOn { first: usize, last: usize },
     /// The repeat signs round the group holding bar `at` taken off.
-    RepeatOff {
-        at: usize,
-    },
+    RepeatOff { at: usize },
     /// One play more or fewer of the group holding bar `at`.
-    RepeatPlays {
-        at: usize,
-        delta: i8,
-    },
+    RepeatPlays { at: usize, delta: i8 },
 }
 
 /// One line of the section, as written and as read.
@@ -70,9 +69,13 @@ struct SectionLine<'a> {
     read: Option<(&'a Line, LinePlaces)>,
     /// How its notes are written, for an element written out in full.
     spelling: NoteSpelling,
-    /// A sample source: a new bar copies the chords of the bar beside it.
+    /// A sample source, which cannot hold rests: a new bar holds the clef's
+    /// default note.
     sample_source: bool,
     bar_meters: &'a vocabulary::bar_meters::BarMeters,
+    song: &'a Song,
+    section: &'a Section,
+    track: &'a Track,
 }
 
 impl SectionLine<'_> {
@@ -88,6 +91,92 @@ impl SectionLine<'_> {
     fn in_line(&self, written_bar: usize, range: Range<usize>) -> Range<usize> {
         let offset: usize = self.parts[self.bar(written_bar).part_index].offset;
         range.start + offset..range.end + offset
+    }
+
+    /// Bar `written_bar`'s text between its barlines replaced by `text`.
+    fn replace(&self, written_bar: usize, text: String, edits: &mut Vec<TextEdit>) {
+        edits.push(TextEdit {
+            text_index: self.text_index(written_bar),
+            range: self.in_line(written_bar, self.bar(written_bar).between_barlines.clone()),
+            text,
+        });
+    }
+
+    /// A new bar of this sample source line, as written between barlines:
+    /// the clef's default note (Editor Cheat Sheet, Q12). `bar_index` names
+    /// the bar in a message.
+    fn new_source_bar(&self, bar_index: usize) -> Result<String, String> {
+        let contents: ElementContents =
+            clef_default(self.song, self.section, self.track, bar_index)?;
+        let text: String = contents_text(&contents, spelling_for(self.section, self.track))
+            .map_err(|error| error.to_string())?;
+        Ok(format!(" {text} "))
+    }
+
+    /// Bar `written_bar`'s text between its barlines, as `content` gives it,
+    /// without the repeat signs it holds as a group's first or last bar: a
+    /// copy of it does not open or close the group again.
+    fn without_signs(&self, written_bar: usize, pin: bool) -> Result<String, String> {
+        let mut text: String = self.content(written_bar, pin)?;
+        let Some(group) = self
+            .bar(written_bar)
+            .repeat_group
+            .map(|index: usize| &self.layout.groups[index])
+        else {
+            return Ok(text);
+        };
+        let missing = || String::from("internal error: a group's end bar lacks its sign");
+        if group.first_bar == written_bar {
+            let opening: String = self.sign_text(group, &group.opening);
+            text = text
+                .strip_prefix(opening.as_str())
+                .ok_or_else(missing)?
+                .to_string();
+        }
+        if group.last_bar == written_bar {
+            text = text.strip_suffix('%').ok_or_else(missing)?.to_string();
+        }
+        Ok(text)
+    }
+
+    /// The repeat signs bar `written_bar` holds, as written: the opening
+    /// sign (`%3`) when it is a group's first bar, the closing `%` when it is
+    /// the last; empty where it holds none.
+    fn signs_of(&self, written_bar: usize) -> (String, String) {
+        let Some(group) = self
+            .bar(written_bar)
+            .repeat_group
+            .map(|index: usize| &self.layout.groups[index])
+        else {
+            return (String::new(), String::new());
+        };
+        let opening: String = if group.first_bar == written_bar {
+            self.sign_text(group, &group.opening)
+        } else {
+            String::new()
+        };
+        let closing: String = if group.last_bar == written_bar {
+            String::from("%")
+        } else {
+            String::new()
+        };
+        (opening, closing)
+    }
+
+    /// A repeat sign of `group` as written (`%3`, `%`); `sign` is its
+    /// opening or closing range.
+    fn sign_text(&self, group: &RepeatGroup, sign: &Range<usize>) -> String {
+        self.parts[group.part_index].bars[sign.clone()].to_string()
+    }
+
+    /// A repeat sign of `group` replaced by `text`.
+    fn sign_edit(&self, group: &RepeatGroup, sign: &Range<usize>, text: String) -> TextEdit {
+        let part: &PartInText = &self.parts[group.part_index];
+        TextEdit {
+            text_index: part.text_index,
+            range: sign.start + part.offset..sign.end + part.offset,
+            text,
+        }
     }
 
     /// Bar `written_bar`'s text between its barlines, its first element
@@ -222,6 +311,9 @@ fn section_lines<'a>(
             spelling,
             sample_source: line_source.sample_source,
             bar_meters: section.bar_meters(),
+            song,
+            section,
+            track,
         });
     }
     Ok(lines)
@@ -260,7 +352,6 @@ pub fn change_section_bars(
         .section(section.name())
         .ok_or_else(|| format!("could not find section \"{}\" in the text", section.name()))?;
     let lines: Vec<SectionLine> = section_lines(song, text, section, written)?;
-    let bar_count: usize = usize::try_from(section.bar_count()).unwrap_or(0);
     // Every bar has one meter here: a section whose meters change is refused
     // above.
     let meter: TimeSignature = section.bar_meters().meter_of_bar(0);
@@ -270,13 +361,449 @@ pub fn change_section_bars(
         }
         _ => None,
     };
+    let plan: Option<WrittenPlan> = written_plan(&lines, change)?;
     let mut edits: Vec<TextEdit> = Vec::new();
     for line in &lines {
-        line_edits(line, change, bar_count, meter, &mut edits)?;
+        match &plan {
+            Some(plan) => planned_edits(line, &plan.change, meter, &mut edits)?,
+            None => line_edits(line, change, &mut edits)?,
+        }
     }
     let new_text: String = remove_empty_parts(&apply_edits(text, edits)?, &lines);
-    check_section(song, section, &new_text, change, meter, group)?;
+    check_section(
+        song,
+        section,
+        &new_text,
+        change,
+        meter,
+        group,
+        plan.as_ref(),
+    )?;
     Ok(new_text)
+}
+
+/// An insert or delete as it changes the bars as written. Every line of
+/// the section has the same bars and repeat signs, so one shape stands for
+/// them all, and the change is the same in each.
+struct WrittenPlan {
+    /// The bars as written and their repeat groups, before the change.
+    shape: LinePlaces,
+    change: WrittenChange,
+}
+
+/// A change to the bars as written (indices into `LinePlaces::bars`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum WrittenChange {
+    /// A bar of rests before or after bar `anchor`, in its repeat group
+    /// (an index into `LinePlaces::groups`) when it has one.
+    Insert {
+        anchor: usize,
+        after: bool,
+        group: Option<usize>,
+    },
+    /// These bars, in order, removed.
+    Delete { bars: Vec<usize> },
+    /// These bars, in order, written again after the last of them, in its
+    /// repeat group when it has one.
+    Duplicate {
+        bars: Vec<usize>,
+        group: Option<usize>,
+    },
+    /// Bars `start` to `end`, all in one repeat group or none, turned round
+    /// by one: the bar at one end goes to the other, and the moved bars
+    /// shift one place to take its room. The repeat signs stay where they
+    /// stand.
+    Move {
+        start: usize,
+        end: usize,
+        later: bool,
+    },
+}
+
+/// The plan for an insert, delete, duplicate or move; `None` for the
+/// repeat sign changes.
+fn written_plan(
+    lines: &[SectionLine<'_>],
+    change: BarChange,
+) -> Result<Option<WrittenPlan>, String> {
+    if !matches!(
+        change,
+        BarChange::Insert { .. }
+            | BarChange::Delete { .. }
+            | BarChange::Duplicate { .. }
+            | BarChange::Move { .. }
+    ) {
+        return Ok(None);
+    }
+    let Some((first_line, others)) = lines.split_first() else {
+        return Err(String::from("the section has no lines"));
+    };
+    for other in others {
+        if !same_bars(&first_line.layout, &other.layout) {
+            return Err(format!(
+                "\"{}\" and \"{}\" have different repeat signs; every line of the section \
+                 needs the same ones. Edit them as text",
+                first_line.written.track_name, other.written.track_name
+            ));
+        }
+    }
+    let shape: LinePlaces = first_line.layout.clone();
+    let written_of = |played: usize| -> Result<usize, String> {
+        shape
+            .played_bars
+            .get(played)
+            .copied()
+            .ok_or_else(|| format!("bar {} is not in the section", played + 1))
+    };
+    let written_range = |first: usize, last: usize| -> Result<Vec<usize>, String> {
+        let mut bars: Vec<usize> = (first..=last)
+            .map(written_of)
+            .collect::<Result<_, String>>()?;
+        bars.sort_unstable();
+        bars.dedup();
+        Ok(bars)
+    };
+    let written_change: WrittenChange = match change {
+        BarChange::Insert {
+            at,
+            after,
+            into_repeat,
+        } => {
+            let anchor: usize = written_of(at)?;
+            // Next to a bar inside repeat signs the new bar is inside them,
+            // except before a group's first bar: there it stands before the
+            // opening sign, so a bar can be put before a passage repeated
+            // from the section's start; B Alt+Ins puts it inside there too.
+            let group: Option<usize> = shape.bars[anchor].repeat_group.filter(|index: &usize| {
+                after || into_repeat || shape.groups[*index].first_bar != anchor
+            });
+            WrittenChange::Insert {
+                anchor,
+                after,
+                group,
+            }
+        }
+        BarChange::Delete { first, last } => {
+            let bars: Vec<usize> = written_range(first, last)?;
+            if bars.len() >= shape.bars.len() {
+                return Err(String::from("a section keeps at least one bar"));
+            }
+            WrittenChange::Delete { bars }
+        }
+        BarChange::Duplicate { first, last } => {
+            let bars: Vec<usize> = written_range(first, last)?;
+            // The copies follow the last bar, inside its repeat signs as a
+            // bar inserted after it is.
+            let group: Option<usize> = bars
+                .last()
+                .and_then(|last: &usize| shape.bars[*last].repeat_group);
+            WrittenChange::Duplicate { bars, group }
+        }
+        BarChange::Move { first, last, later } => {
+            let bars: Vec<usize> = written_range(first, last)?;
+            let (Some(first_written), Some(last_written)) = (bars.first(), bars.last()) else {
+                return Err(String::from("no bars are selected"));
+            };
+            // The moved bars and the neighbour they change places with.
+            let (start, end): (usize, usize) = if later {
+                if last_written + 1 >= shape.bars.len() {
+                    return Err(String::from("the bars are already last"));
+                }
+                (*first_written, last_written + 1)
+            } else {
+                let Some(before) = first_written.checked_sub(1) else {
+                    return Err(String::from("the bars are already first"));
+                };
+                (before, *last_written)
+            };
+            let group: Option<usize> = shape.bars[start].repeat_group;
+            if (start..=end).any(|bar: usize| shape.bars[bar].repeat_group != group) {
+                return Err(String::from(
+                    "a bar moves inside its repeat, not across a repeat sign. Take the signs \
+                     off first (%)",
+                ));
+            }
+            WrittenChange::Move { start, end, later }
+        }
+        _ => return Ok(None),
+    };
+    Ok(Some(WrittenPlan {
+        shape,
+        change: written_change,
+    }))
+}
+
+/// The edits of one line for an insert or delete. A repeat sign stands in
+/// the text of the group's first and last bars, so a bar added after a
+/// group's last bar takes the closing sign over, and a group's end bar
+/// removed hands its sign to the bar now at that end.
+fn planned_edits(
+    line: &SectionLine<'_>,
+    change: &WrittenChange,
+    meter: TimeSignature,
+    edits: &mut Vec<TextEdit>,
+) -> Result<(), String> {
+    let bar_count: usize = line.layout.bars.len();
+    match change {
+        WrittenChange::Insert {
+            anchor,
+            after,
+            group,
+        } => {
+            let anchor: usize = *anchor;
+            let content: String = if line.sample_source {
+                line.new_source_bar(anchor + usize::from(*after))?
+            } else {
+                rest_bar_text(meter)?
+            };
+            if *after {
+                insert_after(line, anchor, *group, &content, edits)?;
+            } else {
+                insert_before(line, anchor, *group, &content, edits)?;
+            }
+        }
+        WrittenChange::Delete { bars } => {
+            for written in bars {
+                let between: Range<usize> = line.bar(*written).between_barlines.clone();
+                edits.push(TextEdit {
+                    text_index: line.text_index(*written),
+                    range: line.in_line(*written, between.start..between.end + 1),
+                    text: String::new(),
+                });
+            }
+            // Each bar left that changes: a sign it takes over, or its first
+            // element written out in full after the bars removed.
+            let mut prefixes: BTreeMap<usize, String> = BTreeMap::new();
+            let mut suffixes: BTreeMap<usize, String> = BTreeMap::new();
+            for group in &line.layout.groups {
+                let left: Vec<usize> = (group.first_bar..=group.last_bar)
+                    .filter(|bar: &usize| !bars.contains(bar))
+                    .collect();
+                let (Some(first_left), Some(last_left)) = (left.first(), left.last()) else {
+                    // The whole group goes, its signs with its bars.
+                    continue;
+                };
+                if bars.contains(&group.first_bar) {
+                    prefixes.insert(*first_left, line.sign_text(group, &group.opening));
+                }
+                if bars.contains(&group.last_bar) {
+                    suffixes.insert(*last_left, String::from("%"));
+                }
+            }
+            let next: Option<usize> = bars
+                .last()
+                .map(|last: &usize| last + 1)
+                .filter(|next: &usize| *next < bar_count);
+            let mut changed: Vec<usize> = prefixes.keys().chain(suffixes.keys()).copied().collect();
+            changed.extend(next);
+            changed.sort_unstable();
+            changed.dedup();
+            for written in changed {
+                let text: String = format!(
+                    "{}{}{}",
+                    prefixes.get(&written).map_or("", String::as_str),
+                    line.content(written, next == Some(written))?,
+                    suffixes.get(&written).map_or("", String::as_str),
+                );
+                line.replace(written, text, edits);
+            }
+        }
+        WrittenChange::Duplicate { bars, group } => {
+            let last: usize = *bars
+                .last()
+                .ok_or_else(|| String::from("no bars are selected"))?;
+            // The first copy follows the last bar, so its first element is
+            // written out in full if it took its length or notes from the
+            // bar before.
+            let copies: Vec<String> = bars
+                .iter()
+                .enumerate()
+                .map(|(index, written): (usize, &usize)| line.without_signs(*written, index == 0))
+                .collect::<Result<_, String>>()?;
+            insert_after(line, last, *group, &copies.join("|"), edits)?;
+        }
+        WrittenChange::Move { start, end, later } => {
+            let places: Vec<usize> = (*start..=*end).collect();
+            // The bars in their new order: the neighbour goes round the block.
+            let mut order: Vec<usize> = places.clone();
+            if *later {
+                order.rotate_right(1);
+            } else {
+                order.rotate_left(1);
+            }
+            for (place, from) in places.iter().zip(&order) {
+                // Each place keeps its own repeat signs; only the music moves.
+                let (opening, closing): (String, String) = line.signs_of(*place);
+                let music: String = line.without_signs(*from, true)?;
+                line.replace(*place, format!("{opening}{music}{closing}"), edits);
+            }
+            if end + 1 < bar_count {
+                line.replace(end + 1, line.content(end + 1, true)?, edits);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A new bar (`content`, written between barlines) right before bar
+/// `anchor`, in repeat group `group` when given. Before a group's first bar
+/// it stands outside the group, before the opening sign, unless it is to be
+/// in that group: then the opening sign moves to it.
+fn insert_before(
+    line: &SectionLine<'_>,
+    anchor: usize,
+    group: Option<usize>,
+    content: &str,
+    edits: &mut Vec<TextEdit>,
+) -> Result<(), String> {
+    let start: usize = line.bar(anchor).between_barlines.start;
+    let (opening, anchor_text): (String, String) = match group
+        .map(|index: usize| &line.layout.groups[index])
+        .filter(|group: &&RepeatGroup| group.first_bar == anchor)
+    {
+        Some(group) => (
+            line.sign_text(group, &group.opening),
+            line.without_signs(anchor, true)? + if group.last_bar == anchor { "%" } else { "" },
+        ),
+        None => (String::new(), line.content(anchor, true)?),
+    };
+    edits.push(TextEdit {
+        text_index: line.text_index(anchor),
+        range: line.in_line(anchor, start..start),
+        text: format!("{opening}{content}|"),
+    });
+    // The anchor now follows rests.
+    line.replace(anchor, anchor_text, edits);
+    Ok(())
+}
+
+/// New bars (`content`, written between barlines) right after bar
+/// `anchor`, in repeat group `group` when given. After the group's last bar
+/// the closing sign moves from it to the new bars' end.
+fn insert_after(
+    line: &SectionLine<'_>,
+    anchor: usize,
+    group: Option<usize>,
+    content: &str,
+    edits: &mut Vec<TextEdit>,
+) -> Result<(), String> {
+    let group: Option<&RepeatGroup> = group.map(|index: usize| &line.layout.groups[index]);
+    let closes: bool = group.is_some_and(|group: &RepeatGroup| group.last_bar == anchor);
+    if let Some(group) = group.filter(|_| closes) {
+        edits.push(line.sign_edit(group, &group.closing, String::new()));
+    }
+    let end: usize = line.bar(anchor).between_barlines.end + 1;
+    edits.push(TextEdit {
+        text_index: line.text_index(anchor),
+        range: line.in_line(anchor, end..end),
+        text: format!("{content}{}|", if closes { "%" } else { "" }),
+    });
+    // The bar after the new ones now follows them.
+    if anchor + 1 < line.layout.bars.len() {
+        line.replace(anchor + 1, line.content(anchor + 1, true)?, edits);
+    }
+    Ok(())
+}
+
+/// Where a bar as written after a change comes from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Origin {
+    /// Bar `n` as written before the change, kept.
+    Kept(usize),
+    /// A new bar of rests.
+    Rests,
+    /// A new copy of bar `n` as written before the change.
+    CopyOf(usize),
+}
+
+/// Each bar as played after `change`: the bar as played before whose music
+/// it holds (an index into the bars as played before), or `None` for a new
+/// bar of rests.
+fn played_after(shape: &LinePlaces, change: &WrittenChange) -> Result<Vec<Option<usize>>, String> {
+    // Each bar as written: where it comes from, and its repeat group.
+    let before: Vec<(Origin, Option<usize>)> = shape
+        .bars
+        .iter()
+        .enumerate()
+        .map(|(written, bar): (usize, &BarPlace)| (Origin::Kept(written), bar.repeat_group))
+        .collect();
+    let mut after: Vec<(Origin, Option<usize>)> = before.clone();
+    match change {
+        WrittenChange::Insert {
+            anchor,
+            after: is_after,
+            group,
+        } => after.insert(anchor + usize::from(*is_after), (Origin::Rests, *group)),
+        WrittenChange::Delete { bars } => {
+            after.retain(
+                |(origin, _)| !matches!(origin, Origin::Kept(written) if bars.contains(written)),
+            );
+        }
+        WrittenChange::Duplicate { bars, group } => {
+            let last: usize = *bars
+                .last()
+                .ok_or_else(|| String::from("no bars are selected"))?;
+            let copies: Vec<(Origin, Option<usize>)> = bars
+                .iter()
+                .map(|written: &usize| (Origin::CopyOf(*written), *group))
+                .collect();
+            // An empty range: the copies go in after the last bar.
+            let at: usize = last + 1;
+            after.splice(at..at, copies);
+        }
+        WrittenChange::Move { start, end, later } => {
+            // All in one group or none, so the groups stay as they are.
+            if *later {
+                after[*start..=*end].rotate_right(1);
+            } else {
+                after[*start..=*end].rotate_left(1);
+            }
+        }
+    }
+    let played_before: Vec<(Origin, u32)> = played_with_times(&before, shape);
+    let played_index = |written: usize, time: u32| -> Option<usize> {
+        played_before
+            .iter()
+            .position(|old: &(Origin, u32)| *old == (Origin::Kept(written), time))
+    };
+    played_with_times(&after, shape)
+        .into_iter()
+        .map(|(origin, time)| match origin {
+            Origin::Rests => Ok(None),
+            Origin::Kept(written) => played_index(written, time)
+                .map(Some)
+                .ok_or_else(|| String::from("internal error: a bar kept is not found as played")),
+            // A copy plays as its bar did that time through; a copy of a
+            // bar from outside the group, as that bar played its one time.
+            Origin::CopyOf(written) => played_index(written, time)
+                .or_else(|| played_index(written, 0))
+                .map(Some)
+                .ok_or_else(|| String::from("internal error: a bar copied is not found as played")),
+        })
+        .collect()
+}
+
+/// Bars as written, each with its repeat group, as played: a group's bars
+/// once for each time it plays, with the time through (0 the first).
+fn played_with_times(bars: &[(Origin, Option<usize>)], shape: &LinePlaces) -> Vec<(Origin, u32)> {
+    let mut played: Vec<(Origin, u32)> = Vec::new();
+    let mut index: usize = 0;
+    while index < bars.len() {
+        if let Some(group) = bars[index].1 {
+            let end: usize = bars[index..]
+                .iter()
+                .position(|(_, other)| *other != Some(group))
+                .map_or(bars.len(), |length: usize| index + length);
+            for time in 0..shape.groups[group].plays {
+                played.extend(bars[index..end].iter().map(|(written, _)| (*written, time)));
+            }
+            index = end;
+        } else {
+            played.push((bars[index].0, 0));
+            index += 1;
+        }
+    }
+    played
 }
 
 /// A repeat group as played: where it starts among the played bars, its
@@ -302,14 +829,16 @@ fn same_group_in_every_line(lines: &[SectionLine<'_>], at: usize) -> Result<Grou
         match (span, found) {
             (None, _) => {
                 return Err(format!(
-                    "\"{}\" has no repeat signs at bar {}; every line of the section needs the                      same ones. Edit them as text",
+                    "\"{}\" has no repeat signs at bar {}; every line of the section needs the \
+                     same ones. Edit them as text",
                     line.written.track_name,
                     at + 1
                 ));
             }
             (Some(span), Some(earlier)) if span != earlier => {
                 return Err(format!(
-                    "\"{}\" repeats other bars at bar {}; every line of the section needs the                      same repeat signs. Edit them as text",
+                    "\"{}\" repeats other bars at bar {}; every line of the section needs the \
+                     same repeat signs. Edit them as text",
                     line.written.track_name,
                     at + 1
                 ));
@@ -325,20 +854,8 @@ fn same_group_in_every_line(lines: &[SectionLine<'_>], at: usize) -> Result<Grou
 fn line_edits(
     line: &SectionLine<'_>,
     change: BarChange,
-    bar_count: usize,
-    meter: TimeSignature,
     edits: &mut Vec<TextEdit>,
 ) -> Result<(), String> {
-    // Insert `text` right after the closing barline of written bar `after`,
-    // or right after the barline before written bar `before`.
-    let insert_after = |after: usize, bar_text: String, edits: &mut Vec<TextEdit>| {
-        let end: usize = line.bar(after).between_barlines.end + 1;
-        edits.push(TextEdit {
-            text_index: line.text_index(after),
-            range: line.in_line(after, end..end),
-            text: format!("{bar_text}|"),
-        });
-    };
     let replace_content = |bar: usize, content: String, edits: &mut Vec<TextEdit>| {
         edits.push(TextEdit {
             text_index: line.text_index(bar),
@@ -346,89 +863,15 @@ fn line_edits(
             text: content,
         });
     };
-    let new_bar_text = |beside: usize| -> Result<String, String> {
-        if line.sample_source {
-            line.content(beside, false)
-        } else {
-            rest_bar_text(meter)
-        }
-    };
     match change {
-        BarChange::Insert { before } => {
-            if before < bar_count {
-                let written: usize = line.plain_bar(before)?;
-                let start: usize = line.bar(written).between_barlines.start;
-                let content: String = new_bar_text(written)?;
-                edits.push(TextEdit {
-                    text_index: line.text_index(written),
-                    range: line.in_line(written, start..start),
-                    text: format!("{content}|"),
-                });
-                // The bar after the new one now follows rests.
-                replace_content(written, line.content(written, true)?, edits);
-            } else {
-                let written: usize = line.plain_bar(bar_count - 1)?;
-                insert_after(written, new_bar_text(written)?, edits);
-            }
-        }
-        BarChange::Delete { first, last } => {
-            if last - first + 1 >= bar_count {
-                return Err(String::from("a section keeps at least one bar"));
-            }
-            for played in first..=last {
-                let written: usize = line.plain_bar(played)?;
-                let between: Range<usize> = line.bar(written).between_barlines.clone();
-                edits.push(TextEdit {
-                    text_index: line.text_index(written),
-                    range: line.in_line(written, between.start..between.end + 1),
-                    text: String::new(),
-                });
-            }
-            if last + 1 < bar_count {
-                let next: usize = line.plain_bar(last + 1)?;
-                replace_content(next, line.content(next, true)?, edits);
-            }
-        }
-        BarChange::Duplicate { first, last } => {
-            let mut copies: Vec<String> = Vec::new();
-            for played in first..=last {
-                let written: usize = line.plain_bar(played)?;
-                copies.push(line.content(written, played == first)?);
-            }
-            let after: usize = line.plain_bar(last)?;
-            insert_after(after, copies.join("|"), edits);
-        }
-        BarChange::Move { first, last, later } => {
-            let (start, end): (usize, usize) = if later {
-                (first, last + 1)
-            } else {
-                (
-                    first
-                        .checked_sub(1)
-                        .ok_or_else(|| String::from("the bars are already first"))?,
-                    last,
-                )
-            };
-            if end >= bar_count {
-                return Err(String::from("the bars are already last"));
-            }
-            let written: Vec<usize> = (start..=end)
-                .map(|played| line.plain_bar(played))
-                .collect::<Result<_, String>>()?;
-            // The bars in their new order: the neighbour goes round the block.
-            let mut order: Vec<usize> = written.clone();
-            if later {
-                order.rotate_right(1);
-            } else {
-                order.rotate_left(1);
-            }
-            for (place, from) in written.iter().zip(&order) {
-                replace_content(*place, line.content(*from, true)?, edits);
-            }
-            if end + 1 < bar_count {
-                let next: usize = line.plain_bar(end + 1)?;
-                replace_content(next, line.content(next, true)?, edits);
-            }
+        BarChange::Insert { .. }
+        | BarChange::Delete { .. }
+        | BarChange::Duplicate { .. }
+        | BarChange::Move { .. } => {
+            return Err(String::from(
+                "internal error: adding, removing, duplicating and moving bars is planned on \
+                 the bars as written",
+            ));
         }
         BarChange::RepeatOn { first, last } => {
             let first_written: usize = line.plain_bar(first)?;
@@ -521,30 +964,24 @@ fn remove_empty_parts(text: &str, lines: &[SectionLine<'_>]) -> String {
     text_lines.join("\n")
 }
 
-/// The bars each line should read as after `change`, from those before.
+/// The bars each line should read as after `change`, from those before;
+/// for an insert or delete, see `played_after`.
 fn changed_bars(
     bars: &[WrittenBar],
     change: BarChange,
-    rest: &WrittenBar,
     group: Option<GroupSpan>,
 ) -> Vec<WrittenBar> {
     let mut new: Vec<WrittenBar> = bars.to_vec();
     match change {
-        BarChange::Insert { before } => new.insert(before.min(new.len()), rest.clone()),
-        BarChange::Delete { first, last } => {
-            new.drain(first..=last);
-        }
-        BarChange::Duplicate { first, last } | BarChange::RepeatOn { first, last } => {
+        // Planned on the bars as written: `played_after`.
+        BarChange::Insert { .. }
+        | BarChange::Delete { .. }
+        | BarChange::Duplicate { .. }
+        | BarChange::Move { .. } => {}
+        BarChange::RepeatOn { first, last } => {
             let copies: Vec<WrittenBar> = bars[first..=last].to_vec();
             let after: usize = last + 1;
             new.splice(after..after, copies);
-        }
-        BarChange::Move { first, last, later } => {
-            if later {
-                new[first..=last + 1].rotate_right(1);
-            } else {
-                new[first - 1..=last].rotate_left(1);
-            }
         }
         BarChange::RepeatOff { .. } | BarChange::RepeatPlays { .. } => {
             if let Some(GroupSpan {
@@ -579,7 +1016,11 @@ fn check_section(
     change: BarChange,
     meter: TimeSignature,
     group: Option<GroupSpan>,
+    plan: Option<&WrittenPlan>,
 ) -> Result<(), String> {
+    let played: Option<Vec<Option<usize>>> = plan
+        .map(|plan: &WrittenPlan| played_after(&plan.shape, &plan.change))
+        .transpose()?;
     let place: SectionPlace = SectionPlace::of(song, section)
         .ok_or_else(|| String::from("internal error: the section is not in the song"))?;
     let new_song: Song = read_song("edit", new_text).map_err(|messages: Vec<String>| {
@@ -614,7 +1055,19 @@ fn check_section(
             ));
         };
         let bars: Vec<WrittenBar> = written_bars_of_line(line, section.bar_meters());
-        let expected: Vec<WrittenBar> = changed_bars(&bars, change, &rest, group);
+        let expected: Vec<WrittenBar> = match &played {
+            // A new bar is rests, as played each time through its group.
+            Some(played) => played
+                .iter()
+                .map(|before: &Option<usize>| match before {
+                    Some(index) => bars.get(*index).cloned().ok_or_else(|| {
+                        String::from("internal error: a bar kept is not in the line")
+                    }),
+                    None => Ok(rest.clone()),
+                })
+                .collect::<Result<_, String>>()?,
+            None => changed_bars(&bars, change, group),
+        };
         check_written(new_line, new_section.bar_meters(), &expected).map_err(|why: String| {
             eprintln!(
                 "The bars were not changed: \"{}\": {why}",

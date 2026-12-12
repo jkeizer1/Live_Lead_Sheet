@@ -38,9 +38,9 @@ pub struct MusicGlyph {
 }
 
 /// The music glyphs the lead sheet draws: clefs, noteheads (round and
-/// slash), rests, flags, accidentals, the augmentation dot and
-/// time-signature digits.
-pub const MUSIC_GLYPHS: [MusicGlyph; 36] = [
+/// slash), rests, flags, accidentals, the augmentation dot,
+/// time-signature digits and the repeat dots.
+pub const MUSIC_GLYPHS: [MusicGlyph; 38] = [
     MusicGlyph {
         smufl_name: "gClef",
         codepoint: '\u{E050}',
@@ -185,12 +185,23 @@ pub const MUSIC_GLYPHS: [MusicGlyph; 36] = [
         smufl_name: "timeSigCutCommon",
         codepoint: '\u{E08B}',
     },
+    // Repeat signs: SMuFL advises drawing the barlines as lines and the
+    // dots as these glyphs.
+    MusicGlyph {
+        smufl_name: "repeatDots",
+        codepoint: '\u{E043}',
+    },
+    MusicGlyph {
+        smufl_name: "repeatDot",
+        codepoint: '\u{E044}',
+    },
 ];
 
 /// Text characters beyond printable ASCII: sharp, flat, natural, degree
 /// (diminished), o-slash (half-diminished), delta and triangle (major
-/// seventh, in lead sheets that use them).
-const TEXT_EXTRA_CHARACTERS: [char; 7] = ['♯', '♭', '♮', '°', 'ø', 'Δ', '△'];
+/// seventh, in lead sheets that use them), and the times sign of a repeat's
+/// play count (`×3`).
+const TEXT_EXTRA_CHARACTERS: [char; 8] = ['♯', '♭', '♮', '°', 'ø', 'Δ', '△', '×'];
 
 /// Every text character the atlas holds: printable ASCII (space to tilde)
 /// and the extras above.
@@ -208,8 +219,8 @@ mod tests {
     #[test]
     fn text_characters_are_printable_ascii_and_the_extras() {
         let characters: Vec<char> = text_characters();
-        // 95 printable ASCII characters (0x20 to 0x7E) and 7 extras.
-        assert_eq!(characters.len(), 95 + 7);
+        // 95 printable ASCII characters (0x20 to 0x7E) and 8 extras.
+        assert_eq!(characters.len(), 95 + 8);
         assert!(characters.contains(&'C'));
         assert!(characters.contains(&'♭'));
     }

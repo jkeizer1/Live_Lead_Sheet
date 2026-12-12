@@ -1,5 +1,17 @@
 # Live Lead Sheet — Editor Cheat Sheet
 
+Revision 18 — 12 Dec 2026 (B Alt+Ins: a bar inside a repeat, before its first bar)
+
+Revision 17 — 12 Dec 2026 (F3 keys: B then a key for bars, S then a key for the section, Ctrl+Left / Right step bars, Shift+B bass from roots; Shift+B named in Copy, cut and paste)
+
+Revision 16 — 12 Dec 2026 (repeated bars move inside the repeat)
+
+Revision 15 — 12 Dec 2026 (the Bars keys as a quick reference: inserting, deleting, duplicating and moving, for plain and repeated bars)
+
+Revision 14 — 12 Dec 2026 (a bar added before a repeat group's first bar stands outside it; after its last bar, inside)
+
+Revision 13 — 9 Dec 2026 (keys that type a symbol are written as the symbol alone, `>` rather than `>` (Shift+.))
+
 Revision 12 — 7 Dec 2026 (a key may change major to minor, moving the notes; the section as composed from F1's sections list and F3's Section Key line; Play and Ctrl+Left / Right there; the numeral standard row)
 
 The keys and buttons of the editor draft as built today
@@ -70,7 +82,7 @@ always named in red at the bottom right of the view: "Hidden for room: …".
 |---|---|
 | F1 to F5 | The mode |
 | Left / Right | Next cell (F1), bar (F2, F4, F5), note (F3: round the section, last to first and back) |
-| Ctrl+Left / Ctrl+Right | Previous / next section, in every mode: between the composition's entries; in the composed view, along F1's sections list, still as composed |
+| Ctrl+Left / Ctrl+Right | Previous / next section, in every mode but F3: between the composition's entries; in the composed view, along F1's sections list, still as composed. In F3 they step bars, and S then Left / Right steps sections |
 | Up / Down | Next row (F1), entry (F4), line or track (F2, F3, F5) |
 | Shift+Left / Right | Widen / narrow the selection: note by note in F3, bar by bar in the other modes |
 | Ctrl+`-` / Ctrl+`=`, or Ctrl+wheel | Staff: more / fewer bars across |
@@ -110,7 +122,7 @@ One note at a time (F3):
 |---|---|
 | R | Rest to note (the lead's chord root there, placed by the clef; the chord on a chord track; the section's tonic, placed the same way, where the lead has no chord), or note to rest; same length |
 | A | Accent, marcato, none |
-| B | The selected bars of a mono track play the roots of the lead's chords |
+| Shift+B | The selected bars of a mono track play the roots of the lead's chords |
 
 Sections and lines:
 
@@ -143,7 +155,7 @@ section as composed.
 | Delete | On an entry's key or tempo: take off its own value, or its use of the section's, so it follows the current song key or tempo. On a change line's value: take it off (with neither left, the line goes). On a name: remove the row; the section is kept |
 | Alt+Up / Down | Move the row up / down |
 | N | The new-section form: name, meter, its own key and tempo (or the composition's), count-in. The section gets a line for every voice track, each one bar of rest, and an entry after the selected row; its bars are composed in the Section Editor (F3) |
-| S | The section settings form for the selected entry's section, or the section of the selected row of the sections list, as written: name, meter, its own key, its own tempo, count-in. Enter writes what changed; the meter changes only while the section holds rests. A new key, major or minor, moves the section's notes and chord numerals with it, as the key dialog does; giving a key to a section that had none, or taking its key off, writes only the key. S opens the same form in the Section Editor (F3) |
+| S | The section settings form for the selected entry's section, or the section of the selected row of the sections list, as written: name, meter, its own key, its own tempo, count-in. Enter writes what changed; the meter changes only while the section holds rests. A new key, major or minor, moves the section's notes and chord numerals with it, as the key dialog does; giving a key to a section that had none, or taking its key off, writes only the key. S then Enter opens the same form in the Section Editor (F3) |
 | Shift+Delete | Delete the selected entry's section and every entry that plays it (asks first) |
 | E | Add an entry for a section the song already has |
 | K / T | The selected row's key or tempo dialog. On an entry, Up/Down chooses: Entry Key or Tempo (its own: pick the key, major or minor, or type the tempo, fractions allowed, + and − by 1), Section Key or Tempo (`use_section_key_default`, `use_section_tempo_default`; closed when the section has none; a new Section Key, major or minor, moves the section with its notes and chord numerals, and no copy of the section is made), Current Song Key or Tempo (nothing on the entry), or Song Key or Tempo from here (the key or tempo line just above the entry, written or added; the entry's own value goes). No Song Key from here on the first entry, since the start's key transposes no entry; its Song Tempo from here is the start's tempo. On the start or a change line: its key or tempo. On a section row: the section settings form, on Key or Tempo |
@@ -236,13 +248,13 @@ to be changed. Keys are those of a US keyboard.
 | Key | Does | Now |
 |---|---|---|
 | Left / Right | Previous / next note, round the section | Built |
-| Alt+Left / Right | First note of the previous / next bar, round the section | Built |
-| Ctrl+Left / Right | Previous / next section (in the composed view, along F1's sections list) | Built |
+| Ctrl+Left / Right | First note of the previous / next bar, round the section | Built |
+| S Left / Right | Previous / next section (in the composed view, along F1's sections list) | Built |
 | Home / End | First / last note of the bar | Built |
 | Ctrl+Home / End | First / last note of the section | Built |
 | Up / Down | Previous / next line | Built |
 | Shift+Left / Right | Widen / narrow the selection note by note | Built |
-| Alt+Shift+Left / Right | Widen / narrow the selection bar by bar | Built |
+| Ctrl+Shift+Left / Right | Widen / narrow the selection bar by bar | Built |
 
 A library row applied in F3 goes to the bars the selection covers. In F2, F4
 and F5, which work bar by bar, Shift+Left / Right still widens by bars.
@@ -299,38 +311,38 @@ Composing the sample source note by note is left to F5.
 
 ### Bars
 
-| Key | Does |
-|---|---|
-| Alt+I, or Alt+Insert | A bar of rests after the selected bar, in every line of the section |
-| Alt+Shift+I | The same, before it |
-| Alt+Delete | Remove the selected bars from every line of the section |
-| Alt+D | Write the selected bars again after themselves, in every line |
-| Ctrl+Alt+Left / Right | Move the selected bars one bar earlier / later, in every line |
+The bar keys act on every line of the section: press B, then the key.
 
-A section's bars are the same in every line, so adding, removing, duplicating
-and moving bars acts on every line together. To change one line's bars only,
-copy and paste. The bar keys work inside repeat signs too: a bar added inside
-a repeat group plays each time through, and every line of the section is
-adjusted to match. A new bar is rests, except on a sample source line, which
-cannot hold rests: there it is the clef's default note, the section's tonic
-placed by the clef (Song Notation, section 4) on a pitched track, the note on the clef's middle
-line on a MIDI note track (B4 treble, D3 bass). Copy another source bar in
-to change it.
+**Inserting bars**
+- Plain bars: B Ins inserts after; B Shift+Ins inserts before.
+- Repeated bars: the same keys; the new bar is in the repeat. B Shift+Ins on the repeat's first bar inserts before the repeat. B Alt+Ins inserts inside it, as its new first bar.
+
+**Deleting bars**
+- Plain bars: B Del.
+- Repeated bars: B Del deletes the bar from the repeat. Deleting the repeat's only bar deletes the repeat.
+
+**Duplicating bars**
+- Plain bars: B D duplicates the selected bars after themselves.
+- Repeated bars: B D; the copies are in the repeat.
+
+**Moving bars**
+- Plain bars: B Left moves earlier; B Right moves later.
+- Repeated bars: B Left / Right, inside the repeat; not across a repeat sign.
 
 ### Copy, cut and paste
 
 | Key | Does |
 |---|---|
 | Ctrl+C | Copy the selected notes or bars of the selected line; refused, like any edit, in a view of an entry whose key is the other mode |
-| Ctrl+X | Copy them, then remove them as Delete does (Alt+Delete for bars) |
+| Ctrl+X | Copy them, then remove them as Delete does (B Del for bars) |
 | Ctrl+V | Paste: copied bars replace as many bars from the selected bar on; copied notes go in after the selected note and the notes after move later, and a bar that overfills is over full ("What the bar does") |
 
 What is copied follows the keys used to select: a selection made with
-Alt+Shift+Left / Right is bars, one made with Shift+Left / Right is notes.
+Ctrl+Shift+Left / Right is bars, one made with Shift+Left / Right is notes.
 
 Paste works into another line, another section or another song open later.
 Notes are pasted as composed, by their names, whatever the new section's key.
-Chords pasted into a single-note line become their roots, as B does (Q5).
+Chords pasted into a single-note line become their roots, as Shift+B does (Q5).
 Copying also puts the notes on the system clipboard as song text
 (`C2:q G2:q A2:h`), for a text editor.
 
@@ -338,13 +350,13 @@ Copying also puts the notes on the system clipboard as song text
 
 | Key | Does | In the file |
 |---|---|---|
-| `>` (Shift+.) | Accent, marcato, none | `>` `>>` |
+| `>` | Accent, marcato, none | `>` `>>` |
 | A | The same (built) | |
-| `<` (Shift+,) | Softer, still softer, none | `<` `<<` |
+| `<` | Softer, still softer, none | `<` `<<` |
 | `'` | Staccato on / off | `'` |
-| `_` (Shift+-) | Legato on / off | `_` |
-| `^` (Shift+6) | Fermata on / off | `^` |
-| `~` (Shift+`) | Tie to the next note on / off, across a barline too | `~` |
+| `_` | Legato on / off | `_` |
+| `^` | Fermata on / off | `^` |
+| `~` | Tie to the next note on / off, across a barline too | `~` |
 | O | Octave annotation at the selected note: none, `+8va`, `-8va`, `loco` | `+8va` |
 
 A mark on several selected notes is set on all of them, or taken off all of
@@ -358,7 +370,7 @@ a chord itself an octave, use Alt+Up / Down.
 
 | Key | Does |
 |---|---|
-| `(` (Shift+9) | Wrap the selected notes in a function, chosen along the bottom of the screen: `trp`, `fitQ`, `fitE`, `fitH`, `fitW`, `fitBar`, `euclid` (asks hits and steps). The notes keep their pitches; the function fits their lengths. Like a note, the function takes time from the rests at the end of the bar, and overfills the bar when they run out |
+| `(` | Wrap the selected notes in a function, chosen along the bottom of the screen: `trp`, `fitQ`, `fitE`, `fitH`, `fitW`, `fitBar`, `euclid` (asks hits and steps). The notes keep their pitches; the function fits their lengths. Like a note, the function takes time from the rests at the end of the bar, and overfills the bar when they run out |
 | E | Edit the selected element as text, in the song's notation (`G4:q.>`, `trp(C4:q E4:q G4:q)`); on a note inside a function, the whole function. Enter writes it if the reader accepts it, Esc drops it |
 
 Left and Right step into a function and through its notes, as through any
@@ -371,8 +383,8 @@ function as it removes a note; E changes its text.
 
 | Key | Does |
 |---|---|
-| `%` (Shift+5) | Put repeat signs around the selected bars (`\|%` … `%\|`, twice), or take them off when the selection is a repeat group |
-| `{` / `}` | One play fewer / more of the repeat group the selection is in (`\|%3`) |
+| B R | Put repeat signs around the selected bars (`\|%` … `%\|`, twice), or take them off when the selection is a repeat group |
+| B − / B + | One play fewer / more of the repeat group the selection is in (`\|%3`) |
 | `[` / `]` | One play fewer / more of the selected entry (built) |
 
 ### What the bar does

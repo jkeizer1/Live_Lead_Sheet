@@ -1,5 +1,7 @@
 # Live Lead Sheet — Song Notation
 
+Revision 41 — 12 Dec 2026 (softer and still softer drawn as `<` and `<<`; tempo marks and ramps drawn as in standard engraving)
+
 Revision 40 — 7 Dec 2026 (section 5: every song declares chord_numeral_standard; a key of the other mode moves notes and chords as Q42 settled; an entry's key and tempo are its modifiers)
 
 Revision 39 — 7 Dec 2026 (Q43 opened: whether a sixth chord takes the new scale's third when a section moves between major and minor)
@@ -331,16 +333,15 @@ mark changes only the element it is written after. The spellings are
 decided (Jim, 11 Nov 2026). `>>` is called marcato, the term of standard
 rudiments ("strong" is not a musical term). `<` and `<<` are the same
 kind of mark in the other direction: the note is sent at a lower
-velocity, and that is all they do. They have no name of their own and no
-sign on the staff, since print has no articulation sign for one soft
-note. *Decided (Jim, 11 Nov 2026).*
+velocity, and the staff draws them as `<` and `<<` at the note, as it
+draws accent and marcato.
 
 | Mark | Meaning | In the MIDI | On the staff |
 |---|---|---|---|
 | `>` | accent | velocity above the track's normal velocity, or the track's `accent` velocity if the studio gives one | accent sign |
 | `>>` | marcato | velocity further above normal, or the track's `marcato` velocity if the studio gives one | marcato sign |
-| `<` | a softer note | velocity below the track's normal velocity | nothing |
-| `<<` | a still softer note | velocity further below normal | nothing |
+| `<` | a softer note | velocity below the track's normal velocity | `<` sign |
+| `<<` | a still softer note | velocity further below normal | `<<` sign |
 | `'` | staccato | sounds for half its written duration | dot |
 | `_` | legato: joined to the next note | the next note on is sent before this note's note off, so the two overlap; a mono receiver set to legato keeps its gate high | slur |
 | `^` | fermata | nothing in V1 | fermata sign |
@@ -1205,6 +1206,10 @@ track "Cues"
 - The beat is the beat of the section's meter, as for `tempo`. Every bar of a
   section has the same beat, so the tempo in beats per minute is the same in
   every bar of a `meter_control` pattern.
+- **On the staff** a tempo mark is drawn above the staff at the bar where it
+  takes effect, as a metronome mark: the beat's note = the tempo (♩ = 130,
+  or ♩. = 90 in 6/8). The section's own tempo is drawn the same way at its
+  first bar.
 
 **Marks in a repeated group of bars**
 
@@ -1224,6 +1229,9 @@ track "Cues"
   bars is an error, because it needs bar 9. The message names the bar and says
   how many bars are left.
 - A mark in a bar that a ramp covers is an error.
+- **On the staff** a ramp is drawn as `accel.` (or `rit.` when it slows)
+  where it starts, with a dashed line to where it ends, and the metronome
+  mark of the tempo it reaches is drawn there.
 
 
 ### What the song does not say

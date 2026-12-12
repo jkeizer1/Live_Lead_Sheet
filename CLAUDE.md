@@ -50,6 +50,10 @@ adapters), but do not build them.
 - **Never use shell commands (`grep`, `sed`, `cat`, `head`, `find`) to read or search files.** 
   Always use the built-in `Grep`, `Glob`, `Read`, and `Edit` tools. 
   Reserve `Bash` strictly for `cargo` and read-only `git` commands.
+  If the Grep or Glob tool is missing, search with read-only git instead:
+  `git grep -n --untracked` for file contents, and
+  `git ls-files --cached --others --exclude-standard` for file names, so
+  untracked files are not missed.
 - **Never `Read` an entire file in `docs/` at once.** First use `Grep` to find 
   the exact Markdown heading (`##`) or keyword, then use `Read` with `offset` and `limit`
   to read only that section (50–100 lines). When updating `docs/` or

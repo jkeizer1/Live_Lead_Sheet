@@ -206,7 +206,8 @@ pub enum Command {
     /// steps of a quarter.
     StaffBarWidth(i8),
     /// The previous (-1) or next (1) section of the composition: Ctrl+Left
-    /// and Ctrl+Right, in every mode. While a section is shown as composed,
+    /// and Ctrl+Right, and in the Section Editor S then Left or Right (there
+    /// Ctrl+Left and Ctrl+Right step bars). While a section is shown as composed,
     /// the previous or next section of F1's sections list, as composed.
     StepSection(i8),
     /// The selected section as composed: the `Section Key:` line of F3.
@@ -228,10 +229,10 @@ pub enum Command {
     ExtendLeft,
     ExtendRight,
     /// Grow or shrink the selection bar by bar in the Section Editor
-    /// (Alt+Shift+arrows).
+    /// (Ctrl+Shift+Left/Right).
     ExtendBars(i8),
     /// The first note of the previous (-1) or next (1) bar, round the
-    /// section (Alt+Left and Alt+Right in the Section Editor).
+    /// section (Ctrl+Left and Ctrl+Right in the Section Editor).
     StepBar(i8),
     /// The first or last note of the bar (Home, End) or of the section
     /// (Ctrl+Home, Ctrl+End).
@@ -256,18 +257,20 @@ pub enum Command {
     /// The octave annotation at the selected note: none, +8va, -8va, loco
     /// (O).
     OctaveAnnotation,
-    /// A bar of rests after (Alt+I) or before (Alt+Shift+I) the selected
+    /// A bar of rests after (B Ins) or before (B Shift+Ins) the selected
     /// bar, in every line of the section.
     InsertBar {
         before: bool,
     },
-    /// The selected bars removed from every line of the section
-    /// (Alt+Delete).
+    /// A bar of rests before the selected bar, inside its repeat even when
+    /// the selected bar is the repeat's first (B Alt+Ins): the opening sign
+    /// moves to the new bar.
+    InsertBarIntoRepeat,
+    /// The selected bars removed from every line of the section (B Del).
     DeleteBars,
-    /// The selected bars written again after themselves (Alt+D).
+    /// The selected bars written again after themselves (B D).
     DuplicateBars,
-    /// The selected bars one bar earlier (-1) or later (1)
-    /// (Ctrl+Alt+Left/Right).
+    /// The selected bars one bar earlier (-1) or later (1) (B Left/Right).
     MoveBars(i8),
     /// Ctrl+C, Ctrl+X, Ctrl+V.
     CopyNotes,
@@ -278,10 +281,10 @@ pub enum Command {
     WrapFunction,
     /// Edit the selected element as text (E).
     EditAsText,
-    /// Repeat signs round the selected bars, or off them (`%`).
+    /// Repeat signs round the selected bars, or off them (B R).
     RepeatSigns,
     /// One play fewer (-1) or more (1) of the repeat group the selection is
-    /// in (`{`, `}`).
+    /// in (B -, B +).
     RepeatGroupPlays(i8),
     /// The answer to "bar 3 is over full" when leaving it: cut the notes
     /// past its end (X), or drop the changes to the bar (D).
@@ -311,7 +314,7 @@ pub enum Command {
     /// Shift+Delete in any mode: F1, on the selected entry, asking whether
     /// to delete its section and every entry that plays it.
     AskDeleteSection,
-    /// S in the Section Editor (F3): F1's section settings form for the
+    /// S then Enter in the Section Editor (F3): F1's section settings form for the
     /// selected entry's section; F3 again when the form closes.
     AskSectionSettings,
     CycleAccent,
@@ -338,6 +341,14 @@ pub enum Command {
         pass_number: u32,
     },
     SelectLibraryRow(usize),
+    /// B or S in the Section Editor: the next key acts on the bars or the
+    /// section.
+    StartOperator(Operator),
+    /// The waiting letter ended: by Esc, or by a key it does not take, which
+    /// is then not acted on.
+    EndOperator {
+        escape: bool,
+    },
     /// A key in F1 (Arrange Song Sections).
     Arrange(ArrangeKey),
     /// A click in F1.
@@ -397,6 +408,42 @@ pub struct Session {
     /// The function chooser or the text of an element being edited, at the
     /// bottom of the screen.
     entry: Option<note_editing::TextEntry>,
+    /// The letter pressed (B, S) that waits for the key saying what to do.
+    operator: Option<Operator>,
+}
+
+/// A letter in the Section Editor that names what the next key acts on, as
+/// Blender's operators do: B the selected bars, S the section. The next key
+/// says what to do by its own name (Del deletes, Ins inserts).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Operator {
+    Bars,
+    Section,
+}
+
+impl Operator {
+    /// The letter that starts it.
+    #[must_use]
+    pub fn letter(self) -> char {
+        match self {
+            Operator::Bars => 'B',
+            Operator::Section => 'S',
+        }
+    }
+
+    /// The keys that may follow the letter, as the screen lists them while
+    /// it waits.
+    #[must_use]
+    pub fn keys_text(self) -> &'static str {
+        match self {
+            Operator::Bars => {
+                "B, then:  Left/Right move bars   Ins insert after   Shift+Ins insert before (before a repeat: outside it)   Alt+Ins insert before, inside the repeat   Del delete   D duplicate   R repeat signs on/off   + - one play more/fewer   Esc nothing"
+            }
+            Operator::Section => {
+                "S, then:  Left/Right previous/next section   Enter section settings   Esc nothing"
+            }
+        }
+    }
 }
 
 /// Bars from about half (1.25^-3 ≈ 0.51) to 2.4 times (1.25^4 ≈ 2.44)
@@ -414,7 +461,8 @@ const fn tab_index(tab: LibraryTab) -> usize {
 impl Session {
     #[must_use]
     pub fn new(document: SongDocument, libraries: Libraries) -> Session {
-        let timeline: Timeline = Timeline::build(document.song(), document.source());
+        let timeline: Timeline =
+            Timeline::build(document.song(), document.source(), document.text());
         // Start on the first entry that is not the count-in: that is where
         // the music is.
         let entry: usize = timeline
@@ -457,6 +505,7 @@ impl Session {
             clipboard_text: None,
             save_requested: false,
             entry: None,
+            operator: None,
         };
         session.cursors[0] = session.first_item_row(LibraryTab::Progressions);
         session.cursors[1] = session.first_item_row(LibraryTab::Rhythms);
@@ -499,18 +548,19 @@ impl Session {
         self.composed_section.as_deref()
     }
 
-    /// What the editors show of `song`: the composition, or the section
-    /// shown as composed. When that section is gone (renamed or deleted),
-    /// the composition.
+    /// What the editors show of `song`, read from the song `text`: the
+    /// composition, or the section shown as composed. When that section is
+    /// gone (renamed or deleted), the composition.
     fn shown_timeline_of(
         &self,
         song: &Song,
         source: &SongSource,
+        text: &str,
         composition: &Timeline,
     ) -> Timeline {
         self.composed_section
             .as_deref()
-            .and_then(|name: &str| Timeline::build_composed(song, source, name))
+            .and_then(|name: &str| Timeline::build_composed(song, source, text, name))
             .unwrap_or_else(|| composition.clone())
     }
 
@@ -642,8 +692,62 @@ impl Session {
         self.document.mark_saved();
     }
 
+    /// The letter (B, S) waiting for the key that says what to do.
+    #[must_use]
+    pub fn operator(&self) -> Option<Operator> {
+        self.operator
+    }
+
+    /// Starts or ends the waiting letter (B, S); `true` when `command` did
+    /// only that. Any other command ends the wait, except those that may be
+    /// pressed again while it lasts: moving bars, a repeat's plays and the
+    /// section step, so B → → → moves a bar three places.
+    fn operator_command(&mut self, command: Command) -> bool {
+        match command {
+            Command::StartOperator(operator) => {
+                self.operator = Some(operator);
+                true
+            }
+            Command::EndOperator { escape } => {
+                if let Some(operator) = self.operator.take()
+                    && !escape
+                {
+                    self.say(
+                        MessageKind::Problem,
+                        format!(
+                            "That key does nothing after {}. Nothing done.",
+                            operator.letter()
+                        ),
+                    );
+                }
+                true
+            }
+            Command::MoveBars(_) | Command::RepeatGroupPlays(_) | Command::StepSection(_) => false,
+            _ => {
+                self.operator = None;
+                false
+            }
+        }
+    }
+
+    /// A click on a library row: it is browsed, unless it is a heading.
+    fn select_library_row(&mut self, row: usize) {
+        let rows: Vec<LibraryRow> = self.library_rows();
+        if rows
+            .get(row)
+            .is_some_and(|row: &LibraryRow| !matches!(row, LibraryRow::Heading(_)))
+        {
+            self.cursors[tab_index(self.tab)] = row;
+            self.pane = Pane::Library;
+            self.refresh_preview();
+        }
+    }
+
     /// Carries out one command.
     pub fn handle(&mut self, command: Command) {
+        if self.operator_command(command) {
+            return;
+        }
         // A bar held over full is asked about before it is left; an open
         // chooser or text entry takes the keys first.
         if self.held_or_entry_takes(command) {
@@ -711,17 +815,7 @@ impl Session {
                 element,
                 pass_number,
             } => self.select_element(entry, bar, track, element, pass_number),
-            Command::SelectLibraryRow(row) => {
-                let rows: Vec<LibraryRow> = self.library_rows();
-                if rows
-                    .get(row)
-                    .is_some_and(|row: &LibraryRow| !matches!(row, LibraryRow::Heading(_)))
-                {
-                    self.cursors[tab_index(self.tab)] = row;
-                    self.pane = Pane::Library;
-                    self.refresh_preview();
-                }
-            }
+            Command::SelectLibraryRow(row) => self.select_library_row(row),
             Command::Arrange(_) | Command::ArrangeClick { .. } => self.arrange_command(command),
             Command::AskDeleteSection => self.ask_delete_section(),
             Command::AskSectionSettings => self.ask_section_settings(),
@@ -761,6 +855,7 @@ impl Session {
             | Command::Mark(_)
             | Command::OctaveAnnotation
             | Command::InsertBar { .. }
+            | Command::InsertBarIntoRepeat
             | Command::DeleteBars
             | Command::DuplicateBars
             | Command::MoveBars(_)
@@ -1044,13 +1139,19 @@ impl Session {
         if let Some(name) = self.composed_section.as_deref()
             && (entry_moving || entry_command)
         {
-            self.say(
-                MessageKind::Problem,
+            let text: String = if matches!(command, Command::Repeat(_)) {
+                // [ and ] are easily taken for the repeat signs' plays.
+                format!(
+                    "[ ] set how often an entry plays, and \"{name}\" is shown as composed. \
+                     For the repeat signs, use B + or B -."
+                )
+            } else {
                 format!(
                     "\"{name}\" is shown as composed, so no entry is selected. Select an entry \
                      row in F1 first."
-                ),
-            );
+                )
+            };
+            self.say(MessageKind::Problem, text);
             return;
         }
         let result: Result<(String, String), String> = match command {
@@ -1162,10 +1263,15 @@ impl Session {
     /// The timeline of the song as read, with the held line in place of
     /// the one read while a bar is over full.
     fn rebuild_timeline(&mut self) {
-        self.composition = Timeline::build(self.document.song(), self.document.source());
+        self.composition = Timeline::build(
+            self.document.song(),
+            self.document.source(),
+            self.document.text(),
+        );
         self.timeline = self.shown_timeline_of(
             self.document.song(),
             self.document.source(),
+            self.document.text(),
             &self.composition,
         );
         // A section no longer there (deleted, or renamed outside the view)
@@ -1194,6 +1300,16 @@ impl Session {
             .selection
             .last_bar
             .clamp(self.selection.first_bar, bars - 1);
+        // The Section Editor draws a repeated bar once: a later time through
+        // it is selected where it is drawn.
+        if self.mode == Mode::SectionEditor
+            && let Some(entry) = self.timeline.entries.get(self.selection.entry)
+        {
+            self.selection.first_bar = entry.drawn_bar_of(self.selection.first_bar);
+            self.selection.last_bar = entry
+                .drawn_bar_of(self.selection.last_bar)
+                .max(self.selection.first_bar);
+        }
         self.selection.track = self
             .selection
             .track
@@ -1424,6 +1540,38 @@ impl Session {
             .collect()
     }
 
+    /// The bars of the selected entry the selection steps through: in the
+    /// Section Editor each bar as composed once, where it is drawn
+    /// (EFS-5.12); elsewhere every bar as played.
+    pub(super) fn steppable_bars(&self) -> Vec<usize> {
+        let Some(entry) = self.timeline.entries.get(self.selection.entry) else {
+            return Vec::new();
+        };
+        if self.mode == Mode::SectionEditor {
+            entry.bars_drawn_once()
+        } else {
+            (0..entry.bar_count()).collect()
+        }
+    }
+
+    /// The selected track's elements in the bars the selection steps
+    /// through, as (bar, element index in the line).
+    pub(super) fn steppable_elements(&self) -> Vec<(usize, usize)> {
+        let bars: Vec<usize> = self.steppable_bars();
+        self.track_elements()
+            .into_iter()
+            .filter(|(bar, _)| bars.contains(bar))
+            .collect()
+    }
+
+    /// Bars `first_bar` to `last_bar` take in a bar the Section Editor does
+    /// not draw: a later time through a repeat group. A selection so wide
+    /// would edit notes the musician cannot see selected.
+    pub(super) fn covers_undrawn_bars(&self, first_bar: usize, last_bar: usize) -> bool {
+        let bars: Vec<usize> = self.steppable_bars();
+        (first_bar..=last_bar).any(|bar: usize| !bars.contains(&bar))
+    }
+
     fn first_element_in(&self, bar: usize) -> usize {
         self.track_elements()
             .iter()
@@ -1436,24 +1584,12 @@ impl Session {
     /// Editor stays in its section (Ctrl+Left and Ctrl+Right change it). A
     /// track with no notes there steps round its bars instead.
     fn step_element(&mut self, delta: isize) {
-        let elements: Vec<(usize, usize)> = self.track_elements();
+        let elements: Vec<(usize, usize)> = self.steppable_elements();
         if elements.is_empty() {
-            let bars: usize = self
-                .timeline
-                .entries
-                .get(self.selection.entry)
-                .map_or(0, EntryView::bar_count);
-            let (Ok(bar_count), Ok(first_bar)) = (
-                isize::try_from(bars),
-                isize::try_from(self.selection.first_bar),
-            ) else {
+            let bars: Vec<usize> = self.steppable_bars();
+            let Some(bar) = step_round(&bars, self.selection.first_bar, delta) else {
                 return;
             };
-            if bar_count == 0 {
-                return;
-            }
-            let bar: usize =
-                usize::try_from((first_bar + delta).rem_euclid(bar_count)).unwrap_or(0);
             let pass_number: u32 = self.selection.pass_number;
             self.select(self.selection.entry, bar, None, None);
             self.selection.pass_number = pass_number;
@@ -1516,8 +1652,9 @@ impl Session {
             Ok((text, label)) => match read_song(self.document.file_name(), &text) {
                 Ok(song) => {
                     let source: SongSource = SongSource::read(&text);
-                    let composition: Timeline = Timeline::build(&song, &source);
-                    let timeline: Timeline = self.shown_timeline_of(&song, &source, &composition);
+                    let composition: Timeline = Timeline::build(&song, &source, &text);
+                    let timeline: Timeline =
+                        self.shown_timeline_of(&song, &source, &text, &composition);
                     self.say(
                         MessageKind::Done,
                         format!("Preview: {label} on {}. Enter applies it, Esc drops it, Space plays it.", self.where_text()),
@@ -2110,6 +2247,27 @@ fn arrange_context<'a>(
             .map(|section| section.name.clone())
             .collect(),
     }
+}
+
+/// The bar `delta` places from `current` among `bars`, round from the last
+/// to the first and back; from a bar not among them, the first or last.
+/// `None` when there are no bars.
+pub(super) fn step_round(bars: &[usize], current: usize, delta: isize) -> Option<usize> {
+    let count: isize = isize::try_from(bars.len()).ok()?;
+    if count == 0 {
+        return None;
+    }
+    let next: usize = match bars
+        .iter()
+        .position(|bar: &usize| *bar == current)
+        .and_then(|position: usize| isize::try_from(position).ok())
+    {
+        // `rem_euclid` keeps the step round: -1 from the first is the last.
+        Some(position) => usize::try_from((position + delta).rem_euclid(count)).ok()?,
+        None if delta < 0 => bars.len() - 1,
+        None => 0,
+    };
+    bars.get(next).copied()
 }
 
 fn meter_mismatch(pattern: &RhythmPattern, meter: Option<TimeSignature>) -> String {

@@ -113,6 +113,14 @@ pub fn playhead() -> [f32; 4] {
     srgb(214, 160, 90)
 }
 
+/// The bracket over a repeat group and its play count: a soft teal, brighter
+/// than the staff, apart from the selection's blue, the preview's green and
+/// the playhead's amber, so where a repeat starts and stops is seen at once.
+#[must_use]
+pub fn repeat_mark() -> [f32; 4] {
+    srgb(96, 196, 206)
+}
+
 #[must_use]
 pub fn problem() -> [f32; 4] {
     srgb(214, 120, 110)

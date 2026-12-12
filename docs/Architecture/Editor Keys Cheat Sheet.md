@@ -1,5 +1,23 @@
 # Live Lead Sheet — Editor Keys
 
+Revision 31 — 12 Dec 2026 (B Alt+Ins: a bar before a repeat's first bar, inside the repeat)
+
+Revision 30 — 12 Dec 2026 (F3: B then a key for bars, S then a key for the section, Ctrl+← / → step bars and Ctrl+Shift+← / → select them; bass from roots is Shift+B; Ctrl+Alt+← / →, which Linux Mint takes, no longer used; %, { } and the Alt bar keys removed)
+
+Revision 29 — 12 Dec 2026 (a bracket over each repeat in F3, with its plays, ×2 included)
+
+Revision 28 — 12 Dec 2026 (Ctrl+Alt+← / → move bars inside a repeat)
+
+Revision 27 — 12 Dec 2026 (Alt+D duplicates bars inside a repeat)
+
+Revision 26 — 12 Dec 2026 (Alt+Shift+I before a repeat group's first bar adds the bar outside the group)
+
+Revision 25 — 12 Dec 2026 (bars added and removed inside repeat signs, in every line)
+
+Revision 24 — 12 Dec 2026 (repeats in F3: the bars drawn once between repeat signs, the selection steps through them once and stops at the closing sign; [ / ] in the composed view points to { / })
+
+Revision 23 — 9 Dec 2026 (keys that type a symbol are written as the symbol they type, > rather than Shift+.)
+
 Revision 22 — 7 Dec 2026 (a new key in the section settings form (S) moves the section's notes and chord numerals, as the key dialog does; the section as composed in F2, F3 and F4 from F1's sections list and F3's Section Key line; Play from it)
 
 `cargo run --release -p app -- [SONG_FILE [STUDIO_FILE]]`
@@ -11,7 +29,7 @@ Revision 22 — 7 Dec 2026 (a new key in the section settings form (S) moves the
 | Change mode | F1 to F5 | Arrange Song Sections, Compose Sections, Section Editor, Song Harmony, Track Harmony |
 | Song and studio settings | F6 | Opens the settings dialog |
 | Menu | F10 | Opens the menu |
-| Previous / next section | Ctrl+← / Ctrl+→ | Between the composition's entries. In the composed view: the previous / next section of F1's sections list, still as composed |
+| Previous / next section | Ctrl+← / Ctrl+→; in F3, S then ← / → | Between the composition's entries. In the composed view: the previous / next section of F1's sections list, still as composed. In F3, Ctrl+← / → step bars |
 | Play from the selected entry; stop | Space | From the composed view: goes to the first entry that plays the section and plays it; with none, says "Add the section to an entry to play." |
 | Play from the start | Shift+Space | |
 | Loop the selected entry | L | |
@@ -208,7 +226,7 @@ Either may be left empty, not both. Nothing is written until Accept.
 | A line coupled or sampled | C, then C again | The first press asks |
 | Apply the library row to the selected bars | Enter | See "Library" |
 | New section from the progression under the library cursor | N | |
-| One play fewer / more of the selected entry | [ / ] | In the composed view no entry is selected: it says to select an entry row in F1 first |
+| One play fewer / more of the selected entry | [ / ] | In the composed view no entry is selected: it says so, and that B + / B − change the repeat signs' plays |
 
 ## F3 Section Editor
 
@@ -216,13 +234,13 @@ Either may be left empty, not both. Nothing is written until Accept.
 |---|---|---|
 | **Move** | | |
 | Previous / next note | ← / → | Round the section |
-| First note of the previous / next bar | Alt+← / Alt+→ | |
+| First note of the previous / next bar | Ctrl+← / Ctrl+→ | |
 | First / last note of the bar | Home / End | |
 | First / last note of the section | Ctrl+Home / Ctrl+End | |
 | Previous / next line | ↑ / ↓ | |
 | **Select** | | |
 | Widen / narrow the selection note by note | Shift+← / Shift+→ | |
-| Widen / narrow the selection bar by bar | Alt+Shift+← / Alt+Shift+→ | |
+| Widen / narrow the selection bar by bar | Ctrl+Shift+← / Ctrl+Shift+→ | |
 | Back to one selected note | Esc | |
 | **Enter notes** | | |
 | Make a rest a note, or a note a rest | R | Same length; the lead's chord root there, placed by the clef (the chord on a chord track), or the section's tonic, placed the same way, where the lead has no chord |
@@ -240,34 +258,37 @@ Either may be left empty, not both. Nothing is written until Accept.
 | Up / down an octave | Alt+↑ / Alt+↓ | On a chord, writes its octave shift in its brackets, as in vi[+P8] |
 | Up / down to the next tone of the lead's chord | Ctrl+Shift+↑ / Ctrl+Shift+↓ | A chord moves every note; on the lead's own chord, its next inversion |
 | **Marks** | | |
-| Accent, marcato, none | Shift+. ( > ) or A | |
-| Softer, still softer, none | Shift+, ( < ) | |
+| Accent, marcato, none | > or A | |
+| Softer, still softer, none | < | |
 | Staccato on / off | ' | |
-| Legato on / off | Shift+− ( _ ) | |
-| Fermata on / off | Shift+6 ( ^ ) | |
-| Tie to the next note on / off | Shift+` ( ~ ) | |
+| Legato on / off | _ | |
+| Fermata on / off | ^ | |
+| Tie to the next note on / off | ~ | |
 | Octave sign: +8va, −8va, loco, none | O | A print sign: the notes after it stay as written and sound an octave away; to move a chord itself, use Alt+↑ / ↓ |
 | **Functions** | | |
-| Wrap the selected notes in a function | Shift+9 ( ( ) | Choose trp, fitQ, fitE, fitH, fitW, fitBar or euclid along the bottom |
+| Wrap the selected notes in a function | ( | Choose trp, fitQ, fitE, fitH, fitW, fitBar or euclid along the bottom |
 | Edit the selected element as text | E | Enter writes it, Esc drops it |
-| **Bars** | | |
-| Add a bar of rests after the selected bar | Alt+I or Alt+Insert | In every line |
-| Add a bar of rests before the selected bar | Alt+Shift+I or Alt+Shift+Insert | In every line |
-| Remove the selected bars | Alt+Delete | In every line |
-| Write the selected bars again after themselves | Alt+D | In every line |
-| Move the selected bars earlier / later | Ctrl+Alt+← / Ctrl+Alt+→ | In every line |
+| **Bars: B, then a key** | | |
+| Name the selected bars for the next key | B | The keys after B are listed along the bottom while it waits. ← → and + − may be pressed again (B → → → moves three places); Esc, or any other key, ends it, and that key does nothing |
+| Insert a bar of rests after the selected bar | B Ins | In every line. Next to a bar inside repeat signs, the new bar is inside them too and plays each time through |
+| Insert a bar of rests before the selected bar | B Shift+Ins | In every line; inside repeat signs as for B Ins, except before a group's first bar: there the new bar stands outside, before the opening sign |
+| Insert a bar of rests before the selected bar, inside its repeat | B Alt+Ins | On a repeat's first bar: the new bar becomes the repeat's first, and the opening sign moves to it. Elsewhere as B Shift+Ins |
+| Delete the selected bars | B Del | In every line. In a repeat, the bar is deleted from the repeat; deleting the repeat's only bar deletes the repeat |
+| Duplicate the selected bars after themselves | B D | In every line. In a repeat, the copies are in the repeat too |
+| Move the selected bars earlier / later | B ← / B → | In every line. In a repeat, inside the repeat; not across a repeat sign |
 | **Repeats** | | |
-| Repeat signs round the selected bars, or off | Shift+5 ( % ) | |
-| One play fewer / more of the repeat group | Shift+[ / Shift+] ( { } ) | |
-| One play fewer / more of the selected entry | [ / ] | In the composed view no entry is selected: it says to select an entry row in F1 first |
+| Repeat signs round the selected bars, or off | B R | In every line. F3 draws the bars once, between repeat signs; ←, →, Ctrl+← and Ctrl+→ step through them once, and a selection stops at the closing sign |
+| One play fewer / more of the repeat group | B − / B + | A bracket over the repeat, from its opening to its closing sign, shows the plays: ×2, ×3. While playing, the time through (2 of 3) above the opening sign |
+| One play fewer / more of the selected entry | [ / ] | In the composed view no entry is selected: it says so, and that B + / B − change the repeat signs' plays |
 | **Copy** | | |
 | Copy / cut / paste | Ctrl+C / Ctrl+X / Ctrl+V | Cut removes; paste goes in after the selected note |
 | **The line and the section** | | |
 | A line coupled or sampled | C, then C again | The first press asks |
-| The selected bars of a bass play the lead's chord roots | B | |
+| The selected bars of a bass play the lead's chord roots | Shift+B | In every mode |
 | Section key a semitone / a fifth up | K / F | Shift: down |
 | Tempo up / down 5 beats/min | T / Shift+T | |
-| Section settings form | S | Opens F1's form; F3 comes back when it closes |
+| Section settings form | S Enter | Opens F1's form; F3 comes back when it closes |
+| Previous / next section | S ← / S → | As Ctrl+← / → in the other modes; may be pressed again (S → →) |
 | See the section as composed | A click on `Section Key: …` above the staff | Its own key, its notes as written; the line then reads `Section Key: C major   (as composed)` |
 | See an entry that plays the section in another key | A click on a `Transposition: …` line | Shows the first entry that plays the section in that key |
 | Edit where the entry plays the section in the other mode (a `Transposition:` line under `Section Key:`) | Any edit or copy key | Refused: that view is for looking and listening. To edit, click `Section Key` above the staff, or select the section in F1's sections list |

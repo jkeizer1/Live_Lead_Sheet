@@ -11,6 +11,7 @@ pub mod arrangement;
 pub mod bar_fill;
 pub mod chord_moves;
 pub mod chord_symbol;
+pub mod composed_bars;
 pub mod composition_edits;
 pub mod edits;
 pub mod folder_browser;

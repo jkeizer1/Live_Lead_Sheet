@@ -50,12 +50,34 @@ impl Session {
     pub(super) fn bar_command(&mut self, command: Command) {
         match command {
             Command::InsertBar { before } => {
-                let at: usize = if before {
-                    self.selection.first_bar
+                // The new bar stands where the selected bar was, or right
+                // after the last one selected.
+                let (at, select_bar): (usize, usize) = if before {
+                    (self.selection.first_bar, self.selection.first_bar)
                 } else {
-                    self.selection.last_bar + 1
+                    (self.selection.last_bar, self.selection.last_bar + 1)
                 };
-                self.change_bars(BarChange::Insert { before: at }, "Bar of rests added", at);
+                self.change_bars(
+                    BarChange::Insert {
+                        at,
+                        after: !before,
+                        into_repeat: false,
+                    },
+                    "Bar of rests added",
+                    select_bar,
+                );
+            }
+            Command::InsertBarIntoRepeat => {
+                let at: usize = self.selection.first_bar;
+                self.change_bars(
+                    BarChange::Insert {
+                        at,
+                        after: false,
+                        into_repeat: true,
+                    },
+                    "Bar of rests added inside the repeat",
+                    at,
+                );
             }
             Command::DeleteBars => {
                 let first: usize = self.selection.first_bar;

@@ -32,7 +32,7 @@ track "Bass"
 
 # A 4/4 bar, then a 5/4 bar, twice through, and the whole section twice.
 song_composition
-  key C major  meter 3/4  tempo 100 beats/min
+  key C major  meter 3/4  tempo 200 beats/min
   "Four and five"  repeat 2
   "Cadence"
   "Waltz"  repeat 2
@@ -59,7 +59,7 @@ section "Waltz"  key C major
   meter 3/4
   line "Beat"  | C4:q> C4:q C4:q | C4:q> C4:q C4:q |
   line "Keys"  | I:h. | V:h. |
-  line "Bass"  | C2:q C2:q C2:q | G2:q G2:q G2:q |
+  line "Bass"  | +8va C2:q C2:q C2:q | G2:q G2:q G2:q |
 
 # 6/8 then 9/8: both have a dotted quarter note as the beat, so 100 beats/min
 # is now 100 dotted quarter notes a minute.

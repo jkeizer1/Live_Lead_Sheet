@@ -665,7 +665,10 @@ fn draw_footer(
 /// always work.
 #[must_use]
 pub fn help_lines(session: &Session) -> (String, String) {
-    let specific: &str = if session.pane == Pane::Library {
+    let specific: &str = if let Some(operator) = session.operator() {
+        // B or S waits: the keys that may follow it.
+        operator.keys_text()
+    } else if session.pane == Pane::Library {
         "Library:  Up/Down browse (shows a preview)   Left/Right Progressions or Rhythms   Enter apply   Esc drop   Space hear the preview   N new section from the progression   Tab back"
     } else {
         match session.mode {
@@ -676,7 +679,7 @@ pub fn help_lines(session: &Session) -> (String, String) {
                 "F2 Compose Sections:  Left/Right bar   Up/Down line   Shift+Up/Down or K/Shift+K section key by semitone   Ctrl+Up/Down or F/Shift+F section key by fifth   T/Shift+T section tempo   C coupled/sampled"
             }
             Mode::SectionEditor => {
-                "F3:  Left/Right note   Alt+Left/Right bar   Home/End   Shift+Left/Right select   1 2 4 8 6 3 length   . dots   - = half/double   I insert   Del remove   R rest   > < ' _ ^ ~ marks   O 8va   ( ) function   E text   % { } repeats   Alt+I Alt+Del Alt+D bars   Ctrl+C/X/V   Shift/Ctrl/Alt+Up/Down move"
+                "F3:  Left/Right note   Ctrl+Left/Right bar   Home/End   Shift+Left/Right select   Ctrl+Shift+Left/Right select bars   1 2 4 8 6 3 length   . dots   - = half/double   I insert   Del remove   R rest   > < ' _ ^ ~ marks   O 8va   ( ) function   E text   B bars   S section   Ctrl+C/X/V   Shift/Ctrl/Alt+Up/Down move"
             }
             Mode::SongHarmony => {
                 "F4 Song Harmony:  Left/Right bar   Up/Down entry   Shift+Left/Right bar range   Ctrl+Up/Down chords by scale step   Shift+Up/Down chords by semitone   Tab progressions"
@@ -686,6 +689,11 @@ pub fn help_lines(session: &Session) -> (String, String) {
             }
         }
     };
-    let always: &str = "F1-F5 mode   Ctrl+Left/Right section   Tab library   Space play/stop from the selected entry   Shift+Space from the start   L loop entry   Ctrl+Z/Ctrl+Y undo/redo   Ctrl+S save   Ctrl+Q quit";
+    // In F3 Ctrl+Left/Right step bars, and S then Left/Right the section.
+    let always: &str = if session.mode == Mode::SectionEditor {
+        "F1-F5 mode   S Left/Right section   Tab library   Space play/stop from the selected entry   Shift+Space from the start   L loop entry   Ctrl+Z/Ctrl+Y undo/redo   Ctrl+S save   Ctrl+Q quit"
+    } else {
+        "F1-F5 mode   Ctrl+Left/Right section   Tab library   Space play/stop from the selected entry   Shift+Space from the start   L loop entry   Ctrl+Z/Ctrl+Y undo/redo   Ctrl+S save   Ctrl+Q quit"
+    };
     (specific.to_string(), always.to_string())
 }

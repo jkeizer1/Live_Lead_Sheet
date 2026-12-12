@@ -9,7 +9,7 @@
 //! bar's end in red, and the song text keeps the bar as it was until the
 //! bar fits again. Each held step is one step for Ctrl+Z too.
 
-use super::{Command, Mode, Session};
+use super::{Command, Mode, Session, step_round};
 use crate::line_edit::WorkLine;
 use crate::note_edits::{
     NoteRange, change_length, delete, fit_bar, insert_copy, length_words, mark_words, toggle_mark,
@@ -128,36 +128,60 @@ impl Session {
     /// Shift+Right adds the next note to the selection; Shift+Left takes
     /// the last one off.
     pub(super) fn extend_notes(&mut self, delta: isize) {
-        let count: usize = self.track_elements().len();
+        let elements: Vec<(usize, usize)> = self.steppable_elements();
         let range: NoteRange = self.note_range();
-        let last: usize = if delta > 0 {
-            (range.last + 1).min(count.saturating_sub(1))
-        } else {
-            range.last.saturating_sub(1).max(range.first)
+        let Some(position) = elements
+            .iter()
+            .position(|(_, element)| *element == range.last)
+        else {
+            return;
         };
+        let new_position: usize = if delta > 0 {
+            (position + 1).min(elements.len() - 1)
+        } else {
+            position.saturating_sub(1)
+        };
+        let (last_bar, last): (usize, usize) = elements[new_position];
+        let last: usize = last.max(range.first);
+        if self.covers_undrawn_bars(self.selection.first_bar, last_bar) {
+            self.say_selection_stops_at_repeat();
+            return;
+        }
         self.select_notes(NoteRange {
             first: range.first,
             last,
         });
     }
 
+    /// A selection may not reach past a repeat group into the bars after
+    /// it: it would take in the group's later times through, not drawn.
+    fn say_selection_stops_at_repeat(&mut self) {
+        self.say(
+            MessageKind::Problem,
+            String::from(
+                "The selection stops at the repeat sign. Select the bars after it on their own.",
+            ),
+        );
+    }
+
     /// Alt+Shift+Right adds the next bar to the selection; Alt+Shift+Left
     /// takes the last bar off.
     pub(super) fn extend_note_bars(&mut self, delta: isize) {
         let elements: Vec<(usize, usize)> = self.track_elements();
-        let bar_count: usize = self
-            .timeline
-            .entries
-            .get(self.selection.entry)
-            .map_or(0, EntryView::bar_count);
-        let Some(last_bar) = self
-            .selection
-            .last_bar
-            .checked_add_signed(delta)
-            .filter(|bar| *bar < bar_count && *bar >= self.selection.first_bar)
+        let bars: Vec<usize> = self.steppable_bars();
+        let Some(last_bar) = bars
+            .iter()
+            .position(|bar: &usize| *bar == self.selection.last_bar)
+            .and_then(|position: usize| position.checked_add_signed(delta))
+            .and_then(|position: usize| bars.get(position).copied())
+            .filter(|bar: &usize| *bar >= self.selection.first_bar)
         else {
             return;
         };
+        if self.covers_undrawn_bars(self.selection.first_bar, last_bar) {
+            self.say_selection_stops_at_repeat();
+            return;
+        }
         let Some(first_of_first_bar) = elements
             .iter()
             .find(|(bar, _)| *bar == self.selection.first_bar)
@@ -183,21 +207,10 @@ impl Session {
     /// round the section.
     pub(super) fn step_note_bar(&mut self, delta: isize) {
         let elements: Vec<(usize, usize)> = self.track_elements();
-        let bar_count: usize = self
-            .timeline
-            .entries
-            .get(self.selection.entry)
-            .map_or(0, EntryView::bar_count);
-        let (Ok(count), Ok(bar)) = (
-            isize::try_from(bar_count),
-            isize::try_from(self.selection.first_bar),
-        ) else {
+        let bars: Vec<usize> = self.steppable_bars();
+        let Some(new_bar) = step_round(&bars, self.selection.first_bar, delta) else {
             return;
         };
-        if count == 0 {
-            return;
-        }
-        let new_bar: usize = usize::try_from((bar + delta).rem_euclid(count)).unwrap_or(0);
         if let Some((_, element)) = elements.iter().find(|(bar, _)| *bar == new_bar) {
             self.select_notes(NoteRange::one(*element));
         } else {
@@ -209,7 +222,7 @@ impl Session {
     /// Home, End: the first or last note of the bar; with Ctrl, of the
     /// section.
     pub(super) fn note_edge(&mut self, end: bool, section: bool) {
-        let elements: Vec<(usize, usize)> = self.track_elements();
+        let elements: Vec<(usize, usize)> = self.steppable_elements();
         let in_scope: Vec<usize> = elements
             .iter()
             .filter(|(bar, _)| section || *bar == self.selection.first_bar)

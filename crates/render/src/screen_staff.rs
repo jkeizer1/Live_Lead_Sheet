@@ -1,6 +1,7 @@
 //! The staff view, zoomed all the way in: the play strip of EFS-1.5 drawn
 //! from the song. Bars run in the order they play, repeats written out
-//! (EFS-1.6); each voice track has its rhythm line (slash noteheads) and
+//! (EFS-1.6), except in the Section Editor, which draws a repeat group's
+//! bars once, as composed, between repeat signs (EFS-5.12); each voice track has its rhythm line (slash noteheads) and
 //! its pitch staff with clef, key signature and the written notes, and the
 //! lead's chord symbols stand above. While playing, the strip moves on by
 //! half its length when the playhead passes the middle, so at least half
@@ -11,6 +12,7 @@
 //! Drawn plainly for this first draft: flags rather than beams, ties as
 //! short lines, no collision handling for seconds in a chord.
 
+use composer::composed_bars::{BarsAsComposed, ComposedRepeat};
 use composer::key_signature::KeySignature;
 use composer::session::{Mode, Session};
 use composer::timeline::{
@@ -52,6 +54,17 @@ const FLAT: char = '\u{E260}';
 const NATURAL: char = '\u{E261}';
 const SHARP: char = '\u{E262}';
 const DOT: char = '\u{E1E7}';
+const REPEAT_DOTS: char = '\u{E043}';
+const REPEAT_DOT: char = '\u{E044}';
+
+/// Repeat barlines, from Bravura's engraving defaults, in staff spaces;
+/// the thin line as thick as the plain barline.
+const THICK_BARLINE_SPACES: f32 = 0.5;
+const THIN_THICK_SEPARATION_SPACES: f32 = 0.4;
+const REPEAT_DOT_SEPARATION_SPACES: f32 = 0.16;
+/// The width of Bravura's repeatDots and repeatDot glyphs.
+const REPEAT_DOT_WIDTH_SPACES: f32 = 0.4;
+const THIN_BARLINE_PIXELS: f32 = 1.5;
 
 /// A pitch staff's space, in screen units.
 const STAFF_SPACE_UNITS: f32 = 0.95;
@@ -100,24 +113,202 @@ struct StripBar {
     bar: usize,
 }
 
-/// Every bar in the order it plays.
-fn play_order(timeline: &Timeline) -> Vec<StripBar> {
+/// Every bar in the order it plays. In the Section Editor a repeat group's
+/// bars once, as composed, between repeat signs (EFS-5.12); elsewhere
+/// repeats are written out (EFS-1.6).
+fn play_order(timeline: &Timeline, as_composed: bool) -> Vec<StripBar> {
     let mut bars: Vec<StripBar> = Vec::new();
     for (entry_index, entry) in timeline.entries.iter().enumerate() {
         if entry.muted {
             continue;
         }
+        let entry_bars: Vec<usize> = if as_composed {
+            entry.bars_drawn_once()
+        } else {
+            (0..entry.bar_count()).collect()
+        };
         for pass_number in 1..=entry.repeat_count {
-            for bar in 0..entry.bar_count() {
+            for bar in &entry_bars {
                 bars.push(StripBar {
                     entry: entry_index,
                     pass_number,
-                    bar,
+                    bar: *bar,
                 });
             }
         }
     }
     bars
+}
+
+/// The repeat signs at a bar's edges, in the Section Editor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+struct BarRepeats {
+    /// A repeat group starts at the bar: the opening sign at its left.
+    opens: bool,
+    /// A repeat group ends at the bar: the closing sign at its right, and
+    /// how many times the group plays.
+    closes_after_plays: Option<u32>,
+    /// The repeat group the bar is in (an index into the entry's repeats)
+    /// and how many times it plays: the bracket over the group spans it.
+    in_group: Option<(usize, u32)>,
+}
+
+fn bar_repeats(timeline: &Timeline, strip_bar: &StripBar) -> BarRepeats {
+    let Some(BarsAsComposed::Agreed(composed)) = timeline
+        .entries
+        .get(strip_bar.entry)
+        .map(|entry: &EntryView| &entry.bars_as_composed)
+    else {
+        return BarRepeats::default();
+    };
+    let Some(composed_bar) = composed.composed_bar_of_played.get(strip_bar.bar) else {
+        return BarRepeats::default();
+    };
+    BarRepeats {
+        opens: composed
+            .repeats
+            .iter()
+            .any(|repeat: &ComposedRepeat| repeat.first_bar == *composed_bar),
+        closes_after_plays: composed
+            .repeats
+            .iter()
+            .find(|repeat: &&ComposedRepeat| repeat.last_bar == *composed_bar)
+            .map(|repeat: &ComposedRepeat| repeat.plays),
+        in_group: composed
+            .repeats
+            .iter()
+            .enumerate()
+            .find(|(_, repeat): &(usize, &ComposedRepeat)| {
+                (repeat.first_bar..=repeat.last_bar).contains(composed_bar)
+            })
+            .map(|(index, repeat): (usize, &ComposedRepeat)| (index, repeat.plays)),
+    }
+}
+
+/// The bracket over each repeat group in view, under the top row: a line
+/// from the opening sign to the closing sign, a hook down at each, and the
+/// number of plays (`×2`) in the line at its right end, so where a group
+/// starts and stops, and how often it plays, read at a glance. A group cut
+/// off by the strip's edge has no hook there.
+fn draw_repeat_brackets(
+    canvas: &mut Canvas<'_>,
+    shown: &[StripBar],
+    repeats: &[BarRepeats],
+    music_left: f32,
+    bar_width: f32,
+    line_y: f32,
+    unit: f32,
+) -> Result<(), RenderError> {
+    let hook_length: f32 = 0.9 * unit;
+    let thickness_pixels: f32 = 2.5;
+    let mut column: usize = 0;
+    while column < shown.len() {
+        let Some(group) = repeats[column].in_group else {
+            column += 1;
+            continue;
+        };
+        // The run of columns in view that are this group, this time the
+        // entry plays.
+        let same = |other: usize| -> bool {
+            repeats[other].in_group == Some(group)
+                && shown[other].entry == shown[column].entry
+                && shown[other].pass_number == shown[column].pass_number
+        };
+        let mut last: usize = column;
+        while last + 1 < shown.len() && same(last + 1) {
+            last += 1;
+        }
+        // Set in from the barlines a little, so the brackets of two groups
+        // back to back stay apart.
+        let inset: f32 = 0.25 * unit;
+        let left_x: f32 = music_left + count_as_f32(column) * bar_width + inset;
+        let right_x: f32 = music_left + count_as_f32(last + 1) * bar_width - inset;
+        let label: String = format!("×{}", group.1);
+        let label_em: f32 = 1.1 * unit;
+        let label_width: f32 = canvas.text_width(&label, label_em);
+        // The label stands in a gap in the line, near its right end.
+        let label_right_x: f32 = right_x - 0.8 * unit;
+        let label_left_x: f32 = label_right_x - label_width;
+        canvas.line(
+            (left_x, line_y),
+            ((label_left_x - 0.3 * unit).max(left_x), line_y),
+            thickness_pixels,
+            colors::repeat_mark(),
+        );
+        canvas.line(
+            (label_right_x + 0.3 * unit, line_y),
+            (right_x, line_y),
+            thickness_pixels,
+            colors::repeat_mark(),
+        );
+        canvas.text(
+            &label,
+            label_right_x,
+            line_y + 0.4 * label_em,
+            label_em,
+            Align::Right,
+            colors::repeat_mark(),
+        )?;
+        if repeats[column].opens {
+            canvas.line(
+                (left_x, line_y),
+                (left_x, line_y + hook_length),
+                thickness_pixels,
+                colors::repeat_mark(),
+            );
+        }
+        if repeats[last].closes_after_plays.is_some() {
+            canvas.line(
+                (right_x, line_y),
+                (right_x, line_y + hook_length),
+                thickness_pixels,
+                colors::repeat_mark(),
+            );
+        }
+        column = last + 1;
+    }
+    Ok(())
+}
+
+/// While the Section Editor plays a repeat group: where the group starts
+/// on the strip, and which time through it is (`2 of 4`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct GroupPass {
+    opening: StripBar,
+    time_through: u32,
+    plays: u32,
+}
+
+fn group_pass(timeline: &Timeline, place: TimelinePlace) -> Option<GroupPass> {
+    let entry: &EntryView = timeline.entries.get(place.entry_index)?;
+    let BarsAsComposed::Agreed(composed) = &entry.bars_as_composed else {
+        return None;
+    };
+    let (repeat, time_through): (ComposedRepeat, u32) = composed.repeat_at(place.bar_index)?;
+    Some(GroupPass {
+        opening: StripBar {
+            entry: place.entry_index,
+            pass_number: place.pass_number,
+            bar: composed.first_played_bar(repeat.first_bar)?,
+        },
+        time_through,
+        plays: repeat.plays,
+    })
+}
+
+/// Why the selected section's bars are written out in the Section Editor,
+/// when they cannot be drawn once.
+fn written_out_note(entry: &EntryView) -> Option<String> {
+    match &entry.bars_as_composed {
+        BarsAsComposed::Agreed(_) => None,
+        BarsAsComposed::LinesDiffer {
+            first_track,
+            other_track,
+        } => Some(format!(
+            "\"{first_track}\" and \"{other_track}\" have different repeat signs: bars written out. Make them the same."
+        )),
+        BarsAsComposed::Unreadable { reason } => Some(format!("Bars written out: {reason}.")),
+    }
 }
 
 /// Draws the view.
@@ -137,7 +328,24 @@ pub fn draw(
     place: Option<TimelinePlace>,
 ) -> Result<(), RenderError> {
     let timeline: &Timeline = session.timeline();
-    let order: Vec<StripBar> = play_order(timeline);
+    let as_composed: bool = session.mode == Mode::SectionEditor;
+    let order: Vec<StripBar> = play_order(timeline, as_composed);
+    // The Section Editor draws a repeated bar once: the playhead stands in
+    // it each time through, and the time through is named over the sign.
+    let playing_group: Option<GroupPass> = match (as_composed && play.playing, place) {
+        (true, Some(place)) => group_pass(timeline, place),
+        _ => None,
+    };
+    let place: Option<TimelinePlace> =
+        place.map(
+            |place: TimelinePlace| match timeline.entries.get(place.entry_index) {
+                Some(entry) if as_composed => TimelinePlace {
+                    bar_index: entry.drawn_bar_of(place.bar_index),
+                    ..place
+                },
+                _ => place,
+            },
+        );
     if order.is_empty() {
         canvas.text(
             "Nothing plays: every entry is muted.",
@@ -198,6 +406,16 @@ pub fn draw(
         .copied()
         .collect();
     let bar_width: f32 = music_width / count_as_f32(bars_across);
+    let repeats: Vec<BarRepeats> = shown
+        .iter()
+        .map(|strip_bar: &StripBar| {
+            if as_composed {
+                bar_repeats(timeline, strip_bar)
+            } else {
+                BarRepeats::default()
+            }
+        })
+        .collect();
     // Each bar's engraving spacing, shared by its chords and every track.
     let spacings: Vec<BarSpacing> = shown
         .iter()
@@ -230,8 +448,19 @@ pub fn draw(
         };
         (above_staff + STAFF_HEIGHT_SPACES + BELOW_STAFF_SPACES + second) * space
     };
-    // The lead's chord symbol, and its numeral below, as Song Harmony shows them.
-    let chord_row: f32 = 4.6 * unit;
+    // Under the section names, the brackets over the repeat groups in view,
+    // when there are any.
+    let bracket_row: f32 = if repeats
+        .iter()
+        .any(|repeat: &BarRepeats| repeat.in_group.is_some())
+    {
+        1.6 * unit
+    } else {
+        0.0
+    };
+    // The lead's chord symbol, and its numeral below, as Song Harmony shows
+    // them, under the section names and the brackets.
+    let chord_row: f32 = 4.6 * unit + bracket_row;
     // In the Section Editor, the section's key and the keys its entries
     // transpose it to, above the staves.
     let keys: Option<SectionKeys> = if session.mode == Mode::SectionEditor {
@@ -273,6 +502,21 @@ pub fn draw(
             area.bottom_y_pixels - 0.6 * unit,
             1.0 * unit,
             Align::Right,
+            colors::problem(),
+        )?;
+    }
+    if as_composed
+        && let Some(note) = timeline
+            .entries
+            .get(session.selection.entry)
+            .and_then(written_out_note)
+    {
+        canvas.text(
+            &note,
+            area.left_x_pixels + unit,
+            area.bottom_y_pixels - 0.6 * unit,
+            1.0 * unit,
+            Align::Left,
             colors::problem(),
         )?;
     }
@@ -321,6 +565,9 @@ pub fn draw(
             continue;
         };
         let bar_left: f32 = music_left + count_as_f32(column) * bar_width;
+        // Where text on the top row may start in this bar: after the
+        // section's name, at a section's start.
+        let mut row_x: f32 = bar_left + 0.3 * unit;
         if strip_bar.bar == 0 {
             let pass: String = if entry.repeat_count > 1 {
                 format!("  {} of {}", strip_bar.pass_number, entry.repeat_count)
@@ -336,13 +583,28 @@ pub fn draw(
                     other.entry == strip_bar.entry && other.pass_number == strip_bar.pass_number
                 })
                 .count();
+            let room: f32 = count_as_f32(section_bars_in_view) * bar_width - 0.6 * unit;
             canvas.text_fitted(
                 &label,
-                bar_left + 0.3 * unit,
+                row_x,
                 top + 0.9 * unit,
                 1.0 * unit,
-                count_as_f32(section_bars_in_view) * bar_width - 0.6 * unit,
+                room,
                 colors::text_soft(),
+            )?;
+            row_x += canvas.text_width(&label, 1.0 * unit).min(room) + 1.0 * unit;
+        }
+        // Over the opening sign, while the group plays: which time through.
+        if let Some(group) = playing_group
+            && group.opening == *strip_bar
+        {
+            canvas.text(
+                &format!("{} of {}", group.time_through, group.plays),
+                row_x,
+                top + 0.9 * unit,
+                1.0 * unit,
+                Align::Left,
+                colors::playhead(),
             )?;
         }
         for chord in &bar.chords {
@@ -356,7 +618,7 @@ pub fn draw(
             canvas.text(
                 &chord.symbol,
                 x,
-                top + 3.0 * unit,
+                top + bracket_row + 3.0 * unit,
                 1.5 * unit,
                 Align::Left,
                 colors::text(),
@@ -364,7 +626,7 @@ pub fn draw(
             canvas.text(
                 &chord.numeral,
                 x,
-                top + 4.4 * unit,
+                top + bracket_row + 4.4 * unit,
                 1.0 * unit,
                 Align::Left,
                 colors::text_soft(),
@@ -378,6 +640,15 @@ pub fn draw(
             },
         );
     }
+    draw_repeat_brackets(
+        canvas,
+        &shown,
+        &repeats,
+        music_left,
+        bar_width,
+        top + 1.75 * unit,
+        unit,
+    )?;
     let mut track_top: f32 = top + chord_row + 0.5 * unit;
     for track_index in shown_tracks {
         let track: &TrackView = &timeline.tracks[track_index];
@@ -470,6 +741,7 @@ pub fn draw(
             timeline,
             &shown,
             &spacings,
+            &repeats,
             track_index,
             session,
             play,
@@ -763,6 +1035,7 @@ fn draw_track(
     timeline: &Timeline,
     shown: &[StripBar],
     spacings: &[BarSpacing],
+    repeats: &[BarRepeats],
     track_index: usize,
     session: &Session,
     play: &PlayView,
@@ -860,7 +1133,19 @@ fn draw_track(
         let bar_left: f32 = layout.music_left + count_as_f32(column) * layout.bar_width;
         let section_start: bool = strip_bar.bar == 0;
         let key_changes: bool = entry.key.is_some() && entry.key != previous_key && column > 0;
-        draw_barlines(canvas, layout, bar_left, section_start);
+        // A repeat sign takes the place of the barline where it stands.
+        let closes_before: bool = column
+            .checked_sub(1)
+            .and_then(|previous: usize| repeats.get(previous))
+            .is_some_and(|before: &BarRepeats| before.closes_after_plays.is_some());
+        let opens: bool = repeats
+            .get(column)
+            .is_some_and(|here: &BarRepeats| here.opens);
+        if closes_before || opens {
+            draw_repeat_barline(canvas, layout, bar_left, closes_before, opens)?;
+        } else {
+            draw_barlines(canvas, layout, bar_left, section_start);
+        }
         if key_changes && let Some(key) = entry.key {
             for staff in &layout.staves {
                 draw_key_signature(canvas, *staff, key, bar_left + 0.4 * space)?;
@@ -927,7 +1212,88 @@ fn draw_track(
     }
     draw_octave_lines(canvas, layout, timeline, shown, spacings, track_index)?;
     let end_x: f32 = right;
-    draw_barlines(canvas, layout, end_x, false);
+    if repeats
+        .last()
+        .is_some_and(|last: &BarRepeats| last.closes_after_plays.is_some())
+    {
+        draw_repeat_barline(canvas, layout, end_x, true, false)?;
+    } else {
+        draw_barlines(canvas, layout, end_x, false);
+    }
+    Ok(())
+}
+
+/// A repeat barline at `x`, as standard notation engraves it (Bravura's
+/// engraving defaults, in staff spaces): a thick line at `x`; for a group
+/// closing before `x`, a thin line and the repeat dots to its left; for one
+/// opening after it, the same to its right. Both, back to back, share the
+/// thick line.
+fn draw_repeat_barline(
+    canvas: &mut Canvas<'_>,
+    layout: &TrackLayout,
+    x: f32,
+    closes_before: bool,
+    opens: bool,
+) -> Result<(), RenderError> {
+    let space: f32 = layout.space;
+    let thick: f32 = THICK_BARLINE_SPACES * space;
+    // From the thick line's middle to the thin line's middle.
+    let thin_offset: f32 =
+        thick / 2.0 + THIN_THICK_SEPARATION_SPACES * space + THIN_BARLINE_PIXELS / 2.0;
+    // From the thin line's middle to the near edge of the dots.
+    let dot_offset: f32 = THIN_BARLINE_PIXELS / 2.0 + REPEAT_DOT_SEPARATION_SPACES * space;
+    let dot_width: f32 = REPEAT_DOT_WIDTH_SPACES * space;
+    let mut sides: Vec<f32> = Vec::new();
+    if closes_before {
+        sides.push(-1.0);
+    }
+    if opens {
+        sides.push(1.0);
+    }
+    let mut vertical = |top: f32, bottom: f32| {
+        canvas.line((x, top), (x, bottom), thick, colors::staff_line());
+        for side in &sides {
+            let thin_x: f32 = x + side * thin_offset;
+            canvas.line(
+                (thin_x, top),
+                (thin_x, bottom),
+                THIN_BARLINE_PIXELS,
+                colors::staff_line(),
+            );
+        }
+    };
+    if let Some(rhythm_y) = layout.rhythm_y {
+        vertical(rhythm_y - 1.2 * space, rhythm_y + 1.2 * space);
+    }
+    for staff in &layout.staves {
+        vertical(staff.step_y(8), staff.step_y(0));
+    }
+    for side in &sides {
+        let thin_x: f32 = x + side * thin_offset;
+        // The dots' left edge: past the thin line on the side they stand.
+        let dots_x: f32 = if *side > 0.0 {
+            thin_x + dot_offset
+        } else {
+            thin_x - dot_offset - dot_width
+        };
+        // A one-line rhythm line takes a dot in the space above and below.
+        if let Some(rhythm_y) = layout.rhythm_y {
+            for dot_y in [rhythm_y - 0.5 * space, rhythm_y + 0.5 * space] {
+                canvas.music(REPEAT_DOT, dots_x, dot_y, 4.0 * space, colors::note())?;
+            }
+        }
+        // The two dots stand in the second and third spaces, drawn from the
+        // bottom line.
+        for staff in &layout.staves {
+            canvas.music(
+                REPEAT_DOTS,
+                dots_x,
+                staff.step_y(0),
+                4.0 * space,
+                colors::note(),
+            )?;
+        }
+    }
     Ok(())
 }
 

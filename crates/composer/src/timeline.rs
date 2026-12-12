@@ -19,6 +19,7 @@ use vocabulary::ticks::TICKS_PER_QUARTER_NOTE;
 use vocabulary::time_signature::TimeSignature;
 
 use crate::chord_symbol::{chord_symbol, note_name_text, numeral_text, voiced_chord_symbol};
+use crate::composed_bars::{BarsAsComposed, ComposedBars, bars_as_composed};
 use crate::line_bars::{BarHarmony, harmony_of_line};
 use crate::line_edit::{WorkElement, WorkLine};
 use crate::line_text::{WrittenElement, WrittenSound};
@@ -135,8 +136,11 @@ pub struct EntryView {
     /// The tempo the section writes itself, as written (`140 beats/min`);
     /// it plays where an entry asks for it. `None` when it writes none.
     pub section_tempo_words: Option<String>,
-    /// The bars of one pass.
+    /// The bars of one pass, repeat groups written out.
     pub bars: Vec<BarView>,
+    /// The same bars as composed: which composed bar each of `bars` is,
+    /// and the repeat groups, for the section editor (EFS-5.12).
+    pub bars_as_composed: BarsAsComposed,
     /// Ticks from the start of the song to the entry's first pass; a muted
     /// entry has the place where it would start.
     pub start_ticks: u64,
@@ -159,6 +163,38 @@ impl EntryView {
     #[must_use]
     pub fn bar_count(&self) -> usize {
         self.bars.len()
+    }
+
+    /// The bars the section editor draws, as indices into `bars`: each bar
+    /// as composed once, the first time it plays (EFS-5.12). When the
+    /// section's bars cannot be drawn once (its lines' repeat signs differ),
+    /// every bar, written out.
+    #[must_use]
+    pub fn bars_drawn_once(&self) -> Vec<usize> {
+        match &self.bars_as_composed {
+            BarsAsComposed::Agreed(composed) => (0..composed.bar_count())
+                .filter_map(|composed_bar: usize| composed.first_played_bar(composed_bar))
+                .collect(),
+            BarsAsComposed::LinesDiffer { .. } | BarsAsComposed::Unreadable { .. } => {
+                (0..self.bars.len()).collect()
+            }
+        }
+    }
+
+    /// The bar the section editor draws for bar `played_bar` (an index into
+    /// `bars`): the first time its composed bar plays.
+    #[must_use]
+    pub fn drawn_bar_of(&self, played_bar: usize) -> usize {
+        match &self.bars_as_composed {
+            BarsAsComposed::Agreed(composed) => composed
+                .composed_bar_of_played
+                .get(played_bar)
+                .and_then(|composed_bar: &usize| composed.first_played_bar(*composed_bar))
+                // A bar outside the section is no composed bar; it stays as
+                // it is, and nothing is drawn for it.
+                .unwrap_or(played_bar),
+            BarsAsComposed::LinesDiffer { .. } | BarsAsComposed::Unreadable { .. } => played_bar,
+        }
     }
 }
 
@@ -183,9 +219,10 @@ pub struct TimelinePlace {
 }
 
 impl Timeline {
-    /// Builds the view of `song`, whose entries `source` lists.
+    /// Builds the view of `song`, read from the song `text`, whose entries
+    /// `source` lists.
     #[must_use]
-    pub fn build(song: &Song, source: &SongSource) -> Timeline {
+    pub fn build(song: &Song, source: &SongSource, text: &str) -> Timeline {
         let tracks: Vec<(&Track, TrackView)> = voice_tracks(song);
         let numeral_standard: NumeralStandard = song.numeral_standard();
         let written_entries: Vec<EntrySource> = source
@@ -222,6 +259,8 @@ impl Timeline {
                     tempo_written_on_entry: written.tempo_words.is_some(),
                     section_tempo_words: None,
                     bars: Vec::new(),
+                    // Never built, so it has no bars to compose.
+                    bars_as_composed: BarsAsComposed::Agreed(ComposedBars::default()),
                     start_ticks,
                     pass_length_ticks: 0,
                 });
@@ -233,6 +272,7 @@ impl Timeline {
                 &tracks,
                 numeral_standard,
                 start_ticks,
+                composed_bars_of(song, source, text, section),
             );
             if written.repeat_count == 0 {
                 entry.muted = true;
@@ -260,11 +300,19 @@ impl Timeline {
     pub fn build_composed(
         song: &Song,
         source: &SongSource,
+        text: &str,
         section_name: &str,
     ) -> Option<Timeline> {
         let section: &Section = song.composed_section(section_name)?;
         let tracks: Vec<(&Track, TrackView)> = voice_tracks(song);
-        let mut entry: EntryView = entry_view(None, section, &tracks, song.numeral_standard(), 0);
+        let mut entry: EntryView = entry_view(
+            None,
+            section,
+            &tracks,
+            song.numeral_standard(),
+            0,
+            composed_bars_of(song, source, text, section),
+        );
         entry.section_tempo_words = source
             .section(section_name)
             .and_then(|written_section| written_section.tempo_words.clone());
@@ -349,14 +397,37 @@ fn voice_tracks(song: &Song) -> Vec<(&Track, TrackView)> {
         .collect()
 }
 
+/// The bars of `section` as composed in the song `text`.
+fn composed_bars_of(
+    song: &Song,
+    source: &SongSource,
+    text: &str,
+    section: &Section,
+) -> BarsAsComposed {
+    let played_bar_count: usize = usize::try_from(section.bar_count()).unwrap_or(usize::MAX);
+    match source.section(section.name()) {
+        Some(written) => bars_as_composed(song, text, written, played_bar_count),
+        None => BarsAsComposed::Unreadable {
+            reason: format!(
+                "section \"{}\" was not found in the song text",
+                section.name()
+            ),
+        },
+    }
+}
+
 /// The view of `section` as the entry `written` plays it, or as composed
 /// when no entry is given.
+// One entry's view, built field by field in one pass over its tracks; split
+// up, the bars being filled would be handed between functions.
+#[allow(clippy::too_many_lines)]
 fn entry_view(
     written: Option<&EntrySource>,
     section: &Section,
     tracks: &[(&Track, TrackView)],
     numeral_standard: NumeralStandard,
     start_ticks: u64,
+    bars_as_composed: BarsAsComposed,
 ) -> EntryView {
     let key: Option<Key> = section.key();
     let bar_meters: &BarMeters = section.bar_meters();
@@ -457,6 +528,7 @@ fn entry_view(
             .is_some_and(|written: &EntrySource| written.tempo_words.is_some()),
         section_tempo_words: None,
         bars,
+        bars_as_composed,
         start_ticks,
         pass_length_ticks: section.length_ticks(),
     }
@@ -733,7 +805,7 @@ mod tests {
     #[test]
     fn entries_carry_their_key_and_chords() {
         let song: Song = read_song("composer_demo.song", DEMO).unwrap();
-        let timeline: Timeline = Timeline::build(&song, &SongSource::read(DEMO));
+        let timeline: Timeline = Timeline::build(&song, &SongSource::read(DEMO), DEMO);
         let names: Vec<&str> = timeline
             .entries
             .iter()
