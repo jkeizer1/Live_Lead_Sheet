@@ -129,8 +129,8 @@ pub fn marks_text(marks: ElementMarks, tied_to_next: bool) -> String {
         AccentLevel::Normal => "",
         AccentLevel::Accent => ">",
         AccentLevel::Marcato => ">>",
-        AccentLevel::Soft => "<",
-        AccentLevel::Softer => "<<",
+        AccentLevel::Softer => "<",
+        AccentLevel::StillSofter => "<<",
     });
     if marks.staccato() {
         text.push('\'');

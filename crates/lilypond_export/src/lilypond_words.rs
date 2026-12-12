@@ -72,7 +72,7 @@ pub fn marks(written: ElementMarks) -> String {
     let mut text: String = String::new();
     match written.accent() {
         // `<` and `<<` change the velocity only: nothing is drawn.
-        AccentLevel::Normal | AccentLevel::Soft | AccentLevel::Softer => {}
+        AccentLevel::Normal | AccentLevel::Softer | AccentLevel::StillSofter => {}
         AccentLevel::Accent => text.push_str("->"),
         AccentLevel::Marcato => text.push_str("-^"),
     }

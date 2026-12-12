@@ -492,7 +492,7 @@ fn draw_element(
     let accent: &str = match element.marks.accent() {
         AccentLevel::Accent => ">",
         AccentLevel::Marcato => ">>",
-        AccentLevel::Normal | AccentLevel::Soft | AccentLevel::Softer => "",
+        AccentLevel::Normal | AccentLevel::Softer | AccentLevel::StillSofter => "",
     };
     let label: String = format!("{accent}{}", element.label);
     let color: [f32; 4] = if element.from_source {

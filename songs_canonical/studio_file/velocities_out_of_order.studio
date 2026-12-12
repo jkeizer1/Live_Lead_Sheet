@@ -1,0 +1,7 @@
+# Canonical test studio (deliberately wrong): crates/song_text/src/studio_file.rs, test `velocities_out_of_order_are_refused`.
+# accent 115 is louder than marcato 110. The loader must refuse it, because the velocities must rise from softest to loudest.
+studio "S"
+port "P"
+track "A"
+  port "P"  channel 1
+  velocity mezzo_forte 90  accent 115  marcato 110

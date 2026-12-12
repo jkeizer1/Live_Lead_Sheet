@@ -1235,7 +1235,7 @@ pub fn cycle_accent(target: &Target<'_>, element: usize) -> Result<String, Strin
     }
     let marks: ElementMarks = written.marks;
     let next: AccentLevel = match marks.accent() {
-        AccentLevel::Normal | AccentLevel::Soft | AccentLevel::Softer => AccentLevel::Accent,
+        AccentLevel::Normal | AccentLevel::Softer | AccentLevel::StillSofter => AccentLevel::Accent,
         AccentLevel::Accent => AccentLevel::Marcato,
         AccentLevel::Marcato => AccentLevel::Normal,
     };

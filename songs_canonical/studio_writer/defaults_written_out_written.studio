@@ -9,4 +9,4 @@ track "Keys"
 
 track "Beat"
   port "P"  channel 15
-  velocity mezzo_forte 80  accent 127
+  velocity mezzo_forte 80  accent 127  maximum 127

@@ -9,8 +9,9 @@
 //! selected entry starts at the left edge, and a longer one turns whole
 //! pages from there: the composer works on one section, left to right.
 //!
-//! Drawn plainly for this first draft: flags rather than beams, ties as
-//! short lines, no collision handling for seconds in a chord.
+//! Drawn plainly for this first draft: flags rather than beams, and no
+//! collision handling for seconds in a chord. Marks at the note are drawn by
+//! `staff_marks`, ties and slurs by `staff_curves`.
 
 use composer::composed_bars::{BarsAsComposed, ComposedRepeat};
 use composer::key_signature::KeySignature;
@@ -21,7 +22,6 @@ use composer::timeline::{
 use note_spelling::note_value::{BaseValue, NoteValue};
 use vocabulary::key::Key;
 use vocabulary::pitch::{Accidental, NoteLetter, Pitch};
-use vocabulary::rhythm_pattern::AccentLevel;
 use vocabulary::song::Clef;
 use vocabulary::time_signature::TimeSignature;
 
@@ -30,6 +30,8 @@ use crate::canvas::{Align, Canvas, HitTarget, rect};
 use crate::error::RenderError;
 use crate::screen::{PlayView, count_as_f32, key_label, key_label_of};
 use crate::screen_theme as colors;
+use crate::staff_curves::{PlacedElement, StaffNotes, draw_ties_and_slurs};
+use crate::staff_marks::{MarkAnchor, draw_rhythm_marks, draw_staff_marks};
 use crate::strip_layout::ScreenRect;
 
 const G_CLEF: char = '\u{E050}';
@@ -1123,6 +1125,8 @@ fn draw_track(
         (true, Some(place)) if place.entry_index == session.selection.entry => place.pass_number,
         _ => session.selection.pass_number,
     };
+    // Every element as drawn, in strip order, for the ties and slurs.
+    let mut placed: Vec<PlacedElement> = Vec::new();
     for (column, strip_bar) in shown.iter().enumerate() {
         let Some(entry) = timeline.entries.get(strip_bar.entry) else {
             continue;
@@ -1177,7 +1181,7 @@ fn draw_track(
                 colors::with_alpha(colors::selection_fill(), 0.5),
             );
         }
-        draw_bar_music(
+        placed.extend(draw_bar_music(
             canvas,
             layout,
             entry,
@@ -1189,7 +1193,7 @@ fn draw_track(
             track_index,
             session,
             selected_bar,
-        )?;
+        )?);
         if play.playing
             && let Some(place) = place
             && place.entry_index == strip_bar.entry
@@ -1210,6 +1214,7 @@ fn draw_track(
             canvas.line((x, layout.top_y), (x, bottom), 3.0, colors::playhead());
         }
     }
+    draw_ties_and_slurs(canvas, &placed, right - 0.5 * space, colors::note());
     draw_octave_lines(canvas, layout, timeline, shown, spacings, track_index)?;
     let end_x: f32 = right;
     if repeats
@@ -1547,7 +1552,7 @@ fn draw_bar_music(
     track_index: usize,
     session: &Session,
     selected_bar: bool,
-) -> Result<(), RenderError> {
+) -> Result<Vec<PlacedElement>, RenderError> {
     let space: f32 = layout.space;
     if !track_bar.has_line {
         // A track with no line in a section rests: a whole-bar rest.
@@ -1561,8 +1566,9 @@ fn draw_bar_music(
                 colors::text_faint(),
             )?;
         }
-        return Ok(());
+        return Ok(Vec::new());
     }
+    let mut placed: Vec<PlacedElement> = Vec::new();
     let signature: Option<KeySignature> = entry.key.map(KeySignature::of);
     let sampled_rows: Option<(f32, f32)> = layout
         .source_y
@@ -1634,27 +1640,49 @@ fn draw_bar_music(
                 pass_number: strip_bar.pass_number,
             },
         );
-        match sampled_rows {
-            Some((_, rhythm_y)) => draw_slash(canvas, element, x, rhythm_y, space)?,
-            // Coupled: the marks stand above the staff, over the note.
-            None => {
-                if let Some(staff) = layout.staves.first() {
-                    draw_marks(canvas, element, x, staff.step_y(15), space)?;
-                }
-            }
+        if let Some((_, rhythm_y)) = sampled_rows {
+            draw_slash(canvas, element, x, rhythm_y, space)?;
         }
-        for staff in &layout.staves {
-            draw_notes(
+        let mut staves_holding: Vec<StaffNotes> = Vec::new();
+        for (staff_index, staff) in layout.staves.iter().enumerate() {
+            if let Some(notes) = draw_notes(
                 canvas,
                 *staff,
+                staff_index,
                 element,
                 x,
                 signature,
                 layout.staves.len() > 1,
-            )?;
+            )? {
+                staves_holding.push(notes);
+            }
         }
+        // The marks go on the pitch staff too, at the notes (EFS-1.5c).
+        if let (Some(top), Some(bottom)) = (staves_holding.first(), staves_holding.last()) {
+            let marks_top_y: f32 = draw_staff_marks(
+                canvas,
+                element.marks,
+                top.anchor,
+                bottom.anchor,
+                element_color(element),
+            )?;
+            // Coupled: the triplet's 3 stands above the staff, clear of the
+            // marks.
+            if sampled_rows.is_none()
+                && let Some(staff) = layout.staves.first()
+            {
+                let triplet_y: f32 = staff.step_y(15).min(marks_top_y - 0.5 * space);
+                draw_triplet(canvas, element, x, triplet_y, space)?;
+            }
+        }
+        placed.push(PlacedElement {
+            staves: staves_holding,
+            rest: element.rest,
+            tied_to_next: element.tied_to_next,
+            legato: element.marks.legato(),
+        });
     }
-    Ok(())
+    Ok(placed)
 }
 
 /// A rest that fills the bar alone, as engraving draws it: in any meter a
@@ -1746,6 +1774,8 @@ fn draw_slash(
     // The rhythm line is composed, so it has the composed notes' colour.
     let color: [f32; 4] = colors::note();
     let base: Option<BaseValue> = element.value.map(NoteValue::base);
+    // Above the rhythm line's stem and flag: where its marks start.
+    let marks_clear_y: f32 = line_y - 3.6 * rhythm_space;
     if element.rest {
         draw_rest(canvas, base, x, line_y, em, colors::text_soft())?;
         // A dotted rest carries its dots, as a dotted note does.
@@ -1758,7 +1788,17 @@ fn draw_slash(
             rhythm_space,
             colors::text_soft(),
         )?;
-        return Ok(());
+        // A rest carries only a fermata.
+        let centre_x: f32 = x + canvas.music_advance(REST_QUARTER, em) / 2.0;
+        let marks_top_y: f32 = draw_rhythm_marks(
+            canvas,
+            element.marks,
+            centre_x,
+            marks_clear_y,
+            rhythm_space,
+            color,
+        )?;
+        return draw_triplet(canvas, element, x, marks_top_y, space);
     }
     let glyph: char = match base {
         Some(BaseValue::Whole) => SLASH_WHOLE,
@@ -1766,6 +1806,7 @@ fn draw_slash(
         _ => SLASH_BLACK,
     };
     canvas.music(glyph, x, line_y + rhythm_space, em, color)?;
+    let centre_x: f32 = x + canvas.music_advance(glyph, em) / 2.0;
     if base != Some(BaseValue::Whole) {
         let stem_x: f32 = x + if base == Some(BaseValue::Half) {
             3.12
@@ -1790,8 +1831,15 @@ fn draw_slash(
         rhythm_space,
         color,
     )?;
-    draw_marks(canvas, element, x, line_y - 3.6 * rhythm_space, space)?;
-    Ok(())
+    let marks_top_y: f32 = draw_rhythm_marks(
+        canvas,
+        element.marks,
+        centre_x,
+        marks_clear_y,
+        rhythm_space,
+        color,
+    )?;
+    draw_triplet(canvas, element, x, marks_top_y, space)
 }
 
 fn draw_rest(
@@ -1850,56 +1898,53 @@ fn draw_dots(
     Ok(())
 }
 
-/// Accent marks and the triplet's 3, above the element.
-fn draw_marks(
+/// The triplet's 3, above the element, its baseline at `y`.
+fn draw_triplet(
     canvas: &mut Canvas<'_>,
     element: &ElementView,
     x: f32,
     y: f32,
     space: f32,
 ) -> Result<(), RenderError> {
-    let accent: &str = match element.marks.accent() {
-        AccentLevel::Accent => ">",
-        AccentLevel::Marcato => "^",
-        AccentLevel::Normal | AccentLevel::Soft | AccentLevel::Softer => "",
-    };
-    let mut text: String = accent.to_string();
     if element.triplet {
-        text.push_str(" 3");
-    }
-    if element.marks.staccato() {
-        text.push_str(" .");
-    }
-    if !text.is_empty() {
-        canvas.text(
-            text.trim(),
-            x,
-            y,
-            1.3 * space,
-            Align::Left,
-            colors::text_soft(),
-        )?;
+        canvas.text("3", x, y, 1.3 * space, Align::Left, colors::text_soft())?;
     }
     Ok(())
+}
+
+/// The colour of an element's notes, and of its marks: red past a held
+/// bar's end, the derived colour for notes from a sample source.
+fn element_color(element: &ElementView) -> [f32; 4] {
+    if element.over {
+        colors::problem()
+    } else if element.from_source {
+        colors::derived_note()
+    } else {
+        colors::note()
+    }
 }
 
 /// The element's notes on one staff: noteheads with ledger lines and the
 /// accidentals the key signature does not give, one stem, a flag, dots.
 /// On a grand staff the notes from middle C up go on the treble staff.
+/// Returns where this staff holds the element, for its marks, ties and
+/// slurs; `None` when the staff holds none of its notes.
 // A layout reads top to bottom, as the screen does; split up it would
 // scatter one picture over several functions.
 #[allow(clippy::too_many_lines)]
 fn draw_notes(
     canvas: &mut Canvas<'_>,
     staff: Staff,
+    staff_index: usize,
     element: &ElementView,
     x: f32,
     signature: Option<KeySignature>,
     grand: bool,
-) -> Result<(), RenderError> {
+) -> Result<Option<StaffNotes>, RenderError> {
     let space: f32 = staff.space;
     let em: f32 = 4.0 * space;
     let base: Option<BaseValue> = element.value.map(NoteValue::base);
+    let centre_x: f32 = x + NOTEHEAD_SPACES * space / 2.0;
     if element.rest {
         let rest_step: i32 = if base == Some(BaseValue::Whole) {
             6
@@ -1916,7 +1961,7 @@ fn draw_notes(
         )?;
         // A dotted rest carries its dots in the space above the middle line,
         // as a dotted note does.
-        return draw_dots(
+        draw_dots(
             canvas,
             element.value,
             x + (NOTEHEAD_SPACES + 0.35) * space,
@@ -1924,7 +1969,24 @@ fn draw_notes(
             em,
             space,
             colors::text_soft(),
-        );
+        )?;
+        // A rest carries only a fermata, above it; a rest stands about a
+        // space and a half either side of its middle.
+        return Ok(Some(StaffNotes {
+            staff_index,
+            anchor: MarkAnchor {
+                bottom_y: staff.bottom_y,
+                space,
+                centre_x,
+                highest_step: rest_step,
+                lowest_step: rest_step,
+                notehead_side_above: true,
+                top_y: staff.step_y(rest_step + 3),
+            },
+            steps: Vec::new(),
+            low_y: staff.step_y(rest_step - 3),
+            stem_up: None,
+        }));
     }
     let middle_c: Pitch = Pitch::new(
         vocabulary::pitch::NoteName::new(NoteLetter::C, Accidental::Natural),
@@ -1962,15 +2024,9 @@ fn draw_notes(
         .collect();
     let pitches: Vec<&Pitch> = written.iter().filter(on_this_staff).collect();
     if pitches.is_empty() {
-        return Ok(());
+        return Ok(None);
     }
-    let color: [f32; 4] = if element.over {
-        colors::problem()
-    } else if element.from_source {
-        colors::derived_note()
-    } else {
-        colors::note()
-    };
+    let color: [f32; 4] = element_color(element);
     // A note outside the key signature's scale has its own colour (EFS-1.9a);
     // past a held bar's end, red says more.
     let non_diatonic: Vec<bool> = written
@@ -2043,11 +2099,18 @@ fn draw_notes(
             color,
         )?;
     }
+    // `pitches` is not empty, so neither falls back.
+    let lowest: i32 = steps.iter().copied().min().unwrap_or(MIDDLE_LINE_STEP);
+    let highest: i32 = steps.iter().copied().max().unwrap_or(MIDDLE_LINE_STEP);
+    // Stems go up from notes below the middle line, down from those above.
+    // A whole note has no stem, but its marks take the side one would leave.
+    let up: bool = lowest + highest < 2 * MIDDLE_LINE_STEP;
+    // The top notehead's top edge and the bottom one's bottom edge, half a
+    // space from their middles.
+    let mut top_y: f32 = staff.step_y(highest) - 0.5 * space;
+    let mut low_y: f32 = staff.step_y(lowest) + 0.5 * space;
+    let mut stem_up: Option<bool> = None;
     if base != Some(BaseValue::Whole) {
-        let lowest: i32 = steps.iter().copied().min().unwrap_or(MIDDLE_LINE_STEP);
-        let highest: i32 = steps.iter().copied().max().unwrap_or(MIDDLE_LINE_STEP);
-        // Stems go up from notes below the middle line, down from those above.
-        let up: bool = lowest + highest < 2 * MIDDLE_LINE_STEP;
         let (stem_x, from_y, to_y): (f32, f32, f32) = if up {
             let x_right: f32 = x + NOTEHEAD_SPACES * space - 0.6;
             (
@@ -2064,15 +2127,25 @@ fn draw_notes(
         };
         canvas.line((stem_x, from_y), (stem_x, to_y), 1.5, color);
         draw_flag(canvas, base, stem_x, to_y, em, up, color)?;
+        top_y = top_y.min(to_y);
+        low_y = low_y.max(to_y);
+        stem_up = Some(up);
     }
-    if element.tied_to_next {
-        let y: f32 = staff.step_y(steps.iter().copied().min().unwrap_or(0) - 2);
-        canvas.line(
-            (x + NOTEHEAD_SPACES * space, y),
-            (x + 3.0 * space, y),
-            1.5,
-            colors::text_soft(),
-        );
-    }
-    Ok(())
+    // Ties and slurs are drawn for the whole track at once (`staff_curves`),
+    // since they reach across barlines.
+    Ok(Some(StaffNotes {
+        staff_index,
+        anchor: MarkAnchor {
+            bottom_y: staff.bottom_y,
+            space,
+            centre_x,
+            highest_step: highest,
+            lowest_step: lowest,
+            notehead_side_above: !up,
+            top_y,
+        },
+        steps,
+        low_y,
+        stem_up,
+    }))
 }

@@ -1,9 +1,9 @@
 # Live Lead Sheet — Experience Functional Specification
 
-Revision 27 — 7 Dec 2026 (key overrides and key lines may change major or minor; the editor shows a section as composed or an entry as it plays)
+Revision 28 — 12 Dec 2026 (each voice track has a velocity range and a normal velocity; softer and still softer marks; a studio mark velocity applies at normal loudness)
 
 Builds on the Concept Brief, Revision 13, Architecture D-10, D-11 and D-12,
-and Song Notation, Revision 40. Covers
+and Song Notation, Revision 42. Covers
 **V1: the leader** — a chordal song with its own slash rhythm and a bass
 accompaniment, with a beat pulse voice and a control track for phrase cues,
 on one screen. Requirements are in the musician's terms; nothing here chooses a
@@ -91,9 +91,11 @@ rhythm line uses the neutral (percussion) clef. The alto and tenor clefs
 are for parts a musician plays (later, EFS-3.8); mixed clefs within a
 track are not needed.
 
-**EFS-1.5c Marks.** Accent, Marcato (meaining strong accent), staccato, legato and fermata
-marks (EFS-3.5, EFS-3.6) are drawn as in standard notation on the
-element that carries them, in the rhythm line and on the pitch staff.
+**EFS-1.5c Marks.** Accent, marcato (a strong accent), softer, still
+softer, staccato, legato and fermata marks (EFS-3.5, EFS-3.6) are drawn
+on the element that carries them, in the rhythm line and on the pitch
+staff: softer and still softer as `<` and `<<` signs, the others as in
+standard notation.
 
 **EFS-1.6 The strip.** Bars run left to right in one long strip, in the
 order they will actually be played — repeats are written out, not shown
@@ -197,8 +199,9 @@ dividers and devices that follow notes better than MIDI clock. The song
 writes the notes and the accents like any voice (`| C4:q> C4:q C4:q C4:q |`), one
 note or several (a sample player selecting a sample per note);
 port, channel and velocities are set by the musician in the studio
-configuration (EFS-6.6), where an accent mark has its own velocity — 127
-and 64 in the usual setup. Where the accent falls is written in the
+configuration (EFS-6.6), where an accent can have its own velocity —
+accents at 127 and other notes at 64 in the usual setup, with the track's
+maximum raised to 127. Where the accent falls is written in the
 rhythm, so 4/4 and 6/8 need no rule of their own. A note's written length
 is its gate length at a CV and gate output, so a short element is a
 trigger and a long one a held gate; whether the receiving output is a
@@ -294,13 +297,20 @@ sounds it for half its written duration, and *legato* joins it to the
 next note, with no gap between them. (A cue's note carries its own
 length, EFS-4.3.)
 
-**EFS-3.6 Velocity and accents.** The velocity of a note is a device
-setting, not a song setting. In the studio configuration each voice track
-has a normal velocity and, for each accent mark the song uses, an accent
-velocity (*accent* and *marcato* (means strong accent). In the song, an accent mark on a
-sounding element selects the level. Rhythm patterns carry accent marks
-(a backbeat on beats 2 and 4), and apply copies them. Pressure, pitch
-bend and other controllers are later (EFS-3.8).
+**EFS-3.6 Velocity and accents.** The velocities a track uses suit its
+device, so they are set in the studio configuration, not in the song.
+Each voice track there has a velocity range, from its softest to its
+loudest velocity, and a normal velocity; when the configuration gives
+neither, the range is velocity 6 to 121 and normal is 64. The song sets
+loudness inside that range: a dynamics line for the level of a phrase,
+and a mark on a sounding element for that one element — accent (`>`),
+marcato (`>>`, a strong accent), softer (`<`) and still softer (`<<`). A
+mark is measured from the loudness in force at its element. The studio
+configuration may give any of the four marks its own velocity, used
+where the song is at normal loudness. Song Notation, section 6, says how
+loud each level and mark is. Rhythm patterns carry marks (a backbeat on
+beats 2 and 4), and apply copies them. Pressure, pitch bend and other
+controllers are later (EFS-3.8).
 
 **EFS-3.7 Lead track.** Exactly one voice track is marked lead; its
 chords drive the key wheel and the chord symbols.
@@ -530,8 +540,8 @@ idiom, then by kind.
 **EFS-6.6 Studio configuration.** The studio configuration is one
 plain-text file (`.studio`) in the same notation. It declares the output
 ports and, for each track of a song by its name: port, channel (none for
-the clock and transport track), octave offset, velocity levels
-(EFS-3.6), and device timing — a retrigger gap for a device that needs time (EFS-3.5) — and it maps each cue destination to a
+the clock and transport track), octave offset, velocities
+(a range, a normal velocity and any mark velocities, EFS-3.6), and device timing — a retrigger gap for a device that needs time (EFS-3.5) — and it maps each cue destination to a
 port and channel. Quantities are written with their units (`2 ms`, `-1
 octaves`). One configuration serves many songs; a track of the song with
 no entry stops the song loading, and the message names the track. Errors

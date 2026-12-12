@@ -87,14 +87,14 @@ impl Velocity {
         self.velocity
     }
 
-    /// The softest velocity a dynamics level reaches (`pp` on the way down),
-    /// and the loudest (`ff` on the way up): the range 1 to 127 less a safety
-    /// gap of about 5% (5% × 127 velocity steps = 6.35, so 6 steps) at each
-    /// end. The gap keeps a level clear of 1, where a device may not sound,
-    /// and of 127, where it may clip.
-    pub const SOFTEST_LEVEL: Velocity = Velocity { velocity: 6 };
+    /// The ends of a track's velocity range when the studio gives none
+    /// (`VelocityRange::DEFAULT`): the range 1 to 127 less a safety gap of
+    /// about 5% (5% × 127 velocity steps = 6.35, so 6 steps) at each end.
+    /// The gap keeps a level clear of 1, where a device may not sound, and of
+    /// 127, where it may clip.
+    pub const DEFAULT_MINIMUM: Velocity = Velocity { velocity: 6 };
     /// 127 − 6 velocity steps.
-    pub const LOUDEST_LEVEL: Velocity = Velocity { velocity: 121 };
+    pub const DEFAULT_MAXIMUM: Velocity = Velocity { velocity: 121 };
 
     /// The velocity `sixteenths` sixteenths of the way from this one to
     /// `end`, up or down, rounded to the nearest whole velocity (a tie
@@ -117,64 +117,7 @@ impl Velocity {
             velocity: rounded_velocity,
         }
     }
-
-    /// The velocity `eighths` eighths of the way from this one to `limit`,
-    /// rounded to the nearest whole velocity (a tie rounds up). Song
-    /// Notation, section 6: `>` and `<` are 3 eighths of the way, `>>` and
-    /// `<<` 6 eighths (3/4). More than 8 eighths is taken as 8, the limit
-    /// itself, so the result is always a valid velocity.
-    #[must_use]
-    pub fn eighths_of_the_way_to(self, limit: VelocityLimit, eighths: u8) -> Velocity {
-        // n eighths = 2n sixteenths; saturating keeps a large number a limit.
-        self.sixteenths_of_the_way_to(limit, eighths.saturating_mul(2))
-    }
-
-    /// The velocity `sixteenths` sixteenths of the way from this one to
-    /// `limit`, rounded to the nearest whole velocity (a tie rounds up).
-    /// `mp` is 3 sixteenths of the way to the softest velocity. More than 16
-    /// sixteenths is taken as 16, the limit itself, so the result is always a
-    /// valid velocity.
-    ///
-    /// Units: `(16 sixteenths/step × velocity ± sixteenths × room)
-    /// sixteenths ÷ 16 sixteenths/step` → velocity steps, with `room` the
-    /// steps between this velocity and the limit.
-    #[must_use]
-    pub fn sixteenths_of_the_way_to(self, limit: VelocityLimit, sixteenths: u8) -> Velocity {
-        let from: u32 = u32::from(self.velocity);
-        let sixteenths: u32 = u32::from(sixteenths).min(SIXTEENTHS_PER_ONE);
-        let moved_sixteenth_velocities: u32 = match limit {
-            VelocityLimit::Loudest => {
-                let room: u32 = u32::from(LARGEST_DATA_VALUE) - from;
-                SIXTEENTHS_PER_ONE * from + sixteenths * room
-            }
-            VelocityLimit::Softest => {
-                let room: u32 = from - u32::from(SMALLEST_VELOCITY);
-                SIXTEENTHS_PER_ONE * from - sixteenths * room
-            }
-        };
-        // + 8 sixteenth-velocities is half a velocity: rounds half up.
-        let rounded: u32 =
-            (moved_sixteenth_velocities + SIXTEENTHS_PER_ONE / 2) / SIXTEENTHS_PER_ONE;
-        // Between the two velocities by construction, so 1 to 127 fits a u8.
-        let rounded_velocity: u8 = u8::try_from(rounded).unwrap_or(LARGEST_DATA_VALUE);
-        Velocity {
-            velocity: rounded_velocity,
-        }
-    }
 }
-
-/// The two ends of the velocity range a mark moves a velocity toward.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum VelocityLimit {
-    /// 127.
-    Loudest,
-    /// 1: velocity 0 means note-off.
-    Softest,
-}
-
-const SMALLEST_VELOCITY: u8 = 1;
-/// Eighths in one whole: 3/8 and 3/4 are written as 3 and 6 eighths.
-const SIXTEENTHS_PER_ONE: u32 = 16;
 
 /// A controller (CC) number, 0 to 127.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -297,60 +240,25 @@ mod tests {
     }
 
     #[test]
-    fn marks_move_a_velocity_a_share_of_the_room_toward_a_limit() {
-        // Song Notation, section 6, the table: normal 64, 90, 100.
-        let moved = |normal: u8, limit: VelocityLimit, eighths: u8| -> u8 {
-            Velocity::new(normal)
+    fn a_share_of_the_way_rounds_half_up_and_stays_between_the_two() {
+        let moved = |from: u8, end: u8, sixteenths: u8| -> u8 {
+            Velocity::new(from)
                 .unwrap()
-                .eighths_of_the_way_to(limit, eighths)
+                .sixteenths_of_the_way_toward(Velocity::new(end).unwrap(), sixteenths)
                 .value()
         };
-        // pp, p, f, ff at normal 64: 17, 40, 88, 111.
-        assert_eq!(moved(64, VelocityLimit::Softest, 6), 17);
-        assert_eq!(moved(64, VelocityLimit::Softest, 3), 40);
-        assert_eq!(moved(64, VelocityLimit::Loudest, 3), 88);
-        assert_eq!(moved(64, VelocityLimit::Loudest, 6), 111);
-        // normal 90: 23, 57, 104, 118.
-        assert_eq!(moved(90, VelocityLimit::Softest, 6), 23);
-        assert_eq!(moved(90, VelocityLimit::Softest, 3), 57);
-        assert_eq!(moved(90, VelocityLimit::Loudest, 3), 104);
-        assert_eq!(moved(90, VelocityLimit::Loudest, 6), 118);
-        // normal 100: 26, 63, 110, 120.
-        assert_eq!(moved(100, VelocityLimit::Softest, 6), 26);
-        assert_eq!(moved(100, VelocityLimit::Softest, 3), 63);
-        assert_eq!(moved(100, VelocityLimit::Loudest, 3), 110);
-        assert_eq!(moved(100, VelocityLimit::Loudest, 6), 120);
-    }
-
-    #[test]
-    fn a_mark_never_reaches_the_limit_or_leaves_the_range() {
-        for normal in 1..=127_u8 {
-            for eighths in [0, 3, 6, 8, 200] {
-                for limit in [VelocityLimit::Loudest, VelocityLimit::Softest] {
-                    let moved: u8 = Velocity::new(normal)
-                        .unwrap()
-                        .eighths_of_the_way_to(limit, eighths)
-                        .value();
-                    assert!((1..=127).contains(&moved), "{normal} {eighths}");
-                }
+        // Half of 57 steps up from 64 is 28.5: 92.5 rounds up to 93.
+        assert_eq!(moved(64, 121, 8), 93);
+        // Down: 3/4 of 58 steps below 64 is 43.5: 20.5 rounds up to 21.
+        assert_eq!(moved(64, 6, 12), 21);
+        // More than the whole way is the end itself.
+        assert_eq!(moved(64, 121, 200), 121);
+        for from in 1..=127_u8 {
+            for end in [1_u8, 64, 127] {
+                let result: u8 = moved(from, end, 8);
+                assert!(from.min(end) <= result && result <= from.max(end));
             }
         }
-        // 3/4 of the way is short of the limit while there is room.
-        let at_100: Velocity = Velocity::new(100).unwrap();
-        assert!(
-            at_100
-                .eighths_of_the_way_to(VelocityLimit::Loudest, 6)
-                .value()
-                < 127
-        );
-        // No room: a velocity already at the limit stays there.
-        let loudest: Velocity = Velocity::new(127).unwrap();
-        assert_eq!(
-            loudest
-                .eighths_of_the_way_to(VelocityLimit::Loudest, 6)
-                .value(),
-            127
-        );
     }
 
     #[test]

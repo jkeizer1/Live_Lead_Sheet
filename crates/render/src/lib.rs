@@ -22,5 +22,7 @@ pub mod screen_staff;
 pub mod screen_theme;
 pub mod screen_tracks;
 pub mod spike_music;
+pub mod staff_curves;
+pub mod staff_marks;
 pub mod strip_layout;
 pub mod theme;

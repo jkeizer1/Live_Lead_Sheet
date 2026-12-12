@@ -6,23 +6,42 @@
 //! level written, which may be bars later. A section starts at `mf` (the
 //! track's normal velocity) and holds its last level to its end.
 
-use vocabulary::dynamics::DynamicMark;
+use vocabulary::dynamics::{DynamicLevel, DynamicMark};
 use vocabulary::midi_values::Velocity;
 use vocabulary::song::{ElementContents, Line, LineElement};
+use vocabulary::velocity_range::VelocityRange;
+
+/// The velocity in force at a note, before its own mark (Song Notation,
+/// section 6). Which of the two it is decides whether a studio mark
+/// velocity applies.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VelocityInForce {
+    /// The track's normal velocity: no dynamics line is in force (none in the
+    /// section, or before its first level), or the level in force is `mf`. A
+    /// studio mark velocity applies here.
+    Normal,
+    /// Any other level, or part way through a crescendo or diminuendo: marks
+    /// are measured from this velocity, whatever the studio gives.
+    Dynamic(Velocity),
+}
 
 /// One stretch of the section's loudness.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Segment {
-    /// From `start_ticks` on, this velocity, until the next segment.
+    /// From `start_ticks` on, this level at this velocity, until the next
+    /// segment.
     Level {
         start_ticks: u64,
+        level: DynamicLevel,
         velocity: Velocity,
     },
-    /// From `start_ticks` to `end_ticks`, a straight line from `from` to `to`.
+    /// From `start_ticks` to `end_ticks`, a straight line from `from` to the
+    /// level `to_level` at velocity `to`.
     Ramp {
         start_ticks: u64,
         end_ticks: u64,
         from: Velocity,
+        to_level: DynamicLevel,
         to: Velocity,
     },
 }
@@ -35,28 +54,37 @@ impl Segment {
     }
 }
 
+/// The level written at `level`, reached at `velocity`, as a velocity in
+/// force: `mf` counts as the normal velocity.
+fn reached(level: DynamicLevel, velocity: Velocity) -> VelocityInForce {
+    if level == DynamicLevel::MezzoForte {
+        VelocityInForce::Normal
+    } else {
+        VelocityInForce::Dynamic(velocity)
+    }
+}
+
 /// The velocity at any place of a section, from its dynamics line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DynamicsTimeline {
-    normal: Velocity,
     segments: Vec<Segment>,
 }
 
 impl DynamicsTimeline {
-    /// A section with no dynamics line: `mf` throughout.
+    /// A section with no dynamics line: the normal velocity throughout.
     #[must_use]
-    pub fn flat(normal: Velocity) -> DynamicsTimeline {
+    pub fn flat() -> DynamicsTimeline {
         DynamicsTimeline {
-            normal,
             segments: Vec::new(),
         }
     }
 
     /// The timeline of a section's dynamics `line`, for a track whose normal
-    /// velocity (`mf`) is `normal`. The line has been checked when the song
-    /// was loaded: every crescendo or diminuendo is followed by a level.
+    /// velocity (`mf`) is `normal` and whose levels lie in `range`. The line
+    /// has been checked when the song was loaded: every crescendo or
+    /// diminuendo is followed by a level.
     #[must_use]
-    pub fn from_line(line: &Line, normal: Velocity) -> DynamicsTimeline {
+    pub fn from_line(line: &Line, normal: Velocity, range: VelocityRange) -> DynamicsTimeline {
         let elements: &[LineElement] = line.elements();
         let mut segments: Vec<Segment> = Vec::new();
         // The level in force, which a crescendo or diminuendo starts from.
@@ -69,29 +97,30 @@ impl DynamicsTimeline {
             let start_ticks: u64 = line_element.element().start().ticks();
             match mark {
                 DynamicMark::Level(level) => {
-                    current = level.velocity(normal);
+                    current = level.velocity(normal, range);
                     segments.push(Segment::Level {
                         start_ticks,
+                        level: *level,
                         velocity: current,
                     });
                 }
                 DynamicMark::Crescendo | DynamicMark::Diminuendo => {
                     // It ends where the next level mark begins.
-                    let target: Option<(u64, Velocity)> =
-                        elements[index + 1..]
-                            .iter()
-                            .find_map(|later: &LineElement| match later.contents() {
-                                Some(ElementContents::Dynamic(DynamicMark::Level(level))) => {
-                                    Some((later.element().start().ticks(), level.velocity(normal)))
-                                }
-                                _ => None,
-                            });
-                    if let Some((end_ticks, to)) = target {
+                    let target: Option<(u64, DynamicLevel)> = elements[index + 1..]
+                        .iter()
+                        .find_map(|later: &LineElement| match later.contents() {
+                            Some(ElementContents::Dynamic(DynamicMark::Level(level))) => {
+                                Some((later.element().start().ticks(), *level))
+                            }
+                            _ => None,
+                        });
+                    if let Some((end_ticks, to_level)) = target {
                         segments.push(Segment::Ramp {
                             start_ticks,
                             end_ticks,
                             from: current,
-                            to,
+                            to_level,
+                            to: to_level.velocity(normal, range),
                         });
                     }
                     // With no target (refused when the song is loaded) the
@@ -99,42 +128,40 @@ impl DynamicsTimeline {
                 }
             }
         }
-        DynamicsTimeline { normal, segments }
-    }
-
-    /// The track's normal velocity, `mf`: what the section starts at.
-    #[must_use]
-    pub const fn normal(&self) -> Velocity {
-        self.normal
+        DynamicsTimeline { segments }
     }
 
     /// The velocity in force at `position_ticks` from the start of the
-    /// section, rounded to the nearest whole velocity.
+    /// section; part way through a ramp, rounded to the nearest whole
+    /// velocity.
     #[must_use]
-    pub fn velocity_at(&self, position_ticks: u64) -> Velocity {
+    pub fn velocity_at(&self, position_ticks: u64) -> VelocityInForce {
         let in_force: Option<&Segment> = self
             .segments
             .iter()
             .rev()
             .find(|segment: &&Segment| segment.start_ticks() <= position_ticks);
         match in_force {
-            None => self.normal,
-            Some(&Segment::Level { velocity, .. }) => velocity,
+            None => VelocityInForce::Normal,
+            Some(&Segment::Level {
+                level, velocity, ..
+            }) => reached(level, velocity),
             Some(&Segment::Ramp {
                 start_ticks,
                 end_ticks,
                 from,
+                to_level,
                 to,
             }) => {
                 if position_ticks >= end_ticks {
-                    return to;
+                    return reached(to_level, to);
                 }
-                straight_line(
+                VelocityInForce::Dynamic(straight_line(
                     from,
                     to,
                     position_ticks - start_ticks,
                     end_ticks - start_ticks,
-                )
+                ))
             }
         }
     }
@@ -172,9 +199,10 @@ mod tests {
 
     #[test]
     fn halfway_between_p_and_f_at_normal_64_is_64() {
-        // p is 40, f is 88 at normal 64 (Song Notation, section 8).
+        // p is 35, f is 93 at normal 64 in the range 6 to 121 (Song
+        // Notation, section 8).
         assert_eq!(
-            straight_line(velocity(40), velocity(88), 1, 2),
+            straight_line(velocity(35), velocity(93), 1, 2),
             velocity(64)
         );
     }
@@ -193,8 +221,20 @@ mod tests {
 
     #[test]
     fn a_flat_timeline_is_normal_everywhere() {
-        let timeline: DynamicsTimeline = DynamicsTimeline::flat(velocity(64));
-        assert_eq!(timeline.velocity_at(0), velocity(64));
-        assert_eq!(timeline.velocity_at(100_000), velocity(64));
+        let timeline: DynamicsTimeline = DynamicsTimeline::flat();
+        assert_eq!(timeline.velocity_at(0), VelocityInForce::Normal);
+        assert_eq!(timeline.velocity_at(100_000), VelocityInForce::Normal);
+    }
+
+    #[test]
+    fn a_level_of_mf_counts_as_the_normal_velocity_and_others_do_not() {
+        assert_eq!(
+            reached(DynamicLevel::MezzoForte, velocity(64)),
+            VelocityInForce::Normal
+        );
+        assert_eq!(
+            reached(DynamicLevel::Forte, velocity(93)),
+            VelocityInForce::Dynamic(velocity(93))
+        );
     }
 }

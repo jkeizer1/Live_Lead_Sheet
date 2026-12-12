@@ -1,5 +1,7 @@
 # Live Lead Sheet — Song Notation
 
+Revision 42 — 12 Dec 2026 (each track's velocity line may give a velocity range, 6 to 121 when not written, with pp and ff at its ends; marks are measured from the velocity in force inside that range; the studio may give all four marks a velocity, used only at mf)
+
 Revision 41 — 12 Dec 2026 (softer and still softer drawn as `<` and `<<`; tempo marks and ramps drawn as in standard engraving)
 
 Revision 40 — 7 Dec 2026 (section 5: every song declares chord_numeral_standard; a key of the other mode moves notes and chords as Q42 settled; an entry's key and tempo are its modifiers)
@@ -338,10 +340,10 @@ draws accent and marcato.
 
 | Mark | Meaning | In the MIDI | On the staff |
 |---|---|---|---|
-| `>` | accent | velocity above the track's normal velocity, or the track's `accent` velocity if the studio gives one | accent sign |
-| `>>` | marcato | velocity further above normal, or the track's `marcato` velocity if the studio gives one | marcato sign |
-| `<` | a softer note | velocity below the track's normal velocity | `<` sign |
-| `<<` | a still softer note | velocity further below normal | `<<` sign |
+| `>` | accent | velocity half way up from the velocity in force to the track's maximum; at `mf`, the track's `accent` velocity if the studio gives one | accent sign |
+| `>>` | marcato | the track's maximum velocity; at `mf`, the track's `marcato` velocity if the studio gives one | marcato sign |
+| `<` | a softer note | velocity half way down from the velocity in force to the track's minimum; at `mf`, the track's `softer` velocity if the studio gives one | `<` sign |
+| `<<` | a still softer note | velocity three quarters of the way down to the track's minimum; at `mf`, the track's `still_softer` velocity if the studio gives one | `<<` sign |
 | `'` | staccato | sounds for half its written duration | dot |
 | `_` | legato: joined to the next note | the next note on is sent before this note's note off, so the two overlap; a mono receiver set to legato keeps its gate high | slur |
 | `^` | fermata | nothing in V1 | fermata sign |
@@ -1100,14 +1102,19 @@ through a half note, and `ff` on the last beat.
 - **A song with no dynamics line plays at `mf` throughout.**
 - **The levels are relative to `mf`, and `pp` to `ff` span the range.**
   `pp` and `p` lie below the track's normal velocity and `f` and `ff`
-  above it. `pp` and `ff` always reach the ends of the range (6 and 121),
-  and `p`, `mp` and `f` shift when the studio gives the track another
-  `velocity mezzo_forte` (section 6).
+  above it. `pp` and `ff` always reach the ends of the track's velocity
+  range (6 and 121 unless the studio's `velocity` line gives `minimum` and
+  `maximum`), and `p`, `mp` and `f` shift when the studio gives the track
+  another `velocity mezzo_forte` or another range (section 6).
 - **Each sounding element takes its loudness from the dynamics line** at
   the moment it starts, as a rhythm takes its chord from a sample
   source. Inside a crescendo or diminuendo the level moves in a straight
   line in time, from the level before it to the level written after it
   (decisions in section 8, "Decided for the marks and the dynamics line").
+  That level is the *velocity in force* at the element. Where no dynamics
+  line is in force, which includes the notes before a dynamics line's
+  first level, it is the normal velocity. A mark on the note is measured
+  from it (section 6).
 - **`<` and `>` have two homes.** On a dynamics line they are the crescendo and the diminuendo.
   After a note in a note line they are the marks for a single note.
 - **On the screen** the line is drawn above the staff, or its highest
@@ -1264,7 +1271,7 @@ track "Clock"
 
 track "Beat"
   port "Beat pulse"  channel 15
-  velocity mezzo_forte 64  accent 127
+  velocity mezzo_forte 64  accent 127  maximum 127
 
 track "Keys"
   port "Harmony"  channel 1
@@ -1293,47 +1300,60 @@ destination "SQ-1"
   Every track of the song that sends MIDI must have one, or the song does
   not load, with a message naming the track and the file. A cue control
   track has no block of its own: its cues go to destinations. A voice
-  track's block may give `velocity mezzo_forte` and a velocity for each mark
-  its lines use (see `velocity` below). A block for a
+  track's block may give a `velocity` line: the track's velocity range,
+  its `mezzo_forte` velocity and a velocity for each mark its lines use
+  (see `velocity` below). A block for a
   track the song lacks is ignored, so one configuration serves many songs.
 - **`octave_offset`** shifts every note sent, in octaves, to where this
   device places the pitch (the manufacturers disagree where C0 is, and an
   oscillator may sit in a different register). Omitted, it is 0 octaves, a
   harmless default: the note is sent as written.
-- **`velocity`** gives the MIDI velocity (1 to 127) for a note at the
-  mezzo-forte level and for the marks the song uses. `mezzo_forte` is 64
-  when not written, the word for `>>` is `marcato`, and `strong` is refused
-  with a message saying to write `marcato`; `normal`, the old word for
-  `mezzo_forte`, is refused the same way. The relative levels are built too (see below): a studio
-  block no longer has to give an `accent` or `marcato` velocity.
+- **`velocity`** gives the track's velocity range, `minimum` and
+  `maximum`: the softest and the loudest velocity any level or mark
+  sends. Omitted, they are 6 and 121 (see "How loud each level is"
+  below). The minimum is at least 1, because velocity 0 is a note off in
+  MIDI, and the maximum is at most 127. The line also gives `mezzo_forte`,
+  the velocity for a note at the mezzo-forte level, and, if wanted, a
+  velocity for each mark: `accent` for `>`, `marcato` for `>>`, `softer`
+  for `<` and `still_softer` for `<<`. The words may come in any order,
+  but written softest to loudest the line reads as the track's scale:
+  `velocity minimum 20  still_softer 30  softer 50  mezzo_forte 90  accent 105  marcato 115  maximum 121`.
+  `mezzo_forte` is 64 when not written, the word for `>>` is `marcato`,
+  and `strong` is refused with a message saying to write `marcato`;
+  `normal`, the old word for `mezzo_forte`, is refused the same way. A
+  studio block need not give a velocity for any mark: without one, the
+  mark is relative (see below).
   - `mezzo_forte` is the track's reference level, the velocity of `mf`.
     When it is not written it is 64, the value the MIDI 1.0 specification
     gives for a mezzo-forte note.
-  - The marks `<<`, `<`, `>` and `>>` are relative to the normal level,
-    unless the block gives an absolute velocity for a mark (`accent` for
-    `>`, `marcato` for `>>`). `<` and `<<` have no word here and are
-    always relative.
+  - The marks `<<`, `<`, `>` and `>>` are relative to the velocity in
+    force at the note. A velocity the block gives for a mark (`accent`,
+    `marcato`, `softer`, `still_softer`) is absolute, and is used only
+    where no dynamics line is in force or the level in force is `mf`.
+    Under any other level, and part way through a crescendo or
+    diminuendo, the mark stays relative.
   - The levels `p`, `mp` and `f` of a dynamics line are relative to the
-    normal level too, and shift with it; `pp` and `ff` are the fixed ends of
-    the range.
-  - **How loud each level is.** `pp` to `ff` use the whole range of MIDI
-    velocities, 1 to 127, less a safety gap of about 5% at each end: `pp`
-    reaches 6 and `ff` reaches 121, whatever the normal velocity. The gap keeps
-    a level off 1, where a device may not sound, and off 127, where it may
-    clip. `mf` is the normal velocity itself. The other levels move from it
-    a share of the way toward 6 or 121, rounded to the nearest whole velocity.
-    A normal velocity already below 6 or above 121 keeps the levels on that
-    side at the normal velocity.
+    normal level, and shift with it; `pp` and `ff` are the ends of the
+    track's range.
+  - **How loud each level is.** `pp` to `ff` span the track's velocity
+    range: `pp` is the minimum and `ff` the maximum, whatever the normal
+    velocity. Omitted, the range is 6 to 121: the whole range of MIDI
+    velocities, 1 to 127, less a safety gap of about 5% at each end. The
+    gap keeps a level off 1, where a device may not sound, and off 127,
+    where it may clip. `mf` is the normal velocity itself. The other levels
+    move from it a share of the way toward the minimum or the maximum,
+    rounded to the nearest whole velocity; a value exactly half way
+    between two velocities rounds up.
 
     | Level on a dynamics line | Share of the way from the normal velocity |
     |---|---|
-    | `ff` | all the way up to 121 |
-    | `f` | half way up to 121 |
-    | `mp` | a quarter of the way down to 6 |
-    | `p` | half way down to 6 |
-    | `pp` | all the way down to 6 |
+    | `ff` | all the way up to the maximum |
+    | `f` | half way up to the maximum |
+    | `mp` | a quarter of the way down to the minimum |
+    | `p` | half way down to the minimum |
+    | `pp` | all the way down to the minimum |
 
-    The levels for three normal velocities:
+    The levels for three normal velocities in the range 6 to 121:
 
     | Normal velocity | `pp` | `p` | `mp` | `mf` | `f` | `ff` |
     |---|---|---|---|---|---|---|
@@ -1341,25 +1361,39 @@ destination "SQ-1"
     | 90 | 6 | 48 | 69 | 90 | 106 | 121 |
     | 100 | 6 | 53 | 77 | 100 | 111 | 121 |
 
-    Worked for a normal velocity of 100: the room above is 121 − 100 = 21,
-    so `f` is 100 + 1/2 × 21 = 110.5, which rounds to 111, and `ff` is 121; the
+    Worked for a normal velocity of 100 in the range 6 to 121: the room
+    above is 121 − 100 = 21, so `f` is 100 + 1/2 × 21 = 110.5, which rounds to 111, and `ff` is 121; the
     room below is 100 − 6 = 94, so `p` is 100 − 1/2 × 94 = 53, `mp` is
     100 − 1/4 × 94 = 76.5, which rounds to 77, and `pp` is 6. All of these are
     MIDI velocities.
-  - **How loud each mark on a note is.** A mark on a single note moves the
-    velocity in force a share of the way toward 127 (louder) or 1 (softer),
-    rounded to the nearest whole velocity. The share is of the room that is
-    left, so a mark never reaches the limit.
+  - **How loud each mark on a note is.** A relative mark moves the
+    velocity in force at the note a share of the way toward the track's
+    maximum (louder) or minimum (softer), rounded as the levels are. The
+    velocity in force is the level the dynamics line has reached at that
+    note, part way through a crescendo or diminuendo included, or the
+    normal velocity where no dynamics line is in force.
 
-    | Mark on a single note | Share of the way from the level in force at that note |
+    | Mark on a single note | Share of the way from the velocity in force at that note |
     |---|---|
-    | `>>` | 3/4 up to 127 |
-    | `>` | 3/8 up to 127 |
-    | `<` | 3/8 down to 1 |
-    | `<<` | 3/4 down to 1 |
+    | `>>` | all the way up to the maximum |
+    | `>` | half way up to the maximum |
+    | `<` | half way down to the minimum |
+    | `<<` | three quarters of the way down to the minimum |
 
-    A mark on a note starts from whatever level the dynamics line has set at
-    that point.
+    Worked for a velocity in force of 88 in the range 6 to 121: the room
+    above is 121 − 88 = 33, so `>` is 88 + 1/2 × 33 = 104.5, which rounds
+    to 105, and `>>` is 121; the room below is 88 − 6 = 82, so `<` is
+    88 − 1/2 × 82 = 47 and `<<` is 88 − 3/4 × 82 = 26.5, which rounds to 27.
+  - **What the loader refuses.** The studio file is refused, with a
+    message saying what to change, when the minimum is below 1 or the
+    maximum above 127, or when the velocities on a `velocity` line are out
+    of order. From softest to loudest the order is `minimum`,
+    `still_softer`, `softer`, `mezzo_forte`, `accent`, `marcato`,
+    `maximum`; two may be equal, except that the minimum must lie below the
+    maximum. When `mezzo_forte` is not written and its 64 lies outside the
+    range, the message says to write a `mezzo_forte` inside the range.
+    Example:
+    `Track "Beat": accent 127 is above maximum 121. Lower accent or raise maximum.`
   - **No loudness curve is applied.** The song and the player send
     velocities, and the studio configuration says nothing about how a
     device turns a velocity into loudness. That is the receiving
@@ -1509,7 +1543,7 @@ fill what the sections above leave unsaid. The words are musical:
   straight line in time over its written length, from the level before
   it to the level written after it. A sounding element takes the level at
   the moment it starts, rounded to the nearest whole velocity. Example:
-  halfway through a crescendo from `p` (40) to `f` (88) at a normal
+  halfway through a crescendo from `p` (35) to `f` (93) at a normal
   velocity of 64, the level is 64.
 - **The author writes the target.** A crescendo or diminuendo ends where
   the next level mark begins (`pp`, `p`, `mp`, `mf`, `f`, `ff`), which may be
@@ -1520,14 +1554,19 @@ fill what the sections above leave unsaid. The words are musical:
 - **No level before it.** A crescendo or diminuendo at the start of a
   line starts from `mf`, the normal velocity.
 - **A mark on a note inside a crescendo or diminuendo** (`>`, `>>`, `<`,
-  `<<`) is measured from the level the line has reached at that note.
-- **A studio `accent` or `marcato` velocity is absolute.** It overrides
-  whatever level is in force, even under `p`.
+  `<<`) is measured from the level the line has reached at that note,
+  even when the studio gives the mark a velocity.
+- **A studio mark velocity is absolute only at `mf`.** A studio
+  `accent`, `marcato`, `softer` or `still_softer` velocity is used where
+  no dynamics line is in force or the level in force is `mf`. Under any
+  other level the mark is measured from that level, as if the studio gave
+  no velocity for it.
 
 **To confirm before the item is built:**
 
 - The code names for the accent levels of `<` and `<<`: built as `Soft`
-  and `Softer`.
+  and `Softer`; proposed to become `Softer` and `StillSofter`, to match
+  the studio words `softer` and `still_softer`.
 - Whether `?:euclid(3,8)` may carry marks like any other element:
   proposed yes.
 
@@ -1579,7 +1618,8 @@ voice layer (`voice_layer 2 sample_source` with the layer 2 rhythm line).
   `marcato` are absolute overrides; `<` and `<<` draw nothing
   (`crates/vocabulary/src/midi_values.rs`,
   `crates/player/src/studio_configuration.rs`,
-  `crates/song_text/src/rhythm_bar.rs`).
+  `crates/song_text/src/rhythm_bar.rs`). The velocity range, shares and
+  studio mark velocities of section 6 replace these rules; not yet built.
 
 
 **Where the code lives.** The vocabulary crate holds the musical types

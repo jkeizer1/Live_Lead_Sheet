@@ -24,11 +24,10 @@ pub enum AccentLevel {
     /// `>>`, marcato.
     Marcato,
     /// `<`, a softer note: a lower velocity and nothing else (Song
-    /// Notation, section 3). It has no name in the notation and no sign on
-    /// the staff.
-    Soft,
-    /// `<<`, a still softer note.
+    /// Notation, section 3). The studio's word for its velocity is `softer`.
     Softer,
+    /// `<<`, a still softer note. The studio's word is `still_softer`.
+    StillSofter,
 }
 
 /// The marks an element carries (Song Notation, section 3).

@@ -1,5 +1,9 @@
 # Live Lead Sheet — Song Notation Clarifications
 
+Revision 4 — 12 Dec 2026 (velocity range, marks and studio mark
+velocities brought into line with `Song Notation.md`, Revision 42, and
+`Data Model.md`).
+
 Revision 3 — 11 Nov 2026 (closed: each question block is replaced by the
 decision Jim made on 11 Nov 2026; brought into line with
 `Song Notation.md`, Revision 20).
@@ -54,16 +58,32 @@ Decided (Jim, 11 Nov 2026):
 
 Decided (Jim, 11 Nov 2026):
 
-- Normal is velocity 64, unless the `.studio` file gives the track its
-  own normal velocity.
-- The levels `pp`, `p`, `f` and `ff` and the marks `<<`, `<`, `>` and
-  `>>` are relative to the normal velocity and shift with it. `f` and
-  `>` are 3/8 of the way to velocity 127, `ff` and `>>` 3/4 of the way;
-  `p` and `<` are 3/8 of the way to velocity 1, `pp` and `<<` 3/4 of
-  the way. A mark on a note is measured from the level in force.
-- A `.studio` entry may give an absolute velocity for `>` (`accent`)
-  and for `>>` (`marcato`). `<` and `<<` have no word there and are
-  always relative.
+- Each track has a velocity range. The `.studio` file's `velocity` line
+  may give its `minimum` and `maximum`; when they are not written, the
+  range is velocity 6 to velocity 121. The minimum is at least velocity
+  1 and the maximum at most velocity 127.
+- Normal (`mf`) is velocity 64, unless the `velocity` line gives the
+  track its own `mezzo_forte`.
+- `pp` is the minimum and `ff` the maximum. `f` is half way from normal
+  up to the maximum, `p` half way from normal down to the minimum, and
+  `mp` a quarter of the way from normal down to the minimum.
+- A mark on a note is measured from the velocity in force at that note:
+  the level the `dynamics` line has reached there, or normal where no
+  `dynamics` line is in force, including notes before the line's first
+  level. `>` is half way from it up to the maximum and `>>` (marcato) is
+  the maximum; `<` is half way from it down to the minimum and `<<`
+  three quarters of the way down.
+- The `velocity` line may give an absolute velocity for each mark:
+  `accent` for `>`, `marcato` for `>>`, `softer` for `<` and
+  `still_softer` for `<<`. These are used only where no `dynamics` line
+  is in force or the level in force is `mf`; under any other level the
+  mark is relative, as above.
+- The loader refuses a velocity outside the range, and a `velocity` line
+  whose values do not rise from softest to loudest: `minimum`,
+  `still_softer`, `softer`, `mezzo_forte`, `accent`, `marcato`,
+  `maximum`. Two may be equal, but the minimum must be below the
+  maximum. It also refuses a line that leaves out `mezzo_forte` when the
+  normal velocity of 64 falls outside the range.
 - There is no loudness curve in the song or the player, and the
   `.studio` file says nothing about how a device turns a velocity into
   loudness. That is the receiving device's business.
@@ -73,16 +93,17 @@ Decided (Jim, 11 Nov 2026):
 Decided (Jim, 11 Nov 2026):
 
 - In the note line, a mark after a note changes that one note. `>` is
-  an accent, `>>` is marcato, `<` and `<<` make the note softer. The
-  backbeat `| q q> q q> |` is unchanged. `^` stays the fermata.
+  an accent, `>>` is marcato, `<` makes the note softer and `<<` still
+  softer. The backbeat `| q q> q q> |` is unchanged. `^` stays the
+  fermata.
 - Phrase dynamics go on their own `dynamics` line, drawn above the
   staff (or its highest ledger line) and below the chords.
-- The levels are spelled with letters: `pp`, `p`, `mf`, `f`, `ff`. The
+- The levels are spelled with letters: `pp`, `p`, `mp`, `mf`, `f`, `ff`. The
   wedges are only for gradual change: `<` for a crescendo, `>` for a
   diminuendo.
 - A level holds until the next mark. "Return to normal" is written
-  `mf`, which is velocity 64 when nothing else in the song or the
-  `.studio` file alters it.
+  `mf`, which is velocity 64 unless the `.studio` file's `velocity` line
+  gives the track its own `mezzo_forte`.
 - The `dynamics` line is written in rhythm notation, like the cue line:
   each mark is an element with a length, and `r` is a stretch with no
   change. Example: `| p:w | < | f | mf |`.

@@ -1913,8 +1913,8 @@ fn parse_marks(cursor: &mut Cursor) -> Result<ElementMarks, String> {
                 let this_level: AccentLevel = match (first, doubled) {
                     ('>', false) => AccentLevel::Accent,
                     ('>', true) => AccentLevel::Marcato,
-                    (_, false) => AccentLevel::Soft,
-                    (_, true) => AccentLevel::Softer,
+                    (_, false) => AccentLevel::Softer,
+                    (_, true) => AccentLevel::StillSofter,
                 };
                 if accent != AccentLevel::Normal {
                     return Err(String::from(
@@ -2516,10 +2516,10 @@ mod tests {
     }
 
     #[test]
-    fn soft_and_softer_marks_are_read() {
+    fn softer_and_still_softer_marks_are_read() {
         let elements: Vec<BarElement> = rhythm("q< q<< q q").unwrap();
-        assert_eq!(elements[0].marks.accent(), AccentLevel::Soft);
-        assert_eq!(elements[1].marks.accent(), AccentLevel::Softer);
+        assert_eq!(elements[0].marks.accent(), AccentLevel::Softer);
+        assert_eq!(elements[1].marks.accent(), AccentLevel::StillSofter);
         assert_eq!(elements[2].marks.accent(), AccentLevel::Normal);
     }
 

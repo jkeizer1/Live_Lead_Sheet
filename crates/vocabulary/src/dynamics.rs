@@ -5,11 +5,12 @@
 use std::fmt;
 
 use crate::midi_values::Velocity;
+use crate::velocity_range::VelocityRange;
 
 /// A level of loudness, relative to the track's normal velocity, which is
 /// `mf`. The softer levels move the normal velocity a share of the way toward
-/// the softest level, the louder ones toward the loudest, so `pp` to `ff`
-/// use the range of velocities, less a safety gap at each end.
+/// the track's minimum velocity, the louder ones toward its maximum, so `pp`
+/// to `ff` span the track's velocity range.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum DynamicLevel {
     Pianissimo,
@@ -34,16 +35,17 @@ impl DynamicLevel {
         }
     }
 
-    /// `pp` all the way from `normal` to the softest level (6), `p` half way
-    /// and `mp` a quarter of the way; `mf` is `normal`; `f` half way and
-    /// `ff` all the way to the loudest level (121). So `pp` to `ff` use the
-    /// whole range, less a safety gap at each end (Song Notation, section
-    /// 6). A normal velocity already past an end keeps the levels on that
-    /// side at `normal`. Rounded to the nearest whole velocity.
+    /// `pp` all the way from `normal` down to the range's minimum, `p` half
+    /// way and `mp` a quarter of the way; `mf` is `normal`; `f` half way and
+    /// `ff` all the way up to the range's maximum (Song Notation, section
+    /// 6, "How loud each level is"). Rounded to the nearest whole velocity.
     #[must_use]
-    pub fn velocity(self, normal: Velocity) -> Velocity {
-        let softest: Velocity = normal.min(Velocity::SOFTEST_LEVEL);
-        let loudest: Velocity = normal.max(Velocity::LOUDEST_LEVEL);
+    pub fn velocity(self, normal: Velocity, range: VelocityRange) -> Velocity {
+        // The studio loader keeps `normal` inside the range. Should it lie
+        // past an end, the levels on that side stay at `normal` rather than
+        // move the wrong way.
+        let softest: Velocity = normal.min(range.minimum());
+        let loudest: Velocity = normal.max(range.maximum());
         match self {
             DynamicLevel::Pianissimo => normal.sixteenths_of_the_way_toward(softest, 16),
             DynamicLevel::Piano => normal.sixteenths_of_the_way_toward(softest, 8),
@@ -115,7 +117,7 @@ impl fmt::Display for DynamicMark {
 mod tests {
     use super::*;
 
-    fn at_normal(normal: u8) -> Vec<u8> {
+    fn in_range(normal: u8, range: VelocityRange) -> Vec<u8> {
         let normal: Velocity = Velocity::new(normal).unwrap();
         [
             DynamicLevel::Pianissimo,
@@ -126,16 +128,30 @@ mod tests {
             DynamicLevel::Fortissimo,
         ]
         .iter()
-        .map(|level: &DynamicLevel| level.velocity(normal).value())
+        .map(|level: &DynamicLevel| level.velocity(normal, range).value())
         .collect()
+    }
+
+    fn at_normal(normal: u8) -> Vec<u8> {
+        in_range(normal, VelocityRange::DEFAULT)
     }
 
     #[test]
     fn the_levels_match_the_table_in_song_notation() {
-        // pp, p, mp, mf, f, ff at normal velocity 64, 90 and 100.
+        // pp, p, mp, mf, f, ff at normal velocity 64, 90 and 100, in the
+        // default range 6 to 121.
         assert_eq!(at_normal(64), vec![6, 35, 50, 64, 93, 121]);
         assert_eq!(at_normal(90), vec![6, 48, 69, 90, 106, 121]);
         assert_eq!(at_normal(100), vec![6, 53, 77, 100, 111, 121]);
+    }
+
+    #[test]
+    fn pp_and_ff_are_the_ends_of_a_range_the_studio_gives() {
+        // Range 20 to 127, normal 90: room below 70, above 37. `p` is
+        // 90 − 35 = 55, `mp` 90 − 17.5 = 72.5 → 73, `f` 90 + 18.5 = 108.5 → 109.
+        let range: VelocityRange =
+            VelocityRange::new(Velocity::new(20).unwrap(), Velocity::new(127).unwrap()).unwrap();
+        assert_eq!(in_range(90, range), vec![20, 55, 73, 90, 109, 127]);
     }
 
     #[test]

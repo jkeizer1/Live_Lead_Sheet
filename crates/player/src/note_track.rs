@@ -317,6 +317,9 @@ mod tests {
     use super::*;
     use vocabulary::rhythm_pattern::{AccentLevel, ElementMarks, RhythmElement};
     use vocabulary::time_signature::TimeSignature;
+    use vocabulary::velocity_range::VelocityRange;
+
+    use crate::studio_configuration::MarkVelocities;
 
     const WHOLE_TICKS: u64 = vocabulary::ticks::TICKS_PER_WHOLE_NOTE;
     const HALF_TICKS: u64 = vocabulary::ticks::TICKS_PER_HALF_NOTE;
@@ -329,11 +332,17 @@ mod tests {
     }
 
     fn levels() -> VelocityLevels {
+        let range: VelocityRange =
+            VelocityRange::new(Velocity::new(6).unwrap(), Velocity::new(127).unwrap()).unwrap();
         VelocityLevels::new(
+            range,
             Velocity::new(64).unwrap(),
-            Some(Velocity::new(127).unwrap()),
-            None,
+            MarkVelocities {
+                accent: Some(Velocity::new(127).unwrap()),
+                ..MarkVelocities::NONE
+            },
         )
+        .unwrap()
     }
 
     fn element(
@@ -500,9 +509,9 @@ mod tests {
 
     #[test]
     fn a_mark_without_a_studio_velocity_is_relative_to_normal() {
-        // levels(): normal 64, accent 127 (absolute), no marcato. Marcato is
-        // 3/4 of the way from 64 to 127 (111), and the soft marks are 3/8 and
-        // 3/4 of the way from 64 down to 1 (40 and 17).
+        // levels(): range 6 to 127, normal 64, accent 127 (absolute), no
+        // other mark velocity. Marcato is the maximum (127); the room below is
+        // 58, so `<` is 64 − 29 = 35 and `<<` 64 − 43.5 = 20.5 → 21.
         let marked = |level: AccentLevel| ElementMarks::new(level, false, false, false);
         let rhythm: RhythmPattern = RhythmPattern::new(
             "Levels",
@@ -527,14 +536,14 @@ mod tests {
                     2 * QUARTER_TICKS,
                     QUARTER_TICKS,
                     ElementKind::Sounding,
-                    marked(AccentLevel::Soft),
+                    marked(AccentLevel::Softer),
                     false,
                 ),
                 element(
                     3 * QUARTER_TICKS,
                     QUARTER_TICKS,
                     ElementKind::Sounding,
-                    marked(AccentLevel::Softer),
+                    marked(AccentLevel::StillSofter),
                     false,
                 ),
             ],
@@ -545,9 +554,9 @@ mod tests {
             starts_lengths_velocities(&track),
             vec![
                 (0, QUARTER_TICKS, 127),
-                (QUARTER_TICKS, QUARTER_TICKS, 111),
-                (2 * QUARTER_TICKS, QUARTER_TICKS, 40),
-                (3 * QUARTER_TICKS, QUARTER_TICKS, 17),
+                (QUARTER_TICKS, QUARTER_TICKS, 127),
+                (2 * QUARTER_TICKS, QUARTER_TICKS, 35),
+                (3 * QUARTER_TICKS, QUARTER_TICKS, 21),
             ]
         );
     }

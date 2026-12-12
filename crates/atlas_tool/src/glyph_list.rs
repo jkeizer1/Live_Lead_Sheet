@@ -39,8 +39,9 @@ pub struct MusicGlyph {
 
 /// The music glyphs the lead sheet draws: clefs, noteheads (round and
 /// slash), rests, flags, accidentals, the augmentation dot,
-/// time-signature digits and the repeat dots.
-pub const MUSIC_GLYPHS: [MusicGlyph; 38] = [
+/// time-signature digits, the repeat dots, and the accent, staccato,
+/// marcato and fermata marks.
+pub const MUSIC_GLYPHS: [MusicGlyph; 44] = [
     MusicGlyph {
         smufl_name: "gClef",
         codepoint: '\u{E050}',
@@ -194,6 +195,33 @@ pub const MUSIC_GLYPHS: [MusicGlyph; 38] = [
     MusicGlyph {
         smufl_name: "repeatDot",
         codepoint: '\u{E044}',
+    },
+    // Marks at the note (Song Notation, section 3). An "Above" glyph sits on
+    // its baseline, a "Below" glyph hangs from it. Marcato and the fermata
+    // stand above the staff, so they need no "Below" form here.
+    MusicGlyph {
+        smufl_name: "articAccentAbove",
+        codepoint: '\u{E4A0}',
+    },
+    MusicGlyph {
+        smufl_name: "articAccentBelow",
+        codepoint: '\u{E4A1}',
+    },
+    MusicGlyph {
+        smufl_name: "articStaccatoAbove",
+        codepoint: '\u{E4A2}',
+    },
+    MusicGlyph {
+        smufl_name: "articStaccatoBelow",
+        codepoint: '\u{E4A3}',
+    },
+    MusicGlyph {
+        smufl_name: "articMarcatoAbove",
+        codepoint: '\u{E4AC}',
+    },
+    MusicGlyph {
+        smufl_name: "fermataAbove",
+        codepoint: '\u{E4C0}',
     },
 ];
 

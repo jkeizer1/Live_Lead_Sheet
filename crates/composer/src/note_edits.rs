@@ -375,12 +375,12 @@ pub fn toggle_mark(work: &mut WorkLine, range: NoteRange, mark: MarkKey) -> Resu
     });
     let next_level: AccentLevel = match (mark, first_level) {
         (MarkKey::Accent, AccentLevel::Accent) => AccentLevel::Marcato,
-        (MarkKey::Accent, AccentLevel::Marcato) | (MarkKey::Soft, AccentLevel::Softer) => {
+        (MarkKey::Accent, AccentLevel::Marcato) | (MarkKey::Soft, AccentLevel::StillSofter) => {
             AccentLevel::Normal
         }
         (MarkKey::Accent, _) => AccentLevel::Accent,
-        (MarkKey::Soft, AccentLevel::Soft) => AccentLevel::Softer,
-        (MarkKey::Soft, _) => AccentLevel::Soft,
+        (MarkKey::Soft, AccentLevel::Softer) => AccentLevel::StillSofter,
+        (MarkKey::Soft, _) => AccentLevel::Softer,
         (_, level) => level,
     };
     for index in chosen {

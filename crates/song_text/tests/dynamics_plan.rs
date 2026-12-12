@@ -59,12 +59,14 @@ fn a_section_with_no_dynamics_line_plays_at_normal() {
 }
 
 #[test]
-fn a_studio_accent_is_absolute_and_a_soft_mark_is_measured_from_the_level() {
-    // Bar 11: p. Bar 12: `>` with the studio accent 115, whatever the level.
+fn under_p_marks_are_measured_from_the_level_and_the_studio_accent_is_not_used() {
+    // Bar 11: p. Bar 12: `>` under p, so the studio's accent 115 is not used:
+    // half way from 35 up to the maximum 121 is 35 + 43 = 78.
     assert_eq!(velocity_of_bar(11), 35);
-    assert_eq!(velocity_of_bar(12), 115);
-    // Bar 13: `<` is 3/8 of the way from p (35) toward 1: 22.
-    assert_eq!(velocity_of_bar(13), 22);
+    assert_eq!(velocity_of_bar(12), 78);
+    // Bar 13: `<` is half way from p (35) down to the minimum 6:
+    // 35 − 14.5 = 20.5, which rounds to 21.
+    assert_eq!(velocity_of_bar(13), 21);
 }
 
 #[test]

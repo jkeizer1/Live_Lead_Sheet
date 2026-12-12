@@ -1,0 +1,7 @@
+# Canonical test studio (deliberately wrong): crates/song_text/src/studio_file.rs, test `a_velocity_below_the_minimum_is_refused`.
+# softer 10 below minimum 20. The loader must refuse it, saying to raise softer or lower minimum.
+studio "S"
+port "P"
+track "A"
+  port "P"  channel 1
+  velocity minimum 20  softer 10  mezzo_forte 64

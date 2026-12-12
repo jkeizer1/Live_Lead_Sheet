@@ -391,12 +391,13 @@ fn voice_track(
                 .find(|other: &&Line| {
                     other.track_name() == track.name() && other.role() == LineRole::Dynamics
                 })
-                .map_or_else(
-                    || DynamicsTimeline::flat(output.velocity.normal()),
-                    |dynamics_line: &Line| {
-                        DynamicsTimeline::from_line(dynamics_line, output.velocity.normal())
-                    },
-                );
+                .map_or_else(DynamicsTimeline::flat, |dynamics_line: &Line| {
+                    DynamicsTimeline::from_line(
+                        dynamics_line,
+                        output.velocity.normal(),
+                        output.velocity.range(),
+                    )
+                });
             let around: LineSurroundings = LineSurroundings {
                 source,
                 dynamics: &dynamics,

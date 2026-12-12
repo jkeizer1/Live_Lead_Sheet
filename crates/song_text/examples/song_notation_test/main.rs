@@ -470,8 +470,8 @@ fn describe_marks(line_element: &LineElement) -> String {
         AccentLevel::Normal => {}
         AccentLevel::Accent => text.push_str(", accent"),
         AccentLevel::Marcato => text.push_str(", marcato"),
-        AccentLevel::Soft => text.push_str(", softer note"),
-        AccentLevel::Softer => text.push_str(", still softer note"),
+        AccentLevel::Softer => text.push_str(", softer note"),
+        AccentLevel::StillSofter => text.push_str(", still softer note"),
     }
     if marks.staccato() {
         text.push_str(", staccato");

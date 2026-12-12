@@ -9,38 +9,135 @@
 use std::fmt;
 
 use vocabulary::duration::Duration;
-use vocabulary::midi_values::{MidiChannel, Velocity, VelocityLimit};
+use vocabulary::midi_values::{MidiChannel, Velocity};
 use vocabulary::rhythm_pattern::AccentLevel;
 use vocabulary::song::{CueDestination, CueMessage, Song, Track, TrackKind};
+use vocabulary::velocity_range::VelocityRange;
 
-/// The velocity each accent level sends. `normal` is always there: it is
-/// `Velocity::MEZZO_FORTE` (64) when the configuration writes none. The
-/// accent (`>`) and marcato (`>>`) levels are present only when the
-/// configuration gives them.
-/// `>` and `<` move a velocity 3/8 of the way to its limit; `>>` and `<<`
-/// 3/4 (6/8). Eighths of the way.
-const ONE_MARK_EIGHTHS: u8 = 3;
-const TWO_MARKS_EIGHTHS: u8 = 6;
+use crate::dynamics_timeline::VelocityInForce;
 
+/// The absolute velocities a studio may give a track's four marks. Each is
+/// absent when the studio gives none; that mark is then relative.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MarkVelocities {
+    /// `still_softer`, for `<<`.
+    pub still_softer: Option<Velocity>,
+    /// `softer`, for `<`.
+    pub softer: Option<Velocity>,
+    /// `accent`, for `>`.
+    pub accent: Option<Velocity>,
+    /// `marcato`, for `>>`.
+    pub marcato: Option<Velocity>,
+}
+
+impl MarkVelocities {
+    /// No mark has a velocity of its own: every mark is relative.
+    pub const NONE: MarkVelocities = MarkVelocities {
+        still_softer: None,
+        softer: None,
+        accent: None,
+        marcato: None,
+    };
+}
+
+/// One word of a studio `velocity` line that names a velocity inside the
+/// range (the range's own ends are `VelocityRange`'s).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VelocityWord {
+    StillSofter,
+    Softer,
+    MezzoForte,
+    Accent,
+    Marcato,
+}
+
+impl VelocityWord {
+    /// The word as the studio file writes it.
+    #[must_use]
+    pub const fn text(self) -> &'static str {
+        match self {
+            VelocityWord::StillSofter => "still_softer",
+            VelocityWord::Softer => "softer",
+            VelocityWord::MezzoForte => "mezzo_forte",
+            VelocityWord::Accent => "accent",
+            VelocityWord::Marcato => "marcato",
+        }
+    }
+}
+
+/// A track's velocities (Song Notation, section 6): its range, its normal
+/// velocity (`mf`) and any absolute mark velocities. Every velocity lies
+/// inside the range, and they rise from softest to loudest: `still_softer`,
+/// `softer`, `mezzo_forte`, `accent`, `marcato`, two of them possibly equal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct VelocityLevels {
+    range: VelocityRange,
     normal: Velocity,
-    accent: Option<Velocity>,
-    marcato: Option<Velocity>,
+    marks: MarkVelocities,
 }
 
 impl VelocityLevels {
-    #[must_use]
-    pub const fn new(
+    /// A track whose studio gives no velocities: range 6 to 121, normal 64,
+    /// every mark relative.
+    pub const DEFAULT: VelocityLevels = VelocityLevels {
+        range: VelocityRange::DEFAULT,
+        normal: Velocity::MEZZO_FORTE,
+        marks: MarkVelocities::NONE,
+    };
+
+    /// # Errors
+    ///
+    /// When a velocity lies outside `range`, or the velocities given do not
+    /// rise from softest to loudest.
+    pub fn new(
+        range: VelocityRange,
         normal: Velocity,
-        accent: Option<Velocity>,
-        marcato: Option<Velocity>,
-    ) -> VelocityLevels {
-        VelocityLevels {
-            normal,
-            accent,
-            marcato,
+        marks: MarkVelocities,
+    ) -> Result<VelocityLevels, VelocityLevelsError> {
+        let softest_to_loudest: [(VelocityWord, Option<Velocity>); 5] = [
+            (VelocityWord::StillSofter, marks.still_softer),
+            (VelocityWord::Softer, marks.softer),
+            (VelocityWord::MezzoForte, Some(normal)),
+            (VelocityWord::Accent, marks.accent),
+            (VelocityWord::Marcato, marks.marcato),
+        ];
+        let given: Vec<(VelocityWord, Velocity)> = softest_to_loudest
+            .iter()
+            .filter_map(|&(word, velocity): &(VelocityWord, Option<Velocity>)| {
+                velocity.map(|velocity: Velocity| (word, velocity))
+            })
+            .collect();
+        for &(word, velocity) in &given {
+            if !range.contains(velocity) {
+                return Err(VelocityLevelsError::OutsideRange {
+                    word,
+                    velocity,
+                    range,
+                });
+            }
         }
+        for pair in given.windows(2) {
+            let (softer_word, softer_velocity): (VelocityWord, Velocity) = pair[0];
+            let (louder_word, louder_velocity): (VelocityWord, Velocity) = pair[1];
+            if softer_velocity > louder_velocity {
+                return Err(VelocityLevelsError::OutOfOrder {
+                    softer_word,
+                    softer_velocity,
+                    louder_word,
+                    louder_velocity,
+                });
+            }
+        }
+        Ok(VelocityLevels {
+            range,
+            normal,
+            marks,
+        })
+    }
+
+    #[must_use]
+    pub const fn range(self) -> VelocityRange {
+        self.range
     }
 
     #[must_use]
@@ -48,51 +145,107 @@ impl VelocityLevels {
         self.normal
     }
 
-    /// The absolute velocity the studio gives `>`, when it gives one.
+    /// The absolute velocities the studio gives the marks.
     #[must_use]
-    pub const fn accent(self) -> Option<Velocity> {
-        self.accent
+    pub const fn marks(self) -> MarkVelocities {
+        self.marks
     }
 
-    /// The absolute velocity the studio gives `>>`, when it gives one.
-    #[must_use]
-    pub const fn marcato(self) -> Option<Velocity> {
-        self.marcato
-    }
-
-    /// The velocity for a level (Song Notation, section 6) with no dynamics
-    /// line: measured from the normal velocity.
+    /// The velocity a note with this mark sends where no dynamics line is in
+    /// force.
     #[must_use]
     pub fn for_level(self, level: AccentLevel) -> Velocity {
-        self.for_level_from(self.normal, level)
+        self.for_level_from(VelocityInForce::Normal, level)
     }
 
-    /// The velocity for a level on a note sounding at the loudness `base`
-    /// (the level a dynamics line has reached there; `normal` without one).
-    /// The studio's `accent` and `marcato` are absolute velocities, even
-    /// under `p`. Without them, and for the soft marks (which have no studio
-    /// word), a mark moves `base` a share of the way toward 127 or 1: 3/8 of
-    /// the way for `>` and `<`, 3/4 for `>>` and `<<`. No loudness curve is
+    /// The velocity a note with this mark sends at the velocity in force
+    /// `in_force` (Song Notation, section 6). At the normal velocity a mark
+    /// velocity the studio gives is used as it stands; otherwise, and under
+    /// any other dynamics level, the mark moves the velocity in force a share
+    /// of the way toward the end of the track's range. No loudness curve is
     /// applied.
     #[must_use]
-    pub fn for_level_from(self, base: Velocity, level: AccentLevel) -> Velocity {
-        match level {
-            AccentLevel::Normal => base,
-            AccentLevel::Accent => self.accent.unwrap_or_else(|| {
-                base.eighths_of_the_way_to(VelocityLimit::Loudest, ONE_MARK_EIGHTHS)
-            }),
-            AccentLevel::Marcato => self.marcato.unwrap_or_else(|| {
-                base.eighths_of_the_way_to(VelocityLimit::Loudest, TWO_MARKS_EIGHTHS)
-            }),
-            AccentLevel::Soft => {
-                base.eighths_of_the_way_to(VelocityLimit::Softest, ONE_MARK_EIGHTHS)
+    pub fn for_level_from(self, in_force: VelocityInForce, level: AccentLevel) -> Velocity {
+        match in_force {
+            VelocityInForce::Normal => {
+                let absolute: Option<Velocity> = match level {
+                    AccentLevel::Normal => None,
+                    AccentLevel::Accent => self.marks.accent,
+                    AccentLevel::Marcato => self.marks.marcato,
+                    AccentLevel::Softer => self.marks.softer,
+                    AccentLevel::StillSofter => self.marks.still_softer,
+                };
+                absolute.unwrap_or_else(|| self.range.relative_mark_velocity(self.normal, level))
             }
-            AccentLevel::Softer => {
-                base.eighths_of_the_way_to(VelocityLimit::Softest, TWO_MARKS_EIGHTHS)
+            VelocityInForce::Dynamic(velocity) => {
+                self.range.relative_mark_velocity(velocity, level)
             }
         }
     }
 }
+
+/// Why a track's velocities do not hold together. The message says what to
+/// change, in the studio file's words.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VelocityLevelsError {
+    OutsideRange {
+        word: VelocityWord,
+        velocity: Velocity,
+        range: VelocityRange,
+    },
+    OutOfOrder {
+        softer_word: VelocityWord,
+        softer_velocity: Velocity,
+        louder_word: VelocityWord,
+        louder_velocity: Velocity,
+    },
+}
+
+impl fmt::Display for VelocityLevelsError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match *self {
+            VelocityLevelsError::OutsideRange {
+                word,
+                velocity,
+                range,
+            } => {
+                let word: &str = word.text();
+                if velocity > range.maximum() {
+                    write!(
+                        f,
+                        "{word} {} is above maximum {}. Lower {word} or raise maximum",
+                        velocity.value(),
+                        range.maximum().value()
+                    )
+                } else {
+                    write!(
+                        f,
+                        "{word} {} is below minimum {}. Raise {word} or lower minimum",
+                        velocity.value(),
+                        range.minimum().value()
+                    )
+                }
+            }
+            VelocityLevelsError::OutOfOrder {
+                softer_word,
+                softer_velocity,
+                louder_word,
+                louder_velocity,
+            } => write!(
+                f,
+                "{} {} is louder than {} {}. Lower {} or raise {}",
+                softer_word.text(),
+                softer_velocity.value(),
+                louder_word.text(),
+                louder_velocity.value(),
+                softer_word.text(),
+                louder_word.text()
+            ),
+        }
+    }
+}
+
+impl std::error::Error for VelocityLevelsError {}
 
 /// What one track of the song is sent to.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -406,12 +559,29 @@ mod tests {
         Velocity::new(value).unwrap()
     }
 
+    fn accent(value: u8) -> MarkVelocities {
+        MarkVelocities {
+            accent: Some(velocity(value)),
+            ..MarkVelocities::NONE
+        }
+    }
+
+    fn normal_90_accent_105() -> VelocityLevels {
+        VelocityLevels::new(VelocityRange::DEFAULT, velocity(90), accent(105)).unwrap()
+    }
+
+    fn levels_error(normal: u8, marks: MarkVelocities) -> String {
+        VelocityLevels::new(VelocityRange::DEFAULT, velocity(normal), marks)
+            .unwrap_err()
+            .to_string()
+    }
+
     fn output(track_name: &str, port_name: &str, channel: Option<u8>) -> TrackOutput {
         TrackOutput {
             track_name: track_name.to_string(),
             port_name: port_name.to_string(),
             channel: channel.map(|number| MidiChannel::new(number).unwrap()),
-            velocity: VelocityLevels::new(velocity(90), Some(velocity(105)), None),
+            velocity: normal_90_accent_105(),
             octave_offset_octaves: 0,
             retrigger_gap: Duration::ZERO,
             delay_trigger: Duration::ZERO,
@@ -448,23 +618,114 @@ mod tests {
 
     #[test]
     fn velocity_levels_answer_by_accent_level() {
-        // Normal 90 with an absolute accent of 105 and no marcato. Marcato
-        // and the soft marks are shares of the room (Song Notation, section
-        // 6): 3/4 of the way from 90 to 127 is 118, 3/8 of the way from 90
-        // down to 1 is 57, 3/4 of the way is 23.
-        let levels: VelocityLevels = VelocityLevels::new(velocity(90), Some(velocity(105)), None);
+        // Normal 90 in the range 6 to 121, with an absolute accent of 105 and
+        // nothing else. The other marks are shares of the room (Song
+        // Notation, section 6): marcato is the maximum, 121; the room below
+        // is 84, so `<` is 90 − 42 = 48 and `<<` 90 − 63 = 27.
+        let levels: VelocityLevels = normal_90_accent_105();
         assert_eq!(levels.for_level(AccentLevel::Normal), velocity(90));
         assert_eq!(levels.for_level(AccentLevel::Accent), velocity(105));
-        assert_eq!(levels.for_level(AccentLevel::Marcato), velocity(118));
-        assert_eq!(levels.for_level(AccentLevel::Soft), velocity(57));
-        assert_eq!(levels.for_level(AccentLevel::Softer), velocity(23));
+        assert_eq!(levels.for_level(AccentLevel::Marcato), velocity(121));
+        assert_eq!(levels.for_level(AccentLevel::Softer), velocity(48));
+        assert_eq!(levels.for_level(AccentLevel::StillSofter), velocity(27));
     }
 
     #[test]
-    fn without_absolute_velocities_accent_is_three_eighths_of_the_room_above_normal() {
-        // Normal 64: 3/8 of the way to 127 is 88.
-        let levels: VelocityLevels = VelocityLevels::new(velocity(64), None, None);
-        assert_eq!(levels.for_level(AccentLevel::Accent), velocity(88));
-        assert_eq!(levels.for_level(AccentLevel::Marcato), velocity(111));
+    fn without_absolute_velocities_marks_are_shares_of_the_range() {
+        // Normal 64 in the range 6 to 121: accent 64 + 1/2 × 57 = 92.5 → 93,
+        // marcato the maximum.
+        let levels: VelocityLevels = VelocityLevels::DEFAULT;
+        assert_eq!(levels.for_level(AccentLevel::Accent), velocity(93));
+        assert_eq!(levels.for_level(AccentLevel::Marcato), velocity(121));
+    }
+
+    #[test]
+    fn studio_mark_velocities_apply_only_at_the_normal_velocity() {
+        let marks: MarkVelocities = MarkVelocities {
+            softer: Some(velocity(70)),
+            accent: Some(velocity(105)),
+            marcato: Some(velocity(115)),
+            ..MarkVelocities::NONE
+        };
+        let levels: VelocityLevels =
+            VelocityLevels::new(VelocityRange::DEFAULT, velocity(90), marks).unwrap();
+        // At mf, or with no dynamics line: the studio's own values.
+        assert_eq!(
+            levels.for_level_from(VelocityInForce::Normal, AccentLevel::Softer),
+            velocity(70)
+        );
+        assert_eq!(
+            levels.for_level_from(VelocityInForce::Normal, AccentLevel::Marcato),
+            velocity(115)
+        );
+        // Under p (48 at normal 90): relative to 48. `>` is
+        // 48 + 1/2 × 73 = 84.5 → 85, `>>` the maximum, `<` 48 − 21 = 27.
+        let under_p: VelocityInForce = VelocityInForce::Dynamic(velocity(48));
+        assert_eq!(
+            levels.for_level_from(under_p, AccentLevel::Accent),
+            velocity(85)
+        );
+        assert_eq!(
+            levels.for_level_from(under_p, AccentLevel::Marcato),
+            velocity(121)
+        );
+        assert_eq!(
+            levels.for_level_from(under_p, AccentLevel::Softer),
+            velocity(27)
+        );
+    }
+
+    #[test]
+    fn a_velocity_outside_the_range_is_refused_with_what_to_change() {
+        // The default range is 6 to 121.
+        assert_eq!(
+            levels_error(64, accent(127)),
+            "accent 127 is above maximum 121. Lower accent or raise maximum"
+        );
+        let soft: MarkVelocities = MarkVelocities {
+            still_softer: Some(velocity(3)),
+            ..MarkVelocities::NONE
+        };
+        assert_eq!(
+            levels_error(64, soft),
+            "still_softer 3 is below minimum 6. Raise still_softer or lower minimum"
+        );
+        assert_eq!(
+            levels_error(122, MarkVelocities::NONE),
+            "mezzo_forte 122 is above maximum 121. Lower mezzo_forte or raise maximum"
+        );
+    }
+
+    #[test]
+    fn velocities_that_do_not_rise_softest_to_loudest_are_refused() {
+        let marks: MarkVelocities = MarkVelocities {
+            accent: Some(velocity(115)),
+            marcato: Some(velocity(110)),
+            ..MarkVelocities::NONE
+        };
+        assert_eq!(
+            levels_error(90, marks),
+            "accent 115 is louder than marcato 110. Lower accent or raise marcato"
+        );
+        // The order skips a word the studio does not give.
+        let softer_above_normal: MarkVelocities = MarkVelocities {
+            softer: Some(velocity(95)),
+            ..MarkVelocities::NONE
+        };
+        assert_eq!(
+            levels_error(90, softer_above_normal),
+            "softer 95 is louder than mezzo_forte 90. Lower softer or raise mezzo_forte"
+        );
+    }
+
+    #[test]
+    fn two_velocities_may_be_equal() {
+        let marks: MarkVelocities = MarkVelocities {
+            still_softer: Some(velocity(40)),
+            softer: Some(velocity(40)),
+            accent: Some(velocity(121)),
+            marcato: Some(velocity(121)),
+        };
+        assert!(VelocityLevels::new(VelocityRange::DEFAULT, velocity(90), marks).is_ok());
     }
 }

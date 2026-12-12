@@ -1,5 +1,7 @@
 # Live Lead Sheet — Editor, first draft
 
+Revision 15 — 12 Dec 2026 (studio pane: each track's velocities, minimum to maximum, with softer and still softer)
+
 Revision 14 — 12 Dec 2026 (B Alt+Ins: a bar inside a repeat, before its first bar)
 
 Revision 13 — 12 Dec 2026 (a new sample source bar holds the clef's default note, now built)
@@ -212,8 +214,10 @@ cannot be deleted; the dialog says to remove the song's use of it first. A
 track whose lines hold nothing but rests is not in use: it may be deleted or
 change its type or notes. Deleting it, or changing it to a type that is not
 a voice, removes its lines of rests. The studio pane edits the studio
-file: its name, its ports, each track's output (port, channel, velocity,
-accent and marcato velocity, octave offset, retrigger gap, delay trigger) and
+file: its name, its ports, each track's output (port, channel, its velocities
+from softest to loudest — minimum, still softer, softer, normal
+(`mezzo_forte`), accent, marcato, maximum, the four marks optional — octave
+offset, retrigger gap, delay trigger) and
 the cue destinations. A red mark beside a track says what the studio lacks
 for it. Both files are written by Ctrl+S.
 

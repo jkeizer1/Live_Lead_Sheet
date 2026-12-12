@@ -1,5 +1,7 @@
 # Live Lead Sheet — Data Model
 
+Revision 6 — 12 Dec 2026 (each track output has a velocity range, `minimum` and `maximum` on the velocity line, and an optional absolute velocity for each of the four marks, used only at mf)
+
 Revision 5 — 7 Dec 2026 (chord numeral standard required on every song; a key override or key line may be major or minor; an entry's key and tempo are its modifiers)
 
 The entities of the three kinds of file and their attributes: the song
@@ -347,11 +349,17 @@ track the song lacks is ignored.
 | Port | `port "Name"` | The port it sends on. | A declared port | Yes |
 | Channel | `channel n` | The MIDI channel. | 1–16 | Yes, except the clock and transport track |
 | Octave offset | `octave_offset n octaves` | Shifts every note to where the device places the pitch. | Whole octaves | No; 0 octaves |
-| Normal velocity | `velocity mezzo_forte n` | The velocity of `mf`; the other levels and marks are relative to it. | 1–127 | No; 64 |
-| Accent velocity | `accent n` | An absolute velocity for `>`. | 1–127 | No; relative |
-| Marcato velocity | `marcato n` | An absolute velocity for `>>`. | 1–127 | No; relative |
+| Minimum velocity | `velocity minimum n` | The softest velocity any level or mark sends; the velocity of `pp`. | 1–127, below the maximum | No; 6 |
+| Still softer velocity | `still_softer n` | An absolute velocity for `<<`, used only at `mf`. | Inside the range | No; relative |
+| Softer velocity | `softer n` | An absolute velocity for `<`, used only at `mf`. | Inside the range | No; relative |
+| Normal velocity | `mezzo_forte n` | The velocity of `mf`; the other levels and marks are relative to it. | Inside the range | No; 64 |
+| Accent velocity | `accent n` | An absolute velocity for `>`, used only at `mf`. | Inside the range | No; relative |
+| Marcato velocity | `marcato n` | An absolute velocity for `>>`, used only at `mf`. | Inside the range | No; relative |
+| Maximum velocity | `maximum n` | The loudest velocity any level or mark sends; the velocity of `ff`. | 1–127, above the minimum | No; 121 |
 | Retrigger gap | `retrigger_gap n ms` | Raises the note off's lead before a touching note on, so a gate drops. | Duration in ms | No; 0 ms |
 | Delay trigger | `delay_trigger n ms` | Sends every event later, to line up with a device on a slower path. | Duration in ms; voice tracks only | No; 0 ms |
+
+The velocities share one `velocity` line, and the words may be written in any order; written from softest to loudest, the line reads as the track's scale. The loader refuses a velocity outside the range, or values that do not rise from softest to loudest: `minimum`, `still_softer`, `softer`, `mezzo_forte`, `accent`, `marcato`, `maximum`, where two may be equal (Song Notation, section 6).
 
 ### 2.4 Destination
 

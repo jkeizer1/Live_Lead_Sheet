@@ -1,0 +1,7 @@
+# Canonical test studio (valid): crates/song_text/src/studio_file.rs, test `every_velocity_word_is_read_in_any_order`.
+# All seven velocity words, written out of their softest-to-loudest order on purpose: the words may come in any order.
+studio "S"
+port "P"
+track "A"
+  port "P"  channel 1
+  velocity maximum 127  mezzo_forte 90  minimum 20  accent 105  softer 50  marcato 115  still_softer 30

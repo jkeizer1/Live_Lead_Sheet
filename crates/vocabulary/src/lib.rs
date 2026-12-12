@@ -26,3 +26,4 @@ pub mod tempo_mark;
 pub mod ticks;
 pub mod time_signature;
 pub mod transposition;
+pub mod velocity_range;

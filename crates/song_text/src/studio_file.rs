@@ -7,10 +7,11 @@
 //! (`StudioConfiguration::unmet_needs`), made when both are loaded.
 
 use player::studio_configuration::{
-    DestinationOutput, StudioConfiguration, TrackOutput, VelocityLevels,
+    DestinationOutput, MarkVelocities, StudioConfiguration, TrackOutput, VelocityLevels,
 };
 use vocabulary::duration::Duration;
 use vocabulary::midi_values::{MidiChannel, Velocity};
+use vocabulary::velocity_range::VelocityRange;
 
 use crate::parse_error::ParseError;
 use crate::text_line::{Word, keyword_rest, quoted_prefix, without_comment, words};
@@ -28,9 +29,13 @@ struct OpenBlock {
     line_number: usize,
     port_name: Option<String>,
     channel: Option<MidiChannel>,
+    minimum: Option<Velocity>,
+    still_softer: Option<Velocity>,
+    softer: Option<Velocity>,
     mezzo_forte: Option<Velocity>,
     accent: Option<Velocity>,
     marcato: Option<Velocity>,
+    maximum: Option<Velocity>,
     octave_offset_octaves: Option<i8>,
     retrigger_gap: Option<Duration>,
     delay_trigger: Option<Duration>,
@@ -146,9 +151,13 @@ impl StudioReader<'_> {
             line_number,
             port_name: None,
             channel: None,
+            minimum: None,
+            still_softer: None,
+            softer: None,
             mezzo_forte: None,
             accent: None,
             marcato: None,
+            maximum: None,
             octave_offset_octaves: None,
             retrigger_gap: None,
             delay_trigger: None,
@@ -187,7 +196,10 @@ impl StudioReader<'_> {
                     channel: block.channel,
                 });
             }
-            BlockKind::Track => self.tracks.push(build_track_output(&block, port_name)),
+            BlockKind::Track => match build_track_output(&block, port_name) {
+                Ok(output) => self.tracks.push(output),
+                Err(message) => self.report(block.line_number, message),
+            },
         }
     }
 
@@ -218,9 +230,13 @@ impl StudioReader<'_> {
 }
 
 fn destination_takes_only_port_and_channel(block: &OpenBlock) -> Result<(), String> {
-    if block.mezzo_forte.is_some()
+    if block.minimum.is_some()
+        || block.still_softer.is_some()
+        || block.softer.is_some()
+        || block.mezzo_forte.is_some()
         || block.accent.is_some()
         || block.marcato.is_some()
+        || block.maximum.is_some()
         || block.octave_offset_octaves.is_some()
         || block.retrigger_gap.is_some()
         || block.delay_trigger.is_some()
@@ -233,15 +249,12 @@ fn destination_takes_only_port_and_channel(block: &OpenBlock) -> Result<(), Stri
     Ok(())
 }
 
-fn build_track_output(block: &OpenBlock, port_name: String) -> TrackOutput {
-    // Omitted: mezzo-forte is sent at 64, the MIDI 1.0 specification's
-    // mezzo-forte (Jim, 11 Nov 2026; Song Notation, section 6).
-    let velocity: VelocityLevels = VelocityLevels::new(
-        block.mezzo_forte.unwrap_or(Velocity::MEZZO_FORTE),
-        block.accent,
-        block.marcato,
-    );
-    TrackOutput {
+/// The track's output, or what to change in its `velocity` line, naming the
+/// track.
+fn build_track_output(block: &OpenBlock, port_name: String) -> Result<TrackOutput, String> {
+    let velocity: VelocityLevels = track_velocities(block)
+        .map_err(|message: String| format!("track \"{}\": {message}", block.name))?;
+    Ok(TrackOutput {
         track_name: block.name.clone(),
         port_name,
         channel: block.channel,
@@ -251,7 +264,42 @@ fn build_track_output(block: &OpenBlock, port_name: String) -> TrackOutput {
         octave_offset_octaves: block.octave_offset_octaves.unwrap_or(0),
         retrigger_gap: block.retrigger_gap.unwrap_or(Duration::ZERO),
         delay_trigger: block.delay_trigger.unwrap_or(Duration::ZERO),
-    }
+    })
+}
+
+/// The track's velocities from its `velocity` line (Song Notation, section
+/// 6), checked: the range, `mezzo_forte` and the mark velocities.
+fn track_velocities(block: &OpenBlock) -> Result<VelocityLevels, String> {
+    // Omitted ends are 6 and 121, the range less a safety gap of about 5% at
+    // each end (Song Notation, section 6).
+    let range: VelocityRange = VelocityRange::new(
+        block.minimum.unwrap_or(Velocity::DEFAULT_MINIMUM),
+        block.maximum.unwrap_or(Velocity::DEFAULT_MAXIMUM),
+    )
+    .map_err(|e| e.to_string())?;
+    // Omitted: mezzo-forte is sent at 64, the MIDI 1.0 specification's
+    // mezzo-forte (Song Notation, section 6). A range that leaves 64 out
+    // needs the musician to choose one.
+    let normal: Velocity = match block.mezzo_forte {
+        Some(normal) => normal,
+        None if range.contains(Velocity::MEZZO_FORTE) => Velocity::MEZZO_FORTE,
+        None => {
+            return Err(format!(
+                "the normal velocity 64 is outside minimum {} to maximum {}. Write \
+                 mezzo_forte inside the range, e.g. velocity mezzo_forte {}",
+                range.minimum().value(),
+                range.maximum().value(),
+                range.minimum().value()
+            ));
+        }
+    };
+    let marks: MarkVelocities = MarkVelocities {
+        still_softer: block.still_softer,
+        softer: block.softer,
+        accent: block.accent,
+        marcato: block.marcato,
+    };
+    VelocityLevels::new(range, normal, marks).map_err(|e| e.to_string())
 }
 
 /// Reads `port "X"  channel 1`, `velocity mezzo_forte 90  accent 105`,
@@ -326,16 +374,21 @@ fn read_channel<'a>(block: &mut OpenBlock, after: &'a [Word]) -> Result<&'a [Wor
     Ok(rest)
 }
 
-/// `velocity mezzo_forte 90  accent 105  marcato 120`: levels follow one another
-/// until a word that is not a level.
+/// `velocity minimum 20  softer 50  mezzo_forte 90  accent 105  maximum 121`:
+/// words and numbers follow one another, in any order, until a word that is
+/// not a velocity word.
 fn read_velocity<'a>(block: &mut OpenBlock, after: &'a [Word]) -> Result<&'a [Word], String> {
     let mut remaining: &[Word] = after;
     let mut read_any: bool = false;
     while let [level, number, rest @ ..] = remaining {
         let slot: &mut Option<Velocity> = match level.text.as_str() {
+            "minimum" => &mut block.minimum,
+            "still_softer" => &mut block.still_softer,
+            "softer" => &mut block.softer,
             "mezzo_forte" => &mut block.mezzo_forte,
             "accent" => &mut block.accent,
             "marcato" => &mut block.marcato,
+            "maximum" => &mut block.maximum,
             "strong" => {
                 return Err(String::from(
                     "\"strong\" is now written marcato, e.g. velocity mezzo_forte 90  marcato 120",
@@ -501,6 +554,90 @@ mod tests {
             "../../../songs_canonical/studio_file/strong_instead_of_marcato.studio"
         ));
         assert!(errors[0].contains("written marcato"), "{}", errors[0]);
+    }
+
+    #[test]
+    fn every_velocity_word_is_read_in_any_order() {
+        let studio: StudioConfiguration = parse_studio(
+            "s.studio",
+            include_str!("../../../songs_canonical/studio_file/all_velocity_words.studio"),
+        )
+        .unwrap();
+        let levels: VelocityLevels = studio.output_of("A").unwrap().velocity;
+        assert_eq!(levels.range().minimum().value(), 20);
+        assert_eq!(levels.range().maximum().value(), 127);
+        assert_eq!(levels.normal().value(), 90);
+        let marks: MarkVelocities = levels.marks();
+        let given: [Option<u8>; 4] = [
+            marks.still_softer,
+            marks.softer,
+            marks.accent,
+            marks.marcato,
+        ]
+        .map(|velocity: Option<Velocity>| velocity.map(Velocity::value));
+        assert_eq!(given, [Some(30), Some(50), Some(105), Some(115)]);
+    }
+
+    /// The one message for a studio file that holds one mistake.
+    fn only_error(text: &str) -> String {
+        let errors: Vec<String> = errors_of(text);
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        errors[0].clone()
+    }
+
+    #[test]
+    fn a_minimum_not_below_the_maximum_is_refused() {
+        assert_eq!(
+            only_error(include_str!(
+                "../../../songs_canonical/studio_file/velocity_minimum_not_below_maximum.studio"
+            )),
+            "test.studio line 5: track \"A\": minimum 100 is not below maximum 90. \
+             Lower minimum or raise maximum"
+        );
+    }
+
+    #[test]
+    fn a_velocity_above_the_maximum_is_refused() {
+        assert_eq!(
+            only_error(include_str!(
+                "../../../songs_canonical/studio_file/velocity_above_maximum.studio"
+            )),
+            "test.studio line 5: track \"A\": accent 127 is above maximum 121. \
+             Lower accent or raise maximum"
+        );
+    }
+
+    #[test]
+    fn a_velocity_below_the_minimum_is_refused() {
+        assert_eq!(
+            only_error(include_str!(
+                "../../../songs_canonical/studio_file/velocity_below_minimum.studio"
+            )),
+            "test.studio line 5: track \"A\": softer 10 is below minimum 20. \
+             Raise softer or lower minimum"
+        );
+    }
+
+    #[test]
+    fn velocities_out_of_order_are_refused() {
+        assert_eq!(
+            only_error(include_str!(
+                "../../../songs_canonical/studio_file/velocities_out_of_order.studio"
+            )),
+            "test.studio line 5: track \"A\": accent 115 is louder than marcato 110. \
+             Lower accent or raise marcato"
+        );
+    }
+
+    #[test]
+    fn an_unwritten_mezzo_forte_outside_the_range_is_refused() {
+        assert_eq!(
+            only_error(include_str!(
+                "../../../songs_canonical/studio_file/mezzo_forte_default_outside_range.studio"
+            )),
+            "test.studio line 5: track \"A\": the normal velocity 64 is outside minimum 70 \
+             to maximum 127. Write mezzo_forte inside the range, e.g. velocity mezzo_forte 70"
+        );
     }
 
     #[test]

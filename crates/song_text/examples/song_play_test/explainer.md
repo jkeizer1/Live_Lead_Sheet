@@ -1,5 +1,7 @@
 # song_play_test
 
+Revision 10 — 12 Dec 2026 (the Demo studio's Beat track raises its maximum velocity to 127, which an accent of 127 now needs)
+
 Revision 9 — 26 Nov 2026 (stop sends a Note Off for each note still sounding before Stop and All Notes Off)
 
 Revision 8 — 25 Nov 2026 (plays through the sender crate, the same sending loop as the window; start from any bar, loop, stop, play again)
@@ -21,8 +23,9 @@ What to hear in the Demo:
 
 - **Count-in:** one bar of four beats on the `Beat` track (channel 15,
   note C4 = 60). The studio gives the Beat track `velocity mezzo_forte 80
-  accent 127`, so beat 1 (marked `>`) is velocity 127 and beats 2 to 4
-  are 80. Checked on a MIDI monitor, 11 Nov 2026.
+  accent 127  maximum 127` (the maximum raised from its default 121 so the
+  accent may send 127), so beat 1 (marked `>`) is velocity 127 and beats 2
+  to 4 are 80. Checked on a MIDI monitor, 11 Nov 2026.
 - **Beat** continues through the verses: beats 1 and 3 of the first bar
   are marked `>` (127), the other beats are 80. Validated on MIDI Monitor and by ear, Nov 2026.
 - **Keys** (channel 1, normal 70): the harmony of the verses, written as

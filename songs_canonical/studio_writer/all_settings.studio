@@ -12,7 +12,7 @@ track "Clock"
 
 track "Keys"
   port "Harmony"  channel 1
-  velocity mezzo_forte 90  accent 105  marcato 120
+  velocity minimum 20  still_softer 30  softer 50  mezzo_forte 90  accent 105  marcato 120  maximum 127
 
 track "Bass"
   port "Bass"  channel 2
