@@ -21,7 +21,7 @@ own port, for listening on the FH-2. The rhythm is played as a mono voice
 that plays one fixed note (the "beat pulse"), like any voice: a note begins
 at each sounding element that no tie leads into, a tied note is one note
 as long as the elements joined, and the note's written length is its gate
-length. The rhythm's own marks set the velocity: `>` and `>>` send 127,
+length. The rhythm's own marks set the velocity: `>` and `^` send 127,
 a note with no mark sends 64. (Revision 2 gave beat 1 of each bar the
 accent whatever the rhythm said, and cut every pulse to a sixteenth; both
 special cases are gone. The starter library now writes the beat 1 accent

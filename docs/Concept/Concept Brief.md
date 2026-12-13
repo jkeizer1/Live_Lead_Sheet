@@ -90,8 +90,7 @@ bass track its own pitch, which may be the chord's root or any other note.
 A note starts at its element and ends where its written duration ends, rests
 included. Marks on an element change this as in standard notation: an
 accent plays harder (how much is the receiving device's setting), staccato
-shortens the note, legato joins it to the next, and a fermata is shown for
-a human player and never holds the clock. Nothing is looked up when the
+shortens the note, and legato joins it to the next. Nothing is looked up when the
 song plays. Putting a progression under a rhythm, and starting a bass line
 from the chords' roots, are conveniences of the authoring view; the
 composer can change any note.

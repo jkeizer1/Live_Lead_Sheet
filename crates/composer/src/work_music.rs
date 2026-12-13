@@ -105,13 +105,8 @@ pub fn toggle_rests(
         let written: &mut WrittenElement = &mut work.bars[bar_index][place].written;
         written.sound = sound;
         if to_rest {
-            // A rest carries no level, staccato or legato mark.
-            written.marks = vocabulary::rhythm_pattern::ElementMarks::new(
-                vocabulary::rhythm_pattern::AccentLevel::Normal,
-                false,
-                false,
-                written.marks.fermata(),
-            );
+            // A rest carries no mark.
+            written.marks = vocabulary::rhythm_pattern::ElementMarks::NONE;
         }
     }
     clear_broken_ties(work);

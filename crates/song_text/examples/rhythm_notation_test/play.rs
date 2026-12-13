@@ -23,7 +23,7 @@ const CLOCK_PORT: &str = "Clock";
 const PULSE_PORT: &str = "Beat pulse";
 
 /// The velocities this test gives the levels of the rhythm's marks: `>` and
-/// `>>` both send 127. (A studio configuration would give them per track.)
+/// `^` both send 127. (A studio configuration would give them per track.)
 const ACCENT_VELOCITY: u8 = 127;
 const NORMAL_VELOCITY: u8 = 64;
 

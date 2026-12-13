@@ -45,7 +45,7 @@ pub enum ArrangeKey {
     NewSection,
     /// An entry for a section the song already has (E).
     AddEntry,
-    /// The selected entry written again after itself (D).
+    /// The selected entry composed again after itself (`"`).
     Duplicate,
     /// The selected entry left out (repeat 0) or played once again (M).
     ToggleMute,
@@ -1284,7 +1284,7 @@ impl ArrangeEditor {
         )
     }
 
-    /// D: the selected entry written again after itself; on a row of the
+    /// `"`: the selected entry composed again after itself; on a row of the
     /// sections list, a copy of the section under a name asked for.
     fn duplicate(&mut self, context: &ArrangeContext<'_>) -> Option<ArrangeRequest> {
         if let Some(ArrangeRow::Section(section)) = context.rows.get(self.row) {

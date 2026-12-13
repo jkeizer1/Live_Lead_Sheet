@@ -1239,7 +1239,7 @@ pub fn cycle_accent(target: &Target<'_>, element: usize) -> Result<String, Strin
         AccentLevel::Accent => AccentLevel::Marcato,
         AccentLevel::Marcato => AccentLevel::Normal,
     };
-    written.marks = ElementMarks::new(next, marks.staccato(), marks.legato(), marks.fermata());
+    written.marks = ElementMarks::new(next, marks.staccato(), marks.legato());
     write_line(
         target,
         target.text,

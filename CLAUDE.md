@@ -45,7 +45,7 @@ adapters), but do not build them.
   git (`status`, `diff`, `log`) is fine.
 - **Editor Keys Cheat Sheet is Jim's primary reference.** Any change to a key or
   control updates `docs/Architecture/Editor Keys Cheat Sheet.md` in the same step
-  (and bumps its revision), as for README.md. No proposal needed.
+  (and bumps its revision). 
 
 - **Never use shell commands (`grep`, `sed`, `cat`, `head`, `find`) to read or search files.** 
   Always use the built-in `Grep`, `Glob`, `Read`, and `Edit` tools. 

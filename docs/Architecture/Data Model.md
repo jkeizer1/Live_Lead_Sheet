@@ -1,5 +1,7 @@
 # Live Lead Sheet — Data Model
 
+Revision 7 — 13 Dec 2026 (a bar may be written `%`, the one-bar repeat sign: it plays the bar before it again)
+
 Revision 6 — 12 Dec 2026 (each track output has a velocity range, `minimum` and `maximum` on the velocity line, and an optional absolute velocity for each of the four marks, used only at mf)
 
 Revision 5 — 7 Dec 2026 (chord numeral standard required on every song; a key override or key line may be major or minor; an entry's key and tempo are its modifiers)
@@ -222,13 +224,14 @@ One track's music in one section.
 ### 1.8 Bar
 
 One bar of a line, between `|` signs. Its elements add up exactly to
-its meter.
+its meter. A bar written `%` plays the bar before it again.
 
 | Attribute | Formal name | Purpose | Values | Required |
 |---|---|---|---|---|
-| Elements | (written in order) | The notes and rests of the bar. | Element (1.12), Function Group (1.13) | Yes |
+| Elements | (written in order) | The notes and rests of the bar. | Element (1.12), Function Group (1.13) | Yes, unless the bar is `%` |
 | Tempo mark | `tempo …` at the bar's start | A tempo change from this bar. | Tempo Mark (1.10); lead track, voice layer 1 only | No |
 | Repeat group | `\|%n`, `%\|` | Opens or closes a group of bars played again. | Repeat Group (1.9) | No |
+| Bar again | `%`, alone in the bar | Plays the bar before it again, as the one-bar repeat sign. | Not in a section's first bar, nor the first bar inside or after a repeat group | No |
 
 ### 1.9 Repeat Group
 
@@ -269,7 +272,7 @@ One note or rest of a line.
 | Contents | (before `:`) | What the element plays (table below). | — | Yes |
 | Length | (after `:`) | Its note value. | `w`, `h`, `q`, `e`, `sx`, `tx` | Yes, on every element |
 | Dots | `.`, `..`, `...`, ending the length | Lengthen the note value by half, then quarter, then eighth. | 0 to 3 | No |
-| Marks | `>`, `>>`, `<`, `<<`, `'`, `_`, `^` | Accent, marcato, softer, still softer, staccato, legato, fermata. | Any of them; never carried | No |
+| Marks | `>`, `>>`, `<`, `<<`, `'`, `_` | Accent, marcato, softer, still softer, staccato, legato. | Any of them; never carried | No |
 | Tie | `~` | Joins the element to the next into one note. | Present or absent | No |
 | Octave annotation | `+8va`, `-8va`, `loco` | The print octave sign: this and what follows sound an octave above or below where they are written. | Written before the element; in force until changed | No; `loco`, sounds as written |
 
@@ -396,7 +399,7 @@ One note or rest of a rhythm, note value first (`q.>`, `hr`).
 | Length | `w`, `h`, `q`, `e`, `sx`, `tx` | Its note value. | — | Yes |
 | Dots | `.`, `..`, `...` | As in Element. | 0 to 3 | No |
 | Rest | `r` | Makes it a rest. | Present or absent | No |
-| Marks | `>`, `>>`, `<`, `<<`, `'`, `_`, `^` | As in Element. | — | No |
+| Marks | `>`, `>>`, `<`, `<<`, `'`, `_` | As in Element. | — | No |
 | Tie | `~` | As in Element. | Present or absent | No |
 | Function | `trp(…)`, `fit…(…)`, `euclid(h,s)` | As in Function Group, lengths only. | — | No |
 

@@ -553,9 +553,8 @@ the song tied it to one studio.
 - **Pitch** is stored as the staff pitch in the track's clef; the
   octave offset in the configuration corrects the device (musician voices,
   later, store sounding pitch and draw transposed).
-- **Marks** (accent, Marcato (meaning: strong accent), staccato, legato, fermata) are written
-  on elements; how hard an accent plays is the configuration's. A fermata
-  never changes the clock in V1.
+- **Marks** (accent, Marcato (meaning: strong accent), staccato, legato) are written
+  on elements; how hard an accent plays is the configuration's.
 - **Cues are rhythm lines**, so authors count note values, not bar numbers across repeats. A meter pattern is a `meter_control` line and a tempo change is a mark on the lead line, both inside the section (Song Notation, section 5), so they repeat with it.
 - **A file with errors** does not load, not even partly, but the program
   starts and shows the errors; the last good song keeps playing.

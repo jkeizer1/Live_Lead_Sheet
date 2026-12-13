@@ -1,4 +1,15 @@
 # Live Lead Sheet — Editor Keys
+Revision 36 — 13 Dec 2026 (the `^` key is gone from F3; `>` or A steps through accent, marcato and none)
+
+Revision 35 — 13 Dec 2026 (B I: after bars are added with one arrow, the other arrow takes the last one added back)
+
+Revision 34 — 13 Dec 2026 (Normalize Keys and Modifiers for Bars, Notes, Consistent Keys for Repeated Bars, Before and After and
+                           free up in F3 use of Ins and Delete for lines of different types (dynamics, parts for example)
+                           Copy is now `"`, pressed before ← or →. B / now implements same again at the bar level; entry repeats are not to be changeable from F3.
+                           B R The selected bars of a bass play the lead's chord roots (F3 only). Undo the changes to an over-full bar is now U, in its prompt.
+                           Ins and Delete in F3 now are the line commands to insert and delete lines from the track. F1's copy of an entry is now `"`.
+                           B I ← / → insert a bar, asking inside or outside at a repeat's edge; B I Home / End insert at the section's start / end. Bar repeats are now B %.
+                           )
 
 Revision 33 — 12 Dec 2026 (Esc in F3 replaces differing repeat signs with the bars written out; Play refused until then)
 
@@ -61,7 +72,7 @@ Revision 22 — 7 Dec 2026 (a new key in the section settings form (S) moves the
 | Delete a section | Shift+Delete (on an entry or a section row) | Asks first; deletes the section and every entry that plays it. Delete alone on a section row deletes nothing |
 | **Entries** | | |
 | Add an entry to the song: a section, or a key or tempo change | E | "Add an Entry to the Song": Key or Tempo change first, then the sections; ↑ ↓, then Enter. It goes after the selected row |
-| Repeat an entry once more | D | Writes the entry again after itself. On a section row: asks a name, then writes a copy of the section after it (no entry plays it yet) |
+| Copy an entry after itself | `"` | Composes the entry again after itself. On a section row: asks a name, then writes a copy of the section after it (no entry plays it yet) |
 | Play an entry more or fewer times | + / − on Plays | At 0 the entry is left out |
 | Leave an entry out, or put it back | M | |
 | Move a row up or down | Alt+↑ / Alt+↓ | On a section row: moves the section among the sections |
@@ -248,10 +259,10 @@ Either may be left empty, not both. Nothing is written until Accept.
 | Widen / narrow the selection bar by bar | Ctrl+Shift+← / Ctrl+Shift+→ | |
 | Back to one selected note | Esc | |
 | **Enter notes** | | |
-| Make a rest a note, or a note a rest | R | Same length; the lead's chord root there, placed by the clef (the chord on a chord track), or the section's tonic, placed the same way, where the lead has no chord |
-| Insert a copy of the selected note after it | I or Insert | Pitch, length, marks and tie |
-| Insert a copy of the selected note before it | Shift+I | Pitch, length, marks and tie |
-| Delete | Delete | The notes after move earlier; a whole function goes. On rests after the last note, the rest of the bar is written again on the beat |
+| Make a rest a note, or a note a rest | R | Same length; the lead's chord root there, placed by the clef (the chord on a chord track), or the section's tonic, placed the same way, where the lead has no chord. On a bar drawn as `%`, R first renders its notes and drops the sign; other note keys there are refused until then |
+| Insert a copy of the selected note before it | `"` ← | Pitch, length, marks and tie. `"` waits for the arrow, as B does; Esc or any other key ends it. On a bar's first note, the copy goes at the end of the bar before, which must exist |
+| Insert a copy of the selected note after it | `"` → | Pitch, length, marks and tie. On a bar's last note, the copy goes at the start of the next bar, which must exist |
+| Delete | D | The notes after move earlier; a whole function goes. On rests after the last note, the rest of the bar is written again on the beat |
 | Delete, then select the note before | Backspace | |
 | **Lengths** | | |
 | Whole, half, quarter, eighth, sixteenth, thirty-second | 1 2 4 8 6 3 | Keeps the dots |
@@ -267,7 +278,6 @@ Either may be left empty, not both. Nothing is written until Accept.
 | Softer, still softer, none | < | |
 | Staccato on / off | ' | |
 | Legato on / off | _ | |
-| Fermata on / off | ^ | |
 | Tie to the next note on / off | ~ | |
 | Octave sign: +8va, −8va, loco, none | O | A print sign: the notes after it stay as written and sound an octave away; to move a chord itself, use Alt+↑ / ↓ |
 | **Functions** | | |
@@ -275,22 +285,22 @@ Either may be left empty, not both. Nothing is written until Accept.
 | Edit the selected element as text | E | Enter writes it, Esc drops it |
 | **Bars: B, then a key** | | |
 | Name the selected bars for the next key | B | The keys after B are listed along the bottom while it waits. ← → and + − may be pressed again (B → → → moves three places); Esc, or any other key, ends it, and that key does nothing |
-| Insert a bar of rests after the selected bar | B Ins | In every line. Next to a bar inside repeat signs, the new bar is inside them too and plays each time through |
-| Insert a bar of rests before the selected bar | B Shift+Ins | In every line; inside repeat signs as for B Ins, except before a group's first bar: there the new bar stands outside, before the opening sign |
-| Insert a bar of rests before the selected bar, inside its repeat | B Alt+Ins | On a repeat's first bar: the new bar becomes the repeat's first, and the opening sign moves to it. Elsewhere as B Shift+Ins |
-| Delete the selected bars | B Del | In every line. In a repeat, the bar is deleted from the repeat; deleting the repeat's only bar deletes the repeat |
-| Duplicate the selected bars after themselves | B D | In every line. In a repeat, the copies are in the repeat too |
+| Insert a bar of rests before / after the selected bar | B I ← / B I → | In every line. Next to a bar in a repeat, the new bar is in the repeat too. At a repeat's first bar (←) or last bar (→) it asks: % inside the repeat, Enter outside. The arrow may be pressed again (B I → → inserts two bars); the other arrow then takes the last bar added back |
+| Insert a bar of rests at the section's start | B I Home | In every line; a plain bar, outside any repeat |
+| Insert a bar of rests at the section's end | B I End | In every line; a plain bar, outside any repeat |
+| Delete the selected bars | B D | In every line. In a repeat, the bar is deleted from the repeat; deleting the repeat's only bar deletes the repeat |
+| Duplicate the selected bars after themselves | B `"` | In every line. In a repeat, the copies are in the repeat too |
 | Move the selected bars earlier / later | B ← / B → | In every line. In a repeat, inside the repeat; not across a repeat sign |
 | **Repeats** | | |
-| Repeat signs round the selected bars, or off | B R | In every line. F3 draws the bars once, between repeat signs; ←, →, Ctrl+← and Ctrl+→ step through them once, and a selection stops at the closing sign |
+| Repeat signs round the selected bars, or off | B % | In every line. F3 draws the bars once, between repeat signs; ←, →, Ctrl+← and Ctrl+→ step through them once, and a selection stops at the closing sign |
 | Settle a section whose lines' repeat signs differ | Esc | Where one line repeats bars that another writes out, F3 shows each line's own repeat signs in red on its staff, and tints red the bars a line's repeat plays again. Note and bar edits there are refused ("Press Esc first"), and the song is not played. Esc replaces the repeat signs with the bars written out, in every line that has them: each bar on screen is then a bar of the song text, and editing works again. Nothing that plays changes; unsaved until Ctrl+S. Opening the song names such sections in the footer |
 | One play fewer / more of the repeat group | B − / B + | A bracket over the repeat, from its opening to its closing sign, shows the plays: ×2, ×3. While playing, the time through (2 of 3) above the opening sign |
-| One play fewer / more of the selected entry | [ / ] | In the composed view no entry is selected: it says so, and that B + / B − change the repeat signs' plays |
+| The selected bars play the bar before them again | B / | In this line only. Each bar is drawn as the one-bar repeat sign (`%` in the song text), steps as one place under ← →, and follows the bar before it when that bar is edited. Refused on a section's first bar, and on the first bar inside or after repeat signs. R renders its notes again |
 | **Copy** | | |
 | Copy / cut / paste | Ctrl+C / Ctrl+X / Ctrl+V | Cut removes; paste goes in after the selected note |
 | **The line and the section** | | |
 | A line coupled or sampled | C, then C again | The first press asks |
-| The selected bars of a bass play the lead's chord roots | Shift+B | In every mode |
+| The selected bars of a mono voice play the lead's chord roots | B R | |
 | Section key a semitone / a fifth up | K / F | Shift: down |
 | Tempo up / down 5 beats/min | T / Shift+T | |
 | Section settings form | S Enter | Opens F1's form; F3 comes back when it closes |
@@ -300,8 +310,11 @@ Either may be left empty, not both. Nothing is written until Accept.
 | Edit where the entry plays the section in the other mode (a `Transposition:` line under `Section Key:`) | Any edit or copy key | Refused: that view is for looking and listening. To edit, click `Section Key` above the staff, or select the section in F1's sections list |
 | **A bar over full, when leaving it** | | |
 | Cut the notes past the bar's end | X | |
-| Drop the changes to the bar | D | |
+| Undo the changes to the bar | U | |
 | Keep editing | Esc | |
+| **Lines** | | |
+| Insert a line in the section | Ins | A short menu lists the line types: a voice layer or a dynamics line for the selected voice track, and a cue or meter control line, named by its track, where this section has none. ↑ ↓, then Enter; Esc cancels. Each line is drawn in its track's place; a new voice layer takes its track's next free number. Nothing is renumbered |
+| Delete the selected line | Delete | Asks first; on the lead line, the question says its tempo marks and chord symbols go with it. Refused on a voice track's only line: "A voice track keeps one line." |
 
 ## F4 Song Harmony
 

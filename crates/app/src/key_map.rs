@@ -8,7 +8,9 @@
 
 use composer::arrange_editor::ArrangeKey;
 use composer::note_edits::{BaseValue, LengthKey, MarkKey};
-use composer::session::{Command, EntryKey, Mode, Operator, Pane, Session, TextEntry, Zoom};
+use composer::session::{
+    BarInsertPlace, Command, EntryKey, Mode, Operator, Pane, Session, TextEntry, Zoom,
+};
 use composer::session_music::Step;
 use winit::keyboard::{KeyCode, ModifiersState};
 
@@ -60,18 +62,19 @@ pub fn action_for(code: KeyCode, modifiers: ModifiersState, session: &Session) -
     if let Some(entry) = session.text_entry() {
         return entry_key(code, entry).map(Action::Session);
     }
-    // A held bar is being left: X cuts, D drops, Esc keeps editing.
+    // A held bar is being left: X cuts, U undoes the changes to the bar,
+    // Esc keeps editing.
     if session.leave_question_open() {
         match code {
             KeyCode::KeyX => return command(Command::HeldCut),
-            KeyCode::KeyD => return command(Command::HeldDrop),
+            KeyCode::KeyU => return command(Command::HeldUndo),
             _ => {}
         }
     }
-    // A letter (B, S) waits for the key that says what to do; any other key
-    // ends the wait and is not acted on.
+    // A key (B, S, `"`, B I) waits for the key that says what to do; any
+    // other key ends the wait and is not acted on.
     if let Some(operator) = session.operator() {
-        return operator_key(operator, code, shift, alt).map(Action::Session);
+        return operator_key(operator, code, shift).map(Action::Session);
     }
     let in_section_editor: bool = session.mode == Mode::SectionEditor && session.pane == Pane::Main;
     if in_section_editor && let Some(found) = section_editor_key(code, shift, control, alt) {
@@ -145,7 +148,8 @@ pub fn action_for(code: KeyCode, modifiers: ModifiersState, session: &Session) -
         KeyCode::BracketLeft => command(Command::Repeat(-1)),
         KeyCode::BracketRight => command(Command::Repeat(1)),
         KeyCode::KeyM => command(Command::ToggleMute),
-        KeyCode::KeyD => command(Command::DuplicateEntry),
+        // `"` copies, as it does in F1 and F3.
+        KeyCode::Quote if shift => command(Command::DuplicateEntry),
         // Removing an entry is F1's (Delete on its name). Shift+Delete asks,
         // in F1, whether to delete the selected entry's section.
         KeyCode::Delete if shift => command(Command::AskDeleteSection),
@@ -155,32 +159,28 @@ pub fn action_for(code: KeyCode, modifiers: ModifiersState, session: &Session) -
         KeyCode::KeyA => command(Command::CycleAccent),
         KeyCode::KeyR => command(Command::ToggleRest),
         KeyCode::KeyC => command(Command::ConvertLineForm),
-        // Shift+B: plain B, in the Section Editor, names the bars.
-        KeyCode::KeyB if shift => command(Command::BassFromRoots),
         KeyCode::KeyN => command(Command::NewSectionFromProgression),
         KeyCode::KeyL => Some(Action::LoopEntry),
         _ => None,
     }
 }
 
-/// Keys the Section Editor no longer uses that would reach a key of another
-/// mode: Shift+D and Alt+D the D that duplicates the selected entry, Shift+[
-/// and Shift+] the [ and ] that change an entry's plays, Alt+Left/Right the
-/// plain arrows. In F3 they do nothing; Alt+Up/Down still move an octave.
+/// Keys the Section Editor does not use that would reach a key of another
+/// mode: [ and ], with or without Shift, which change an entry's plays (not
+/// changed from F3), Shift+D, and Alt+Left/Right the plain arrows. In F3
+/// they do nothing; Alt+Up/Down still move an octave.
 fn unused_in_section_editor(code: KeyCode, shift: bool, control: bool, alt: bool) -> bool {
     !control
-        && ((shift
-            && matches!(
-                code,
-                KeyCode::KeyD | KeyCode::BracketLeft | KeyCode::BracketRight
-            ))
+        && (matches!(code, KeyCode::BracketLeft | KeyCode::BracketRight)
+            || (shift && code == KeyCode::KeyD)
             || (alt && !matches!(code, KeyCode::ArrowUp | KeyCode::ArrowDown)))
 }
 
-/// The keys that may follow B or S in the Section Editor (Editor Cheat
-/// Sheet, "Bars"). A modifier pressed on its own leaves the letter waiting;
-/// any other key ends the wait and is not acted on.
-fn operator_key(operator: Operator, code: KeyCode, shift: bool, alt: bool) -> Option<Command> {
+/// The keys that may follow B, S, `"` or B I in the Section Editor (Editor
+/// Keys Cheat Sheet, F3). A modifier pressed on its own leaves the key
+/// waiting, so Shift may be held for `%` or `"`; any other key ends the
+/// wait and is not acted on.
+fn operator_key(operator: Operator, code: KeyCode, shift: bool) -> Option<Command> {
     if matches!(
         code,
         KeyCode::ShiftLeft
@@ -201,14 +201,44 @@ fn operator_key(operator: Operator, code: KeyCode, shift: bool, alt: bool) -> Op
         Operator::Bars => match code {
             KeyCode::ArrowLeft => Some(Command::MoveBars(-1)),
             KeyCode::ArrowRight => Some(Command::MoveBars(1)),
-            KeyCode::Insert if alt => Some(Command::InsertBarIntoRepeat),
-            KeyCode::Insert => Some(Command::InsertBar { before: shift }),
-            KeyCode::Delete => Some(Command::DeleteBars),
-            KeyCode::KeyD => Some(Command::DuplicateBars),
-            KeyCode::KeyR => Some(Command::RepeatSigns),
+            KeyCode::KeyI => Some(Command::StartOperator(Operator::InsertBar)),
+            KeyCode::KeyD => Some(Command::DeleteBars),
+            // `"` and `%`, typed with Shift.
+            KeyCode::Quote if shift => Some(Command::DuplicateBars),
+            KeyCode::Digit5 if shift => Some(Command::RepeatSigns),
+            KeyCode::KeyR => Some(Command::BassFromRoots),
             // + with or without Shift, as F1's plays.
             KeyCode::Equal | KeyCode::NumpadAdd => Some(Command::RepeatGroupPlays(1)),
             KeyCode::Minus | KeyCode::NumpadSubtract => Some(Command::RepeatGroupPlays(-1)),
+            _ => None,
+        },
+        Operator::InsertBar => match code {
+            KeyCode::ArrowLeft => Some(Command::InsertBar(BarInsertPlace::Beside { after: false })),
+            KeyCode::ArrowRight => Some(Command::InsertBar(BarInsertPlace::Beside { after: true })),
+            KeyCode::Home => Some(Command::InsertBar(BarInsertPlace::SectionEdge {
+                end: false,
+            })),
+            KeyCode::End => Some(Command::InsertBar(BarInsertPlace::SectionEdge {
+                end: true,
+            })),
+            _ => None,
+        },
+        Operator::RepeatEdge { after } => match code {
+            KeyCode::Digit5 if shift => Some(Command::InsertBar(BarInsertPlace::AtRepeatEdge {
+                after,
+                inside: true,
+            })),
+            KeyCode::Enter | KeyCode::NumpadEnter => {
+                Some(Command::InsertBar(BarInsertPlace::AtRepeatEdge {
+                    after,
+                    inside: false,
+                }))
+            }
+            _ => None,
+        },
+        Operator::CopyNote => match code {
+            KeyCode::ArrowLeft => Some(Command::InsertNote { before: true }),
+            KeyCode::ArrowRight => Some(Command::InsertNote { before: false }),
             _ => None,
         },
         Operator::Section => match code {
@@ -221,10 +251,10 @@ fn operator_key(operator: Operator, code: KeyCode, shift: bool, alt: bool) -> Op
     Some(found.unwrap_or(Command::EndOperator { escape: false }))
 }
 
-/// The Section Editor's own keys (Editor Cheat Sheet, "Bar editing in
-/// F3"). Plain key: the note; Ctrl: the bar; B and S name the bars and the
-/// section for the key after them. The mark keys are where a US keyboard
-/// has them.
+/// The Section Editor's own keys (Editor Keys Cheat Sheet, F3). Plain key:
+/// the note; B and S name the bars and the section for the key after them,
+/// and `"` a copy of the note. The mark keys are where a US keyboard has
+/// them.
 fn section_editor_key(code: KeyCode, shift: bool, control: bool, alt: bool) -> Option<Command> {
     // No F3 key of its own takes Alt: Alt+Up/Down move an octave in every
     // mode, and the others do nothing here (`unused_in_section_editor`).
@@ -258,10 +288,10 @@ fn section_editor_key(code: KeyCode, shift: bool, control: bool, alt: bool) -> O
             KeyCode::Period => mark(MarkKey::Accent),
             KeyCode::Comma => mark(MarkKey::Soft),
             KeyCode::Minus => mark(MarkKey::Legato),
-            KeyCode::Digit6 => mark(MarkKey::Fermata),
             KeyCode::Backquote => mark(MarkKey::Tie),
             KeyCode::Digit9 => Some(Command::WrapFunction),
-            KeyCode::KeyI => Some(Command::InsertNote { before: true }),
+            // `"`: the arrow after it says where the copy goes.
+            KeyCode::Quote => Some(Command::StartOperator(Operator::CopyNote)),
             _ => None,
         };
     }
@@ -276,11 +306,10 @@ fn section_editor_key(code: KeyCode, shift: bool, control: bool, alt: bool) -> O
         KeyCode::Minus => Some(Command::Length(LengthKey::Halve)),
         KeyCode::Equal => Some(Command::Length(LengthKey::Double)),
         KeyCode::Quote => mark(MarkKey::Staccato),
-        KeyCode::KeyI | KeyCode::Insert => Some(Command::InsertNote { before: false }),
         // The next key acts on the selected bars, or the section.
         KeyCode::KeyB => Some(Command::StartOperator(Operator::Bars)),
         KeyCode::KeyS => Some(Command::StartOperator(Operator::Section)),
-        KeyCode::Delete => Some(Command::DeleteNotes { backspace: false }),
+        KeyCode::KeyD => Some(Command::DeleteNotes { backspace: false }),
         KeyCode::Backspace => Some(Command::DeleteNotes { backspace: true }),
         KeyCode::Home => Some(Command::NoteEdge {
             end: false,
@@ -362,7 +391,8 @@ fn arrange_key(code: KeyCode, shift: bool, alt: bool, dialog: bool) -> Option<Ar
         // N, or Ins (from the sections list too), makes a new section.
         KeyCode::KeyN | KeyCode::Insert => Some(ArrangeKey::NewSection),
         KeyCode::KeyE => Some(ArrangeKey::AddEntry),
-        KeyCode::KeyD => Some(ArrangeKey::Duplicate),
+        // `"` copies the entry after itself.
+        KeyCode::Quote if shift => Some(ArrangeKey::Duplicate),
         KeyCode::KeyM => Some(ArrangeKey::ToggleMute),
         KeyCode::KeyS => Some(ArrangeKey::SectionSettings),
         KeyCode::Delete if shift => Some(ArrangeKey::DeleteSection),
@@ -438,20 +468,23 @@ mod tests {
             Some(Command::MoveBars(1))
         );
         assert_eq!(
+            after_b(KeyCode::KeyI, NONE),
+            Some(Command::StartOperator(Operator::InsertBar))
+        );
+        assert_eq!(after_b(KeyCode::KeyD, NONE), Some(Command::DeleteBars));
+        // `"` and `%` are typed with Shift.
+        assert_eq!(after_b(KeyCode::Quote, SHIFT), Some(Command::DuplicateBars));
+        assert_eq!(after_b(KeyCode::Digit5, SHIFT), Some(Command::RepeatSigns));
+        assert_eq!(after_b(KeyCode::KeyR, NONE), Some(Command::BassFromRoots));
+        // The old bar keys do nothing after B.
+        assert_eq!(
             after_b(KeyCode::Insert, NONE),
-            Some(Command::InsertBar { before: false })
+            Some(Command::EndOperator { escape: false })
         );
         assert_eq!(
-            after_b(KeyCode::Insert, SHIFT),
-            Some(Command::InsertBar { before: true })
+            after_b(KeyCode::Delete, NONE),
+            Some(Command::EndOperator { escape: false })
         );
-        assert_eq!(
-            after_b(KeyCode::Insert, ALT),
-            Some(Command::InsertBarIntoRepeat)
-        );
-        assert_eq!(after_b(KeyCode::Delete, NONE), Some(Command::DeleteBars));
-        assert_eq!(after_b(KeyCode::KeyD, NONE), Some(Command::DuplicateBars));
-        assert_eq!(after_b(KeyCode::KeyR, NONE), Some(Command::RepeatSigns));
         assert_eq!(
             after_b(KeyCode::Equal, SHIFT),
             Some(Command::RepeatGroupPlays(1))
@@ -472,10 +505,116 @@ mod tests {
     }
 
     #[test]
+    fn b_i_then_a_key_places_the_new_bar() {
+        let after_b_i = |code: KeyCode| -> Option<Command> {
+            let mut session: Session = session_in(Mode::SectionEditor);
+            press(&mut session, KeyCode::KeyB, NONE);
+            press(&mut session, KeyCode::KeyI, NONE);
+            assert_eq!(session.operator(), Some(Operator::InsertBar));
+            command_for(&session, code, NONE)
+        };
+        assert_eq!(
+            after_b_i(KeyCode::ArrowLeft),
+            Some(Command::InsertBar(BarInsertPlace::Beside { after: false }))
+        );
+        assert_eq!(
+            after_b_i(KeyCode::ArrowRight),
+            Some(Command::InsertBar(BarInsertPlace::Beside { after: true }))
+        );
+        assert_eq!(
+            after_b_i(KeyCode::Home),
+            Some(Command::InsertBar(BarInsertPlace::SectionEdge {
+                end: false
+            }))
+        );
+        assert_eq!(
+            after_b_i(KeyCode::End),
+            Some(Command::InsertBar(BarInsertPlace::SectionEdge {
+                end: true
+            }))
+        );
+    }
+
+    #[test]
+    fn at_a_repeats_edge_percent_puts_the_bar_inside_and_enter_outside() {
+        let mut session: Session = session_in(Mode::SectionEditor);
+        press(&mut session, KeyCode::KeyB, NONE);
+        press(&mut session, KeyCode::KeyI, NONE);
+        session.handle(Command::StartOperator(Operator::RepeatEdge { after: true }));
+        assert_eq!(
+            command_for(&session, KeyCode::Digit5, SHIFT),
+            Some(Command::InsertBar(BarInsertPlace::AtRepeatEdge {
+                after: true,
+                inside: true
+            }))
+        );
+        assert_eq!(
+            command_for(&session, KeyCode::Enter, NONE),
+            Some(Command::InsertBar(BarInsertPlace::AtRepeatEdge {
+                after: true,
+                inside: false
+            }))
+        );
+    }
+
+    #[test]
+    fn quote_then_an_arrow_copies_the_note() {
+        let mut session: Session = session_in(Mode::SectionEditor);
+        assert_eq!(
+            press(&mut session, KeyCode::Quote, SHIFT),
+            Some(Command::StartOperator(Operator::CopyNote))
+        );
+        assert_eq!(
+            command_for(&session, KeyCode::ArrowLeft, NONE),
+            Some(Command::InsertNote { before: true })
+        );
+        assert_eq!(
+            command_for(&session, KeyCode::ArrowRight, NONE),
+            Some(Command::InsertNote { before: false })
+        );
+        // ' alone is still staccato.
+        let plain: Session = session_in(Mode::SectionEditor);
+        assert_eq!(
+            command_for(&plain, KeyCode::Quote, NONE),
+            Some(Command::Mark(MarkKey::Staccato))
+        );
+    }
+
+    #[test]
+    fn d_deletes_notes_and_u_undoes_an_over_full_bar() {
+        let f3: Session = session_in(Mode::SectionEditor);
+        assert_eq!(
+            command_for(&f3, KeyCode::KeyD, NONE),
+            Some(Command::DeleteNotes { backspace: false })
+        );
+        // Ins and Delete are kept for lines; I no longer copies a note.
+        assert_eq!(command_for(&f3, KeyCode::Delete, NONE), None);
+        assert_eq!(command_for(&f3, KeyCode::Insert, NONE), None);
+        assert_eq!(command_for(&f3, KeyCode::KeyI, NONE), None);
+    }
+
+    #[test]
+    fn quote_copies_an_entry_outside_f3() {
+        let f1: Session = session_in(Mode::ArrangeSongSections);
+        assert_eq!(
+            command_for(&f1, KeyCode::Quote, SHIFT),
+            Some(Command::Arrange(ArrangeKey::Duplicate))
+        );
+        assert_eq!(command_for(&f1, KeyCode::KeyD, NONE), None);
+        let f2: Session = session_in(Mode::ComposeSections);
+        assert_eq!(
+            command_for(&f2, KeyCode::Quote, SHIFT),
+            Some(Command::DuplicateEntry)
+        );
+        assert_eq!(command_for(&f2, KeyCode::KeyD, NONE), None);
+    }
+
+    #[test]
     fn a_move_keeps_b_waiting_and_any_other_key_ends_it() {
         let mut session: Session = session_in(Mode::SectionEditor);
         press(&mut session, KeyCode::KeyB, NONE);
-        // Shift pressed on its own, on the way to Shift+Ins, leaves B waiting.
+        // Shift pressed on its own, on the way to `%` or `"`, leaves B
+        // waiting.
         assert_eq!(press(&mut session, KeyCode::ShiftLeft, SHIFT), None);
         assert_eq!(session.operator(), Some(Operator::Bars));
         press(&mut session, KeyCode::ArrowRight, NONE);
@@ -535,11 +674,15 @@ mod tests {
             (KeyCode::KeyD, SHIFT),
             (KeyCode::KeyD, ALT),
             (KeyCode::KeyI, ALT),
+            (KeyCode::KeyI, SHIFT),
             (KeyCode::Delete, ALT),
             (KeyCode::ArrowLeft, ALT),
+            (KeyCode::BracketLeft, NONE),
+            (KeyCode::BracketRight, NONE),
             (KeyCode::BracketLeft, SHIFT),
             (KeyCode::BracketRight, SHIFT),
             (KeyCode::Digit5, SHIFT),
+            (KeyCode::KeyB, SHIFT),
         ] {
             assert_eq!(command_for(&f3, code, modifiers), None, "{code:?}");
         }
@@ -551,17 +694,9 @@ mod tests {
     }
 
     #[test]
-    fn shift_b_takes_the_bass_from_the_roots() {
+    fn bass_from_the_roots_is_b_r_in_f3_only() {
         let f4: Session = session_in(Mode::SongHarmony);
-        assert_eq!(
-            command_for(&f4, KeyCode::KeyB, SHIFT),
-            Some(Command::BassFromRoots)
-        );
+        assert_eq!(command_for(&f4, KeyCode::KeyB, SHIFT), None);
         assert_eq!(command_for(&f4, KeyCode::KeyB, NONE), None);
-        let f3: Session = session_in(Mode::SectionEditor);
-        assert_eq!(
-            command_for(&f3, KeyCode::KeyB, SHIFT),
-            Some(Command::BassFromRoots)
-        );
     }
 }

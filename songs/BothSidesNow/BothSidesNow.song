@@ -62,7 +62,7 @@ section "Verses-Line1"
   meter 4/4  key C minor
   line "Piano"  | i:w | iv:h i:h | /:h III:h | VI:h VIM7:h |
                 | iv:w |
-  line "Melody"  | G4:q^ G4:q<< F4:q<< Eb4:q<< | F4:e^ G4:q.<< C4:q<< r:e D4:e | Eb4:q G4:q G4:q Bb4:q | Bb4:e C5:q. C5:q. C5:e | C5:q Eb5:q F4:q G4:q |
+  line "Melody"  | G4:q>> G4:q<< F4:q<< Eb4:q<< | F4:e>> G4:q.<< C4:q<< r:e D4:e | Eb4:q G4:q G4:q Bb4:q | Bb4:e C5:q. C5:q. C5:e | C5:q Eb5:q F4:q G4:q |
   line "Beat"  | r:w | r:w | r:w | r:w | r:w |
 
 section "Verses-Line2"

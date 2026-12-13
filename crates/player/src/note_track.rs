@@ -385,7 +385,7 @@ mod tests {
     #[test]
     fn a_rhythm_repeats_to_fill_the_stretch_and_its_marks_set_the_velocity() {
         // Charleston with an accent on beat 1: dotted quarter, eighth, half rest.
-        let accent: ElementMarks = ElementMarks::new(AccentLevel::Accent, false, false, false);
+        let accent: ElementMarks = ElementMarks::new(AccentLevel::Accent, false, false);
         let charleston: RhythmPattern = RhythmPattern::new(
             "Charleston",
             four_four(),
@@ -477,7 +477,7 @@ mod tests {
 
     #[test]
     fn staccato_sounds_for_half_the_written_length_and_the_last_note_is_cut_at_the_end() {
-        let staccato: ElementMarks = ElementMarks::new(AccentLevel::Normal, true, false, false);
+        let staccato: ElementMarks = ElementMarks::new(AccentLevel::Normal, true, false);
         let notes: RhythmPattern = RhythmPattern::new(
             "Short",
             four_four(),
@@ -512,7 +512,7 @@ mod tests {
         // levels(): range 6 to 127, normal 64, accent 127 (absolute), no
         // other mark velocity. Marcato is the maximum (127); the room below is
         // 58, so `<` is 64 − 29 = 35 and `<<` 64 − 43.5 = 20.5 → 21.
-        let marked = |level: AccentLevel| ElementMarks::new(level, false, false, false);
+        let marked = |level: AccentLevel| ElementMarks::new(level, false, false);
         let rhythm: RhythmPattern = RhythmPattern::new(
             "Levels",
             four_four(),

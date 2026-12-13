@@ -94,8 +94,7 @@ Decided (Jim, 11 Nov 2026):
 
 - In the note line, a mark after a note changes that one note. `>` is
   an accent, `>>` is marcato, `<` makes the note softer and `<<` still
-  softer. The backbeat `| q q> q q> |` is unchanged. `^` stays the
-  fermata.
+  softer. The backbeat `| q q> q q> |` is unchanged.
 - Phrase dynamics go on their own `dynamics` line, drawn above the
   staff (or its highest ledger line) and below the chords.
 - The levels are spelled with letters: `pp`, `p`, `mp`, `mf`, `f`, `ff`. The

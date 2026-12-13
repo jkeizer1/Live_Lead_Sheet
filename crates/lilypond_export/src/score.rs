@@ -666,7 +666,7 @@ mod tests {
         ));
         assert!(text.contains("\\tuplet 3/2 { c,4 d,4 e,4 }"), "{text}");
         assert!(text.contains("f,4( g,4~)"), "{text}");
-        assert!(text.contains("g,1\\fermata"), "{text}");
+        assert!(text.contains("g,1-^"), "{text}");
         assert!(text.contains("c2^\\markup \\italic \"Go\""), "{text}");
     }
 

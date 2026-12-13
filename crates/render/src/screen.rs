@@ -14,7 +14,7 @@
 
 use composer::function_text::FunctionName;
 use composer::repair::Repair;
-use composer::session::{MessageKind, Mode, Pane, Session, TextEntry, Zoom};
+use composer::session::{MessageKind, Mode, Operator, Pane, Session, TextEntry, Zoom};
 use composer::shell::Shell;
 use composer::timeline::{EntryView, Timeline, TimelinePlace};
 
@@ -619,33 +619,55 @@ fn draw_footer(
             width,
             colors::text(),
         )?;
-    } else if let Some(message) = session.message() {
-        let color: [f32; 4] = match message.kind {
-            MessageKind::Done => colors::done(),
-            MessageKind::Problem => colors::problem(),
-        };
-        canvas.hit(
-            rect(
-                0.0,
-                layout.footer.top_y_pixels,
-                layout.footer.right_x_pixels,
-                3.4 * unit,
-            ),
-            HitTarget::CopyMessage(MessageSource::Footer),
-        );
-        screen_shell::draw_wrapped(
-            canvas,
-            &message.text,
-            screen_shell::WrappedText {
-                left_pixels: left,
-                first_baseline_pixels: layout.footer.top_y_pixels + 1.6 * unit,
-                line_step_pixels: 1.5 * unit,
-                em_pixels: 1.2 * unit,
-                max_width_pixels: width,
-                max_lines: 2,
-            },
-            color,
-        )?;
+    } else {
+        // A key (B, S, `"`, B I) waiting for the next one blocks every other
+        // key, so its menu stands on the message's first line, bright; a
+        // message said meanwhile takes the second line.
+        let operator: Option<Operator> = session.operator();
+        if let Some(operator) = operator {
+            canvas.text_fitted(
+                operator.keys_text(),
+                left,
+                layout.footer.top_y_pixels + 1.6 * unit,
+                1.3 * unit,
+                width,
+                colors::waiting_for_key(),
+            )?;
+        }
+        if let Some(message) = session.message() {
+            let color: [f32; 4] = match message.kind {
+                MessageKind::Done => colors::done(),
+                MessageKind::Problem => colors::problem(),
+            };
+            canvas.hit(
+                rect(
+                    0.0,
+                    layout.footer.top_y_pixels,
+                    layout.footer.right_x_pixels,
+                    3.4 * unit,
+                ),
+                HitTarget::CopyMessage(MessageSource::Footer),
+            );
+            // Under the menu, one line step (1.5 units) lower, and one line.
+            let (first_baseline_units, max_lines): (f32, usize) = if operator.is_some() {
+                (1.6 + 1.5, 1)
+            } else {
+                (1.6, 2)
+            };
+            screen_shell::draw_wrapped(
+                canvas,
+                &message.text,
+                screen_shell::WrappedText {
+                    left_pixels: left,
+                    first_baseline_pixels: layout.footer.top_y_pixels + first_baseline_units * unit,
+                    line_step_pixels: 1.5 * unit,
+                    em_pixels: 1.2 * unit,
+                    max_width_pixels: width,
+                    max_lines,
+                },
+                color,
+            )?;
+        }
     }
     let (first, second): (String, String) = help_lines(session);
     canvas.text_fitted(
@@ -671,21 +693,20 @@ fn draw_footer(
 /// always work.
 #[must_use]
 pub fn help_lines(session: &Session) -> (String, String) {
-    let specific: &str = if let Some(operator) = session.operator() {
-        // B or S waits: the keys that may follow it.
-        operator.keys_text()
-    } else if session.pane == Pane::Library {
+    // While B, S, `"` or B I waits, its menu stands above, in the
+    // message's place (`draw_footer`).
+    let specific: &str = if session.pane == Pane::Library {
         "Library:  Up/Down browse (shows a preview)   Left/Right Progressions or Rhythms   Enter apply   Esc drop   Space hear the preview   N new section from the progression   Tab back"
     } else {
         match session.mode {
             Mode::ArrangeSongSections => {
-                "F1 Arrange Song Sections:  Up/Down row   Left/Right cell   K key   T tempo   S section settings   Enter or click edit   + - plays or tempo   Delete clears an entry's own key or tempo (on the name: removes the row)   Alt+Up/Down move row   N new section   Shift+Del delete section   E add entry   D duplicate   M leave out"
+                "F1 Arrange Song Sections:  Up/Down row   Left/Right cell   K key   T tempo   S section settings   Enter or click edit   + - plays or tempo   Delete clears an entry's own key or tempo (on the name: removes the row)   Alt+Up/Down move row   N new section   Shift+Del delete section   E add entry   \" copy entry   M leave out"
             }
             Mode::ComposeSections => {
                 "F2 Compose Sections:  Left/Right bar   Up/Down line   Shift+Up/Down or K/Shift+K section key by semitone   Ctrl+Up/Down or F/Shift+F section key by fifth   T/Shift+T section tempo   C coupled/sampled"
             }
             Mode::SectionEditor => {
-                "F3:  Left/Right note   Ctrl+Left/Right bar   Home/End   Shift+Left/Right select   Ctrl+Shift+Left/Right select bars   1 2 4 8 6 3 length   . dots   - = half/double   I insert   Del remove   R rest   > < ' _ ^ ~ marks   O 8va   ( ) function   E text   B bars   S section   Ctrl+C/X/V   Shift/Ctrl/Alt+Up/Down move"
+                "F3:  Left/Right note   Ctrl+Left/Right bar   Home/End   Shift+Left/Right select   Ctrl+Shift+Left/Right select bars   1 2 4 8 6 3 length   . dots   - = half/double   \" then Left/Right copy   D delete   R rest   > < ' _ ~ marks   O 8va   ( ) function   E text   B bars   S section   Ctrl+C/X/V   Shift/Ctrl/Alt+Up/Down move"
             }
             Mode::SongHarmony => {
                 "F4 Song Harmony:  Left/Right bar   Up/Down entry   Shift+Left/Right bar range   Ctrl+Up/Down chords by scale step   Shift+Up/Down chords by semitone   Tab progressions"

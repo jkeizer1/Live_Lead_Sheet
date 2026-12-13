@@ -1,13 +1,14 @@
 //! The Section Editor's bar, clipboard, octave, function and repeat keys
-//! (Editor Cheat Sheet, "Bars", "Copy, cut and paste", "Marks",
-//! "Functions", "Repeats").
+//! (Editor Keys Cheat Sheet, F3: "Bars", "Repeats", "Copy", "Marks",
+//! "Functions").
 
+use song_text::line_places::LinePlaces;
 use vocabulary::pitch::Pitch;
 use vocabulary::song::{ChordPlace, ElementContents, TrackKind, VoiceKind};
 use vocabulary::transposition::Transposition;
 
 use super::text_entry::TextEntry;
-use super::{Command, Session};
+use super::{BarInsertPlace, Command, Operator, Session};
 use crate::apply::{ApplyTarget, played};
 use crate::function_text::cycle_octave_annotation;
 use crate::line_edit::{WorkElement, WorkLine, element_text, line_source};
@@ -35,6 +36,15 @@ pub struct Clip {
     transposition: Option<Transposition>,
 }
 
+/// The bars B I has added since it was pressed: the side they went to, and
+/// how many are left to take back with the other arrow.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct BarInsertRun {
+    /// Added after the selected bars (→, End), or before them (←, Home).
+    pub(super) after: bool,
+    pub(super) inserted_count: usize,
+}
+
 impl Session {
     /// The notes or bars copied last, to carry to another song.
     #[must_use]
@@ -49,36 +59,7 @@ impl Session {
 
     pub(super) fn bar_command(&mut self, command: Command) {
         match command {
-            Command::InsertBar { before } => {
-                // The new bar stands where the selected bar was, or right
-                // after the last one selected.
-                let (at, select_bar): (usize, usize) = if before {
-                    (self.selection.first_bar, self.selection.first_bar)
-                } else {
-                    (self.selection.last_bar, self.selection.last_bar + 1)
-                };
-                self.change_bars(
-                    BarChange::Insert {
-                        at,
-                        after: !before,
-                        into_repeat: false,
-                    },
-                    "Bar of rests added",
-                    select_bar,
-                );
-            }
-            Command::InsertBarIntoRepeat => {
-                let at: usize = self.selection.first_bar;
-                self.change_bars(
-                    BarChange::Insert {
-                        at,
-                        after: false,
-                        into_repeat: true,
-                    },
-                    "Bar of rests added inside the repeat",
-                    at,
-                );
-            }
+            Command::InsertBar(place) => self.insert_bar(place),
             Command::DeleteBars => {
                 let first: usize = self.selection.first_bar;
                 let last: usize = self.selection.last_bar;
@@ -151,9 +132,204 @@ impl Session {
             .map_or(0, crate::timeline::EntryView::bar_count)
     }
 
+    /// B I, then a key: a bar of rests before or after the selected bars,
+    /// asking first at a repeat's first or last bar whether it goes inside
+    /// the repeat, or at the section's start or end. The new bar is
+    /// selected. The arrow pointing back, after bars were added, takes the
+    /// last one added back instead.
+    fn insert_bar(&mut self, place: BarInsertPlace) {
+        if let BarInsertPlace::Beside { after } = place
+            && let Some(run) = self.bar_insert_run
+            && run.after != after
+        {
+            self.take_back_inserted_bar(run);
+            return;
+        }
+        let (at, after, inside_at_edge): (usize, bool, bool) = match place {
+            BarInsertPlace::Beside { after } => {
+                let at: usize = self.insert_anchor(after);
+                match self.at_repeat_edge(at, after) {
+                    Ok(true) => {
+                        // The question is the waiting key's menu.
+                        self.operator = Some(Operator::RepeatEdge { after });
+                        return;
+                    }
+                    Ok(false) => (at, after, true),
+                    Err(why) => {
+                        self.say(MessageKind::Problem, format!("Bar not added: {why}."));
+                        return;
+                    }
+                }
+            }
+            BarInsertPlace::AtRepeatEdge { after, inside } => {
+                (self.insert_anchor(after), after, inside)
+            }
+            BarInsertPlace::SectionEdge { end } => {
+                let at: usize = if end {
+                    self.bar_count_of_entry().saturating_sub(1)
+                } else {
+                    0
+                };
+                (at, end, false)
+            }
+        };
+        // The new bar as written: after the anchor, or where the anchor was.
+        let new_written: Result<usize, String> =
+            self.selected_layout().and_then(|layout: LinePlaces| {
+                layout
+                    .played_bars
+                    .get(at)
+                    .map(|written: &usize| written + usize::from(after))
+                    .ok_or_else(|| format!("bar {} is not in the section", at + 1))
+            });
+        let new_written: usize = match new_written {
+            Ok(written) => written,
+            Err(why) => {
+                self.say(MessageKind::Problem, format!("Bar not added: {why}."));
+                return;
+            }
+        };
+        let changed: bool = self.change_bars(
+            BarChange::Insert {
+                at,
+                after,
+                inside_at_edge,
+            },
+            "Bar of rests added",
+            at,
+        );
+        if !changed {
+            return;
+        }
+        self.select_written_bar(new_written);
+        let inserted_count: usize = match self.bar_insert_run {
+            Some(run) if run.after == after => run.inserted_count + 1,
+            _ => 1,
+        };
+        self.bar_insert_run = Some(BarInsertRun {
+            after,
+            inserted_count,
+        });
+    }
+
+    /// The arrow pointing back during B I: the last bar added, which is the
+    /// one selected, removed, and the bar beside it toward where the adding
+    /// started selected.
+    fn take_back_inserted_bar(&mut self, run: BarInsertRun) {
+        if run.inserted_count == 0 {
+            self.say(
+                MessageKind::Problem,
+                String::from("No bar added here is left to take back."),
+            );
+            return;
+        }
+        let at: usize = self.selection.first_bar;
+        let written: Result<usize, String> =
+            self.selected_layout().and_then(|layout: LinePlaces| {
+                layout
+                    .played_bars
+                    .get(at)
+                    .copied()
+                    .ok_or_else(|| format!("bar {} is not in the section", at + 1))
+            });
+        let written: usize = match written {
+            Ok(written) => written,
+            Err(why) => {
+                self.say(MessageKind::Problem, format!("Bar not taken back: {why}."));
+                return;
+            }
+        };
+        let changed: bool = self.change_bars(
+            BarChange::Delete {
+                first: at,
+                last: at,
+            },
+            "Bar added taken back",
+            at,
+        );
+        if !changed {
+            return;
+        }
+        // Bars added after went rightwards, so the one before is next back;
+        // bars added before went leftwards, so the next back now stands
+        // where this one stood.
+        self.select_written_bar(if run.after {
+            written.saturating_sub(1)
+        } else {
+            written
+        });
+        self.bar_insert_run = Some(BarInsertRun {
+            after: run.after,
+            inserted_count: run.inserted_count - 1,
+        });
+    }
+
+    /// Selects bar `written` (as written) where it is first played: after
+    /// a repeat's last bar, outside it, that is after the repeat's last time
+    /// through.
+    fn select_written_bar(&mut self, written: usize) {
+        if let Ok(layout) = self.selected_layout()
+            && let Some(played) = layout
+                .played_bars
+                .iter()
+                .position(|bar: &usize| *bar == written)
+        {
+            let pass_number: u32 = self.selection.pass_number;
+            self.select(self.selection.entry, played, None, None);
+            self.selection.pass_number = pass_number;
+        }
+    }
+
+    /// The bar as played that a bar is inserted next to: the first selected
+    /// bar for one before, the last for one after.
+    fn insert_anchor(&self, after: bool) -> usize {
+        if after {
+            self.selection.last_bar
+        } else {
+            self.selection.first_bar
+        }
+    }
+
+    /// Whether bar `at` (as played) is the first bar of a repeat group, for
+    /// a bar inserted before it, or the last, for one inserted `after` it.
+    fn at_repeat_edge(&self, at: usize, after: bool) -> Result<bool, String> {
+        let layout: LinePlaces = self.selected_layout()?;
+        let Some(written) = layout.played_bars.get(at) else {
+            return Err(format!("bar {} is not in the section", at + 1));
+        };
+        Ok(layout.bars[*written]
+            .repeat_group
+            .and_then(|index: usize| layout.groups.get(index))
+            .is_some_and(|group| {
+                if after {
+                    group.last_bar == *written
+                } else {
+                    group.first_bar == *written
+                }
+            }))
+    }
+
+    /// The selected line's bars as written and as played, with its repeat
+    /// groups, read from the song text. Every line of a section has the same
+    /// bars, so this is the section's shape.
+    fn selected_layout(&self) -> Result<LinePlaces, String> {
+        self.with_target_to_read(|target| {
+            let written = line_source(target.source, target.section.name(), target.track.name())
+                .ok_or_else(|| {
+                    format!(
+                        "\"{}\" has no line in \"{}\"",
+                        target.track.name(),
+                        target.section.name()
+                    )
+                })?;
+            let parts = crate::line_edit::parts_of(target.text, written);
+            song_text::line_places::bar_layout(&crate::line_edit::bars_texts(&parts))
+        })
+    }
+
     /// Makes `change` to the selected section's bars, then selects bar
-    /// `select_bar`.
-    fn change_bars(&mut self, change: BarChange, what: &str, select_bar: usize) {
+    /// `select_bar`. Returns whether the change was made.
+    fn change_bars(&mut self, change: BarChange, what: &str, select_bar: usize) -> bool {
         if self.held.is_some() {
             self.say(
                 MessageKind::Problem,
@@ -161,7 +337,7 @@ impl Session {
                     "A bar is held over full. Make it fit, or press Ctrl+Z, before changing bars.",
                 ),
             );
-            return;
+            return false;
         }
         let result: Result<String, String> = self.with_target(|target| {
             change_section_bars(
@@ -179,8 +355,12 @@ impl Session {
                 let pass_number: u32 = self.selection.pass_number;
                 self.select(self.selection.entry, bar, None, None);
                 self.selection.pass_number = pass_number;
+                true
             }
-            Err(why) => self.say(MessageKind::Problem, format!("{what}: not done. {why}.")),
+            Err(why) => {
+                self.say(MessageKind::Problem, format!("{what}: not done. {why}."));
+                false
+            }
         }
     }
 
@@ -203,16 +383,20 @@ impl Session {
                 .is_some_and(|written_bar| layout.bars[*written_bar].repeat_group.is_some()))
         });
         match in_group {
-            Ok(true) => self.change_bars(
-                BarChange::RepeatOff { at: first },
-                "Repeat signs taken off",
-                first,
-            ),
-            Ok(false) => self.change_bars(
-                BarChange::RepeatOn { first, last },
-                "Repeat signs put round the selected bars: they play twice",
-                first,
-            ),
+            Ok(true) => {
+                self.change_bars(
+                    BarChange::RepeatOff { at: first },
+                    "Repeat signs taken off",
+                    first,
+                );
+            }
+            Ok(false) => {
+                self.change_bars(
+                    BarChange::RepeatOn { first, last },
+                    "Repeat signs put round the selected bars: they play twice",
+                    first,
+                );
+            }
             Err(why) => self.say(MessageKind::Problem, format!("{why}.")),
         }
     }

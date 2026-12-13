@@ -65,8 +65,8 @@ pub fn key(written: Key) -> String {
     format!("\\key {} {mode}", note_name(written.tonic()))
 }
 
-/// Accent `->`, marcato `-^`, staccato `-.`, fermata
-/// `\fermata`. Legato is a slur, written by the caller across notes.
+/// Accent `->`, marcato `-^`, staccato `-.`. Legato is a slur, written by
+/// the caller across notes.
 #[must_use]
 pub fn marks(written: ElementMarks) -> String {
     let mut text: String = String::new();
@@ -78,9 +78,6 @@ pub fn marks(written: ElementMarks) -> String {
     }
     if written.staccato() {
         text.push_str("-.");
-    }
-    if written.fermata() {
-        text.push_str("\\fermata");
     }
     text
 }

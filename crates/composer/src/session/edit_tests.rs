@@ -108,8 +108,9 @@ fn an_insert_into_a_full_bar_is_held_until_it_fits() {
 #[test]
 fn leaving_a_held_bar_asks_and_x_cuts_the_notes_past_its_end() {
     let mut session: Session = session();
+    // A copy before the bar's last note: G2 twice, a quarter over.
     select(&mut session, LENGTHS, 0, BASS, 3);
-    session.handle(Command::InsertNote { before: false });
+    session.handle(Command::InsertNote { before: true });
     assert!(session.held().is_some());
     session.handle(Command::StepSection(1));
     assert!(session.leave_question_open());
@@ -124,6 +125,48 @@ fn leaving_a_held_bar_asks_and_x_cuts_the_notes_past_its_end() {
     // Nothing changed in the end, and the section was left.
     assert_eq!(session.document().text(), SONG);
     assert_eq!(session.selection.entry, RESTS);
+}
+
+#[test]
+fn leaving_a_held_bar_u_undoes_the_changes_to_it() {
+    let mut session: Session = session();
+    select(&mut session, LENGTHS, 0, BASS, 0);
+    session.handle(Command::InsertNote { before: false });
+    assert!(session.held().is_some());
+    session.handle(Command::StepSection(1));
+    assert!(session.leave_question_open());
+    session.handle(Command::HeldUndo);
+    assert!(session.held().is_none());
+    assert_eq!(session.document().text(), SONG);
+    assert_eq!(session.selection.entry, RESTS);
+}
+
+#[test]
+fn a_copy_at_a_bars_edge_goes_into_the_bar_before_or_after() {
+    let mut session: Session = session();
+    // Rests at the end of both bars first.
+    select(&mut session, LENGTHS, 0, BASS, 3);
+    session.handle(Command::DeleteNotes { backspace: false });
+    select(&mut session, LENGTHS, 1, BASS, 4);
+    session.handle(Command::Length(LengthKey::Halve));
+    session.handle(Command::Length(LengthKey::Halve));
+    expect_text(&session, "| C2:q G2:q E2:q r:q | C2:q r:q r:h |");
+    // `"` Left on bar 2's first note: the copy ends bar 1, in its rest.
+    session.handle(Command::InsertNote { before: true });
+    expect_done(&session);
+    expect_text(&session, "| C2:q G2:q E2:q C2:q | C2:q r:q r:h |");
+    assert_eq!(session.selection.element, 3);
+    // `"` Right on bar 1's last note: the copy starts bar 2, its time taken
+    // from the rests at that bar's end.
+    session.handle(Command::InsertNote { before: false });
+    expect_done(&session);
+    expect_text(&session, "| C2:q G2:q E2:q C2:q | C2:q C2:q r:h |");
+    // There is no bar before a section's first bar.
+    let before: String = session.document().text().to_string();
+    select(&mut session, RESTS, 0, BASS, 0);
+    session.handle(Command::InsertNote { before: true });
+    assert_eq!(session.message().unwrap().kind, MessageKind::Problem);
+    assert_eq!(session.document().text(), before);
 }
 
 #[test]
@@ -182,7 +225,7 @@ fn marks_go_on_every_selected_note_and_off_when_all_have_them() {
 fn bars_are_added_removed_duplicated_and_moved_in_every_line() {
     let mut session: Session = session();
     select(&mut session, BARS, 1, BASS, 1);
-    session.handle(Command::InsertBar { before: false });
+    session.handle(Command::InsertBar(BarInsertPlace::Beside { after: true }));
     expect_done(&session);
     expect_text(&session, "| I:w | IV:w | r:w | V:w |");
     expect_text(&session, "| C2:w | F2:h F2:h | r:w | G2:w |");
@@ -376,7 +419,7 @@ fn a_bass_bar_is_composed_from_its_rests() {
         "{}",
         bass(&session)
     );
-    // I: a copy after it; its time comes from the rests at the end.
+    // `"` Right: a copy after it; its time comes from the rests at the end.
     session.handle(Command::InsertNote { before: false });
     expect_done(&session);
     assert!(
@@ -603,47 +646,178 @@ fn the_selection_steps_through_a_repeated_passage_once() {
 /// `| I:w |%3 IV:w %| V:w |` on the keys: the group is one bar.
 const THREE_PLAYS: usize = 2;
 
+fn insert_bar(session: &mut Session, place: BarInsertPlace) {
+    session.handle(Command::InsertBar(place));
+}
+
+const BEFORE: BarInsertPlace = BarInsertPlace::Beside { after: false };
+const AFTER: BarInsertPlace = BarInsertPlace::Beside { after: true };
+
 #[test]
-fn a_bar_added_next_to_a_repeated_bar_is_inside_the_signs() {
+fn a_bar_added_at_a_repeats_edge_asks_inside_or_outside() {
     let mut session: Session = composed_bars_session();
-    // After the group's last bar: the closing sign moves to the new bar.
+    let before: String = session.document().text().to_string();
+    // After the group's last bar it asks first, and nothing changes yet.
     select(&mut session, ONE_GROUP, 1, BASS, 1);
-    session.handle(Command::InsertBar { before: false });
+    insert_bar(&mut session, AFTER);
+    assert_eq!(
+        session.operator(),
+        Some(Operator::RepeatEdge { after: true })
+    );
+    assert_eq!(session.document().text(), before);
+    // % inside: the closing sign moves to the new bar.
+    insert_bar(
+        &mut session,
+        BarInsertPlace::AtRepeatEdge {
+            after: true,
+            inside: true,
+        },
+    );
     expect_done(&session);
     expect_text(&session, "|% I:w | V:w | r:w %| IV:w |");
     expect_text(&session, "|% C2:w | G2:w | r:w %| F2:w |");
+    // B I waits for the next arrow.
+    assert_eq!(session.operator(), Some(Operator::InsertBar));
     session.handle(Command::Undo);
-    // Before the group's first bar: outside, before the opening sign, so a
-    // bar can go before a passage repeated from the section's start.
+    // Enter outside: after the closing sign, selected after the repeat's
+    // second time through.
+    select(&mut session, ONE_GROUP, 1, BASS, 1);
+    insert_bar(
+        &mut session,
+        BarInsertPlace::AtRepeatEdge {
+            after: true,
+            inside: false,
+        },
+    );
+    expect_done(&session);
+    expect_text(&session, "|% I:w | V:w %| r:w | IV:w |");
+    expect_text(&session, "|% C2:w | G2:w %| r:w | F2:w |");
+    assert_eq!(session.selection.first_bar, 4);
+    session.handle(Command::Undo);
+    // Before the group's first bar, outside: before the opening sign.
     select(&mut session, ONE_GROUP, 0, BASS, 0);
-    session.handle(Command::InsertBar { before: true });
+    insert_bar(
+        &mut session,
+        BarInsertPlace::AtRepeatEdge {
+            after: false,
+            inside: false,
+        },
+    );
     expect_done(&session);
     expect_text(&session, "| r:w |% I:w | V:w %| IV:w |");
     expect_text(&session, "| r:w |% C2:w | G2:w %| F2:w |");
     assert_eq!(selected(&session).0, 0);
     session.handle(Command::Undo);
-    session.handle(Command::Undo);
-    // B Alt+Ins on the group's first bar: inside, the opening sign moving to
-    // the new bar.
+    // Before it, inside: the opening sign moves to the new bar.
     select(&mut session, ONE_GROUP, 0, BASS, 0);
-    session.handle(Command::InsertBarIntoRepeat);
+    insert_bar(
+        &mut session,
+        BarInsertPlace::AtRepeatEdge {
+            after: false,
+            inside: true,
+        },
+    );
     expect_done(&session);
     expect_text(&session, "|% r:w | I:w | V:w %| IV:w |");
     expect_text(&session, "|% r:w | C2:w | G2:w %| F2:w |");
     session.handle(Command::Undo);
-    // On a repeat's only bar, both signs end up round the two bars.
+    // On a repeat's only bar, inside: both signs end up round the two bars.
     select(&mut session, THREE_PLAYS, 1, BASS, 1);
-    session.handle(Command::InsertBarIntoRepeat);
+    insert_bar(
+        &mut session,
+        BarInsertPlace::AtRepeatEdge {
+            after: false,
+            inside: true,
+        },
+    );
     expect_done(&session);
     expect_text(&session, "| C2:w |%3 r:w | F2:w %| G2:w |");
-    session.handle(Command::Undo);
-    // Between two bars of the group.
+}
+
+#[test]
+fn a_bar_added_between_two_bars_of_a_repeat_is_inside_without_asking() {
+    let mut session: Session = composed_bars_session();
     select(&mut session, ONE_GROUP, 0, BASS, 0);
-    session.handle(Command::InsertBar { before: false });
+    insert_bar(&mut session, AFTER);
     expect_done(&session);
     expect_text(&session, "|% I:w | r:w | V:w %| IV:w |");
     // The new bar is selected, where it is drawn.
     assert_eq!(selected(&session).0, 1);
+    // The arrow again: another bar after the new one.
+    insert_bar(&mut session, AFTER);
+    expect_done(&session);
+    expect_text(&session, "|% I:w | r:w | r:w | V:w %| IV:w |");
+    // Before the plain bar after the repeat it does not ask either: the new
+    // bar is plain, after the closing sign.
+    select(&mut session, ONE_GROUP, 8, BASS, 4);
+    insert_bar(&mut session, BEFORE);
+    expect_done(&session);
+    expect_text(&session, "|% I:w | r:w | r:w | V:w %| r:w | IV:w |");
+}
+
+#[test]
+fn a_problem_said_goes_with_the_next_key() {
+    let mut session: Session = session();
+    session.handle(Command::StartOperator(Operator::InsertBar));
+    session.handle(Command::EndOperator { escape: false });
+    assert_eq!(session.message().unwrap().kind, MessageKind::Problem);
+    // Esc, with nothing else to do, clears it.
+    session.handle(Command::Cancel);
+    assert!(session.message().is_none());
+}
+
+#[test]
+fn the_other_arrow_takes_back_the_bars_b_i_added() {
+    let mut session: Session = session();
+    // B I → → → after IV: three bars of rests.
+    select(&mut session, BARS, 1, BASS, 1);
+    session.handle(Command::StartOperator(Operator::InsertBar));
+    for _ in 0..3 {
+        insert_bar(&mut session, AFTER);
+    }
+    expect_text(&session, "| C2:w | F2:h F2:h | r:w | r:w | r:w | G2:w |");
+    // ← takes them back one by one, the selection stepping back with them.
+    insert_bar(&mut session, BEFORE);
+    expect_done(&session);
+    expect_text(&session, "| C2:w | F2:h F2:h | r:w | r:w | G2:w |");
+    assert_eq!(session.selection.first_bar, 3);
+    insert_bar(&mut session, BEFORE);
+    insert_bar(&mut session, BEFORE);
+    assert_eq!(session.document().text(), SONG);
+    assert_eq!(session.selection.first_bar, 1);
+    // None is left: the next ← says so and changes nothing.
+    insert_bar(&mut session, BEFORE);
+    assert_eq!(session.message().unwrap().kind, MessageKind::Problem);
+    assert_eq!(session.document().text(), SONG);
+    // → adds again.
+    insert_bar(&mut session, AFTER);
+    expect_text(&session, "| C2:w | F2:h F2:h | r:w | G2:w |");
+    // B I ← ← before IV, then → takes one back.
+    session.handle(Command::Undo);
+    select(&mut session, BARS, 1, BASS, 1);
+    session.handle(Command::StartOperator(Operator::InsertBar));
+    insert_bar(&mut session, BEFORE);
+    insert_bar(&mut session, BEFORE);
+    expect_text(&session, "| C2:w | r:w | r:w | F2:h F2:h | G2:w |");
+    insert_bar(&mut session, AFTER);
+    expect_text(&session, "| C2:w | r:w | F2:h F2:h | G2:w |");
+    assert_eq!(session.selection.first_bar, 1);
+}
+
+#[test]
+fn a_bar_added_at_the_sections_start_or_end_is_outside_any_repeat() {
+    let mut session: Session = composed_bars_session();
+    // The section starts with a repeat: the new bar goes before its sign.
+    select(&mut session, ONE_GROUP, 1, BASS, 1);
+    insert_bar(&mut session, BarInsertPlace::SectionEdge { end: false });
+    expect_done(&session);
+    expect_text(&session, "| r:w |% I:w | V:w %| IV:w |");
+    assert_eq!(selected(&session).0, 0);
+    session.handle(Command::Undo);
+    select(&mut session, THREE_PLAYS, 0, BASS, 0);
+    insert_bar(&mut session, BarInsertPlace::SectionEdge { end: true });
+    expect_done(&session);
+    expect_text(&session, "| C2:w |%3 F2:w %| G2:w | r:w |");
 }
 
 /// Keys and Bass sampled: `| vi | IV |` and `| A2 | F2 |` as sources.
@@ -653,7 +827,7 @@ const SAMPLED: usize = 5;
 fn a_new_sample_source_bar_holds_the_clefs_default_note() {
     let mut session: Session = composed_bars_session();
     select(&mut session, SAMPLED, 0, BASS, 0);
-    session.handle(Command::InsertBar { before: false });
+    session.handle(Command::InsertBar(BarInsertPlace::Beside { after: true }));
     expect_done(&session);
     // The section's tonic, as R gives it with no chord: the I chord on the
     // chord track, its root C placed by the bass clef, C2, on the bass. The

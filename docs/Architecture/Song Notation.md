@@ -1,5 +1,7 @@
 # Live Lead Sheet — Song Notation
 
+Revision 44 — 13 Dec 2026 (`| % |` plays the bar before it again, drawn as the one-bar repeat sign; not across a repeat sign or a section's start)
+
 Revision 43 — 12 Dec 2026 (a section's lines place their repeat signs alike; where they differ, the editor asks for the bars written out before editing or playing)
 
 Revision 42 — 12 Dec 2026 (each track's velocity line may give a velocity range, 6 to 121 when not written, with pp and ff at its ends; marks are measured from the velocity in force inside that range; the studio may give all four marks a velocity, used only at mf)
@@ -78,8 +80,8 @@ can start from the chords' roots. Its result is written into the song.
 - **A song's pitches are staff pitches as shown in the GUI editor** written
   in the track's clef, so most notes sit on the staff and not on ledger lines.
   The device's own octave placement is the studio configuration's job.
-- **Marks are annotated on the score** accents, staccato,
-  legato and fermata, may apply on any sounding element. How hard an accent plays
+- **Marks are annotated on the score** accents, staccato and
+  legato, may apply on any sounding element. How hard an accent plays
   is set per device in the studio configuration, not in the song.
 - **Cues are written in rhythm notation** so the author never
   counts bars including repeats. A meter pattern is a `meter_control` line of
@@ -332,7 +334,7 @@ belongs to the rhythm, so every voice track can use it.
 
 **Marks.** Written after the length (in the rhythm library, after the
 letter, the dots and `r`), and before a tie.
-They apply to a sounding element (a fermata may also stand on a rest). Each
+They apply to a sounding element. Each
 mark changes only the element it is written after. The spellings are
 decided (Jim, 11 Nov 2026). `>>` is called marcato, the term of standard
 rudiments ("strong" is not a musical term). `<` and `<<` are the same
@@ -348,7 +350,6 @@ draws accent and marcato.
 | `<<` | a still softer note | velocity three quarters of the way down to the track's minimum; at `mf`, the track's `still_softer` velocity if the studio gives one | `<<` sign |
 | `'` | staccato | sounds for half its written duration | dot |
 | `_` | legato: joined to the next note | the next note on is sent before this note's note off, so the two overlap; a mono receiver set to legato keeps its gate high | slur |
-| `^` | fermata | nothing in V1 | fermata sign |
 
 **How legato works in MIDI**  MIDI 1.0 has no
 message that changes the pitch of a sounding note; a note's pitch is
@@ -362,9 +363,7 @@ the device's limitation. This is the opposite order to the 5 ms lead the
 player gives a note off before a touching note on.
 
 For a part a human plays (section 5, `musician_voice`) the marks are the
-usual interpretation marks, shown and not sent. A fermata never changes
-timing in V1: a leader sending MIDI clock cannot hold time without
-disturbing every follower. The accent levels belong to the device (section
+usual interpretation marks, shown and not sent. The accent levels belong to the device (section
 6); the rhythm only says where the accents fall, so a backbeat on beats 2
 and 4 is part of a rhythm pattern, e.g. `| q q> q q> |`.
 
@@ -420,9 +419,9 @@ sixteenth"), and the order LilyPond and ABC notation write it in.
   - The lead track's voice layer 1 sets the harmony with its chords: the
     chord symbols show them, and the other lines may follow them or depart
     from them. It may hold notes too, as a bass or a melody that leads
-    does; where it holds notes no chord symbol is shown, and B takes roots
-    only from its chords. Voice layers 2 and up of any poly voice hold
-    notes only (section 5, "Voice layers").
+    does; where it holds notes no chord symbol is shown, and a bass that
+    plays the lead's roots takes them only from its chords. Voice layers 2
+    and up of any poly voice hold notes only (section 5, "Voice layers").
 - **Mono voice** (a track that can play one note at a time): one note,
   written by its name with its octave (`C2`, `F#2`, `Bb1`). Two sounding
   elements may not overlap.
@@ -916,14 +915,21 @@ key changes, as standard notation requires.
   do: `|% I:w | V %|` plays the two bars twice. A number after the
   opening sign is the total number of times the bars play, counted as
   for `repeat n`: `|%2` is twice and `|%3` three times; with no number
-  the bars play twice. There  is no sign for "the previous bar again":
-  `/` already plays the previous  note or chord again. 
-  A section's lines should place their repeat signs alike, repeating the
-  same bars the same number of times. Where one line repeats bars that
-  another writes out, the song still reads and plays as written, but the
+  the bars play twice. A section's lines should place their repeat signs
+  alike, repeating the same bars the same number of times. Where one line
+  repeats bars that another writes out, the song still reads and plays as written, but the
   editor asks for the signs to be replaced with the bars written out (Esc
   in the Section Editor, F3) before that section is edited or the song is
   played.
+- **The bar again.** `| % |` is the one-bar repeat sign of standard
+  notation, and is drawn as it: it plays the bar before it again.
+  - It stands alone in its bar. Touching a bar line, as `|%` and `%|`,
+    it is a repeat sign.
+  - After another `%`, it plays the last bar written out.
+  - It belongs to its own line; the other lines write their own bars.
+  - It is refused in a section's first bar, and in the first bar inside
+    or after repeat signs:
+    `line "Bass", bar 5: % has no bar before it here. Write the bar out.`
 - **Carrying on.** A section may write a `tempo` of its own; it plays
   where an entry asks for it with `use_section_tempo_default`, and in the
   Section Editor (F3), which plays the section as written. Every section

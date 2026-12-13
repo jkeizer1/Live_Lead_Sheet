@@ -1,5 +1,5 @@
 "Dec 12 Inventory — F3 marks to-do list"
-"Revision 6 — 12 Dec 2026"
+"Revision 7 — 13 Dec 2026"
 Step,Key,What it does,Status
 3,none yet,"dynamics levels pp to ff — not drawn, no keys",Not Done
 3,none yet,"crescendo hairpin — not drawn, no keys",Not Done
@@ -24,11 +24,9 @@ Step,Key,What it does,Status
 —,',staccato — dot at the note,Done
 —,<,softer note — < at the note,Done
 —,"<, second press",still softer note — << at the note,Done
-—,^,fermata on a note — sign above,Done
-—,^,fermata on a rest — sign above,Done
 —,F6 studio pane: seven velocity rows,"velocity range per track (6 to 121 unless given); accent half way to the maximum, marcato at the maximum, softer and still softer toward the minimum",Done
 —,none (studio velocity line),"studio mark velocities used only at mf; the loader and F6 refuse a velocity outside the range or out of order",Done
-—,"B R, B + / B −",repeat drawn once with signs and bracket,Done
-—,"B R, B + / B −",two repeats side by side,Done
+—,"B %, B + / B −",repeat drawn once with signs and bracket,Done
+—,"B %, B + / B −",two repeats side by side,Done
 —,none (E to type /:q),/ repeats the chord before,Done
 —,Alt+↑ / Alt+↓,chord an octave up or down,Done

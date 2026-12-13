@@ -245,13 +245,15 @@ pub enum Command {
     },
     /// The selected notes' length (1 2 4 8 6 3, `.`, `-`, `=`).
     Length(LengthKey),
-    /// A copy of the selected note after it (I, Insert) or before it
-    /// (Shift+I).
+    /// A copy of the selected note after it (`"` Right) or before it
+    /// (`"` Left). On a bar's last note the copy after it goes at the start
+    /// of the next bar; on a bar's first note the copy before it goes at
+    /// the end of the bar before.
     InsertNote {
         before: bool,
     },
-    /// The selected notes removed (Delete, or Backspace, which then selects
-    /// the note before).
+    /// The selected notes removed (D, or Backspace, which then selects the
+    /// note before).
     DeleteNotes {
         backspace: bool,
     },
@@ -260,18 +262,11 @@ pub enum Command {
     /// The octave annotation at the selected note: none, +8va, -8va, loco
     /// (O).
     OctaveAnnotation,
-    /// A bar of rests after (B Ins) or before (B Shift+Ins) the selected
-    /// bar, in every line of the section.
-    InsertBar {
-        before: bool,
-    },
-    /// A bar of rests before the selected bar, inside its repeat even when
-    /// the selected bar is the repeat's first (B Alt+Ins): the opening sign
-    /// moves to the new bar.
-    InsertBarIntoRepeat,
-    /// The selected bars removed from every line of the section (B Del).
+    /// A bar of rests in every line of the section (B I, then a key).
+    InsertBar(BarInsertPlace),
+    /// The selected bars removed from every line of the section (B D).
     DeleteBars,
-    /// The selected bars written again after themselves (B D).
+    /// The selected bars written again after themselves (B `"`).
     DuplicateBars,
     /// The selected bars one bar earlier (-1) or later (1) (B Left/Right).
     MoveBars(i8),
@@ -284,15 +279,15 @@ pub enum Command {
     WrapFunction,
     /// Edit the selected element as text (E).
     EditAsText,
-    /// Repeat signs round the selected bars, or off them (B R).
+    /// Repeat signs round the selected bars, or off them (B %).
     RepeatSigns,
     /// One play fewer (-1) or more (1) of the repeat group the selection is
     /// in (B -, B +).
     RepeatGroupPlays(i8),
     /// The answer to "bar 3 is over full" when leaving it: cut the notes
-    /// past its end (X), or drop the changes to the bar (D).
+    /// past its end (X), or undo the changes to the bar (U).
     HeldCut,
-    HeldDrop,
+    HeldUndo,
     /// An editing key in the field at the bottom of the screen.
     EntryKey(EntryKey),
     /// Apply the preview to the song (Enter).
@@ -313,6 +308,7 @@ pub enum Command {
     Repeat(i16),
     ToggleMute,
     MoveEntry(i16),
+    /// The selected entry composed again after itself (`"`).
     DuplicateEntry,
     /// Shift+Delete in any mode: F1, on the selected entry, asking whether
     /// to delete its section and every entry that plays it.
@@ -326,6 +322,8 @@ pub enum Command {
     /// The selected track's line in the section changes between coupled
     /// and sampled. The first press asks; the second converts.
     ConvertLineForm,
+    /// The selected bars of a mono voice play the roots of the lead's
+    /// chords (B R in the Section Editor).
     BassFromRoots,
     NewSectionFromProgression,
     Undo,
@@ -344,8 +342,8 @@ pub enum Command {
         pass_number: u32,
     },
     SelectLibraryRow(usize),
-    /// B or S in the Section Editor: the next key acts on the bars or the
-    /// section.
+    /// B, S or `"` in the Section Editor (or I after B): the next key acts
+    /// on the bars, the section or the selected note.
     StartOperator(Operator),
     /// The waiting letter ended: by Esc, or by a key it does not take, which
     /// is then not acted on.
@@ -416,42 +414,73 @@ pub struct Session {
     /// The function chooser or the text of an element being edited, at the
     /// bottom of the screen.
     entry: Option<note_editing::TextEntry>,
-    /// The letter pressed (B, S) that waits for the key saying what to do.
+    /// The key pressed (B, S, `"`, B I) that waits for the key saying what
+    /// to do.
     operator: Option<Operator>,
+    /// The bars B I has added since it was pressed, so the other arrow can
+    /// take them back one by one.
+    bar_insert_run: Option<bar_editing::BarInsertRun>,
 }
 
-/// A letter in the Section Editor that names what the next key acts on, as
-/// Blender's operators do: B the selected bars, S the section. The next key
-/// says what to do by its own name (Del deletes, Ins inserts).
+/// A key in the Section Editor that names what the next key acts on, as
+/// Blender's operators do: B the selected bars, S the section, `"` a copy
+/// of the selected note. The next key says what to do by its own name (D
+/// deletes, I inserts, an arrow says which way).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Operator {
     Bars,
     Section,
+    /// I after B: a bar of rests, placed by the next key.
+    InsertBar,
+    /// A bar inserted at a repeat's first bar (before it) or last bar
+    /// (`after`): % puts it inside the repeat, Enter outside.
+    RepeatEdge {
+        after: bool,
+    },
+    /// `"`: a copy of the selected note, before or after it by the arrow.
+    CopyNote,
 }
 
 impl Operator {
-    /// The letter that starts it.
+    /// The keys that start it, as a message names them.
     #[must_use]
-    pub fn letter(self) -> char {
+    pub fn keys(self) -> &'static str {
         match self {
-            Operator::Bars => 'B',
-            Operator::Section => 'S',
+            Operator::Bars => "B",
+            Operator::Section => "S",
+            Operator::InsertBar | Operator::RepeatEdge { .. } => "B I",
+            Operator::CopyNote => "\"",
         }
     }
 
-    /// The keys that may follow the letter, as the screen lists them while
-    /// it waits.
+    /// The keys that may follow, as the screen lists them while it waits.
     #[must_use]
     pub fn keys_text(self) -> &'static str {
         match self {
             Operator::Bars => {
-                "B, then:  Left/Right move bars   Ins insert after   Shift+Ins insert before (before a repeat: outside it)   Alt+Ins insert before, inside the repeat   Del delete   D duplicate   R repeat signs on/off   + - one play more/fewer   Esc nothing"
+                "B:   <- -> move   I insert   D delete   \" duplicate   % repeat   + - plays   R roots   Esc cancel"
             }
-            Operator::Section => {
-                "S, then:  Left/Right previous/next section   Enter section settings   Esc nothing"
-            }
+            Operator::Section => "S:   <- -> section   Enter settings   Esc cancel",
+            Operator::InsertBar => "B I:   <- before   -> after   Home start   End end   Esc done",
+            Operator::RepeatEdge { .. } => "Repeat edge:   % inside   Enter outside   Esc cancel",
+            Operator::CopyNote => "\":   <- before   -> after   Esc cancel",
         }
     }
+}
+
+/// Where B I puts a bar of rests (Editor Keys Cheat Sheet, "Bars").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BarInsertPlace {
+    /// Before the selected bars (B I Left) or after them (B I Right). Next
+    /// to a bar inside repeat signs the new bar is inside them too; at a
+    /// repeat's first or last bar it asks first.
+    Beside { after: bool },
+    /// The answer at a repeat's first or last bar: inside the repeat (%)
+    /// or outside it (Enter).
+    AtRepeatEdge { after: bool, inside: bool },
+    /// Before the section's first bar (B I Home) or after its last (B I
+    /// End): a plain bar, outside any repeat.
+    SectionEdge { end: bool },
 }
 
 /// Bars from about half (1.25^-3 ≈ 0.51) to 2.4 times (1.25^4 ≈ 2.44)
@@ -516,6 +545,7 @@ impl Session {
             save_requested: false,
             entry: None,
             operator: None,
+            bar_insert_run: None,
         };
         session.cursors[0] = session.first_item_row(LibraryTab::Progressions);
         session.cursors[1] = session.first_item_row(LibraryTab::Rhythms);
@@ -873,23 +903,27 @@ impl Session {
         self.document.mark_saved();
     }
 
-    /// The letter (B, S) waiting for the key that says what to do.
+    /// The key (B, S, `"`, B I) waiting for the key that says what to do.
     #[must_use]
     pub fn operator(&self) -> Option<Operator> {
         self.operator
     }
 
-    /// Starts or ends the waiting letter (B, S); `true` when `command` did
-    /// only that. Any other command ends the wait, except those that may be
-    /// pressed again while it lasts: moving bars, a repeat's plays and the
-    /// section step, so B → → → moves a bar three places.
+    /// Starts or ends the waiting key (B, S, `"`, B I); `true` when
+    /// `command` did only that. Any other command ends the wait, except
+    /// those that may be pressed again while it lasts: moving bars, a
+    /// repeat's plays and the section step, so B → → → moves a bar three
+    /// places, and inserting bars, so B I → → inserts two and ← then takes
+    /// one back.
     fn operator_command(&mut self, command: Command) -> bool {
         match command {
             Command::StartOperator(operator) => {
                 self.operator = Some(operator);
+                self.bar_insert_run = None;
                 true
             }
             Command::EndOperator { escape } => {
+                self.bar_insert_run = None;
                 if let Some(operator) = self.operator.take()
                     && !escape
                 {
@@ -897,15 +931,22 @@ impl Session {
                         MessageKind::Problem,
                         format!(
                             "That key does nothing after {}. Nothing done.",
-                            operator.letter()
+                            operator.keys()
                         ),
                     );
                 }
                 true
             }
             Command::MoveBars(_) | Command::RepeatGroupPlays(_) | Command::StepSection(_) => false,
+            // B I waits for the next arrow after an insert; the insert may
+            // instead ask at a repeat's edge (RepeatEdge).
+            Command::InsertBar(_) => {
+                self.operator = Some(Operator::InsertBar);
+                false
+            }
             _ => {
                 self.operator = None;
+                self.bar_insert_run = None;
                 false
             }
         }
@@ -924,8 +965,21 @@ impl Session {
         }
     }
 
+    /// A problem said stays on screen only until the next key, Esc
+    /// included; the message list (Ctrl+?) keeps it.
+    fn clear_problem(&mut self) {
+        if self
+            .message
+            .as_ref()
+            .is_some_and(|message: &Message| message.kind == MessageKind::Problem)
+        {
+            self.message = None;
+        }
+    }
+
     /// Carries out one command.
     pub fn handle(&mut self, command: Command) {
+        self.clear_problem();
         if self.operator_command(command) {
             return;
         }
@@ -1038,8 +1092,7 @@ impl Session {
             | Command::DeleteNotes { .. }
             | Command::Mark(_)
             | Command::OctaveAnnotation
-            | Command::InsertBar { .. }
-            | Command::InsertBarIntoRepeat
+            | Command::InsertBar(_)
             | Command::DeleteBars
             | Command::DuplicateBars
             | Command::MoveBars(_)
@@ -1051,7 +1104,7 @@ impl Session {
             | Command::RepeatSigns
             | Command::RepeatGroupPlays(_)
             | Command::HeldCut
-            | Command::HeldDrop => Some(command),
+            | Command::HeldUndo => Some(command),
             Command::CycleAccent if in_section_editor => Some(Command::Mark(MarkKey::Accent)),
             Command::ToggleRest | Command::Move(_) | Command::ChordTone(_) if in_section_editor => {
                 Some(command)

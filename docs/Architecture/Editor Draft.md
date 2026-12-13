@@ -1,5 +1,9 @@
 # Live Lead Sheet — Editor, first draft
 
+Revision 19 — 13 Dec 2026 (built: B R, B %, B I with its question at a repeat's edge, B I Home / End, B D, B `"`, `"` ← / →, D, U, F1's `"`; still to build: B / and the one-bar repeat sign, Ins / Delete for lines)
+
+Revision 18 — 13 Dec 2026 (keys in line with Editor Keys Cheat Sheet Revision 34, not yet built; the one-bar repeat sign `| % |`)
+
 Revision 17 — 12 Dec 2026 (open question: the grand staff's bass staff cannot be edited on its own)
 
 Revision 16 — 12 Dec 2026 (lines whose repeat signs differ: rendered in red in F3, settled with Esc)
@@ -51,10 +55,10 @@ one bar of rest. F1's section
 settings form (S) changes an existing section's name, meter, own key, own
 tempo and count-in; each value that changed is written where it stands, and
 the meter changes only while the section holds nothing but rests. Shift+Delete
-deletes a section and every entry that plays it, asking first. Its bars,
-and lines other than each voice track's own (voice layers above 1, dynamics
-and cue placement lines), belong to the Section Editor (F3) and are not
-built yet.
+deletes a section and every entry that plays it, asking first. Its bars
+belong to the Section Editor (F3) ("Bars", below). Its lines other than
+each voice track's own (voice layers above 1, dynamics and cue placement
+lines) belong to F3 too (Ins and Delete) and are not built yet.
 
 **Every voice track has a line in every section.** The musician sees what
 every track does in every section, silence included, as in a band score,
@@ -141,7 +145,11 @@ entry as wide as it lasts, on a lane coloured by its key, with the playhead
 
 **Bars.** A section's bars are the same in every line, so the bar keys
 (Editor Cheat Sheet, "Bars") change every line of the section together; to
-change one line's bars only, copy and paste. Every line must have the same
+change one line's bars only, copy and paste. B / is the exception:
+- in this line only, the selected bars play the bar before them again;
+- each is drawn as the one-bar repeat sign (`| % |` in the song text).
+
+Every line must have the same
 repeat signs; where they differ, the bar keys refuse and name the two lines.
 F3 then renders each line's own repeat signs in red, and refuses edits of
 the section's notes and bars, and Play, until Esc replaces the signs with the
@@ -152,10 +160,13 @@ Notation, section 4) on a pitched track, the note on the clef's middle line
 on a MIDI note track (B4 treble, D3 bass); another source bar is copied in to
 change it. In a repeat, the repeat signs are written in the text of the
 repeat's first and last bars, so they move when those bars change. A bar
-inserted or duplicated after the repeat's last bar takes the closing sign. A
-bar inserted before the repeat's first bar stands before the opening sign,
-outside the repeat. With B Alt+Ins it is inside instead, and the opening sign
-moves to it. When the repeat's first or last bar is deleted, its sign moves to
+duplicated after the repeat's last bar takes the closing sign. A bar inserted
+at the repeat's first bar (B I ←) or last bar (B I →) asks where it goes:
+- % puts it inside the repeat, and the opening or closing sign moves to it;
+- Enter puts it outside, before the opening sign or after the closing sign.
+
+B I Home and B I End insert a plain bar at the section's start or end,
+outside any repeat. When the repeat's first or last bar is deleted, its sign moves to
 the bar now at that end; when its only bar is deleted, the signs are deleted
 with it.
 
@@ -209,7 +220,7 @@ carry a faint word for where they come from: `entry`, `section`,
 **Apply** (Song Notation, section 7) is built as specified, rules 1 to 4: the
 rhythm and the harmony can each come from the library or from what the line
 already holds, so either can be swapped while the other stays. A bass line
-takes the roots of the lead's chords only when asked (B), or when its line
+takes the roots of the lead's chords only when asked (B R, in F3), or when its line
 holds nothing but rests.
 
 **Song and studio settings (F6).** One dialog in two panes. The song pane
@@ -268,8 +279,7 @@ written by hand in the song file):
   notes once its lines hold notes or chords.
 - A section's lines other than each voice track's own: voice layers above
   1, dynamics lines, cue placement lines and the meter control pattern;
-  adding and removing bars; the meter of a section that has music; beat
-  grouping.
+  the meter of a section that has music; beat grouping.
 - An entry's section, changed in place (remove the entry and add another);
   a tempo in beats/s (tempos are composed in beats/min).
 

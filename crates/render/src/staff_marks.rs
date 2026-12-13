@@ -1,12 +1,12 @@
 //! The marks drawn at a note (Song Notation, section 3; EFS-1.5c): staccato,
-//! accent, softer and still softer, marcato and the fermata, placed as
-//! engraving places them in a single voice.
+//! accent, softer and still softer, and marcato, placed as engraving places
+//! them in a single voice.
 //!
 //! Staccato, accent and the softer signs go on the notehead side, the side
 //! away from the stem, nearest the note first: the staccato dot, then the
 //! accent or softer sign. Inside the staff a mark is centred in a space,
-//! never on a line. Marcato and the fermata stand above the staff whatever
-//! the stem does, clear of the notes, stem and flag, the fermata outermost.
+//! never on a line. Marcato stands above the staff whatever the stem does,
+//! clear of the notes, stem and flag.
 //! Glyph sizes are Bravura's (`assets/fonts/bravura/Bravura.json`), in
 //! staff spaces; an "Above" glyph sits on its baseline, a "Below" glyph
 //! hangs from it.
@@ -21,13 +21,11 @@ const ACCENT_BELOW: char = '\u{E4A1}';
 const STACCATO_ABOVE: char = '\u{E4A2}';
 const STACCATO_BELOW: char = '\u{E4A3}';
 const MARCATO_ABOVE: char = '\u{E4AC}';
-const FERMATA_ABOVE: char = '\u{E4C0}';
 
 /// Heights from Bravura's bounding boxes, in staff spaces.
 const ACCENT_HEIGHT_SPACES: f32 = 0.98;
 const STACCATO_HEIGHT_SPACES: f32 = 0.336;
 const MARCATO_HEIGHT_SPACES: f32 = 1.016;
-const FERMATA_HEIGHT_SPACES: f32 = 1.33;
 /// The softer signs `<` and `<<` are text: no standard sign exists. Their
 /// size, and about how tall the `<` stands at that size.
 const SOFTER_EM_SPACES: f32 = 1.3;
@@ -201,8 +199,8 @@ pub fn draw_staff_marks(
     draw_above_staff(canvas, marks, top.centre_x, clear_y, top.space, color)
 }
 
-/// Marcato and the fermata, stacked upward from `clear_y`, marcato nearer.
-/// Returns the top of the highest one drawn, or `clear_y` when none is.
+/// Marcato, above `clear_y`. Returns its top, or `clear_y` when the
+/// element has none.
 fn draw_above_staff(
     canvas: &mut Canvas<'_>,
     marks: ElementMarks,
@@ -211,27 +209,19 @@ fn draw_above_staff(
     space: f32,
     color: [f32; 4],
 ) -> Result<f32, RenderError> {
+    if marks.accent() != AccentLevel::Marcato {
+        return Ok(clear_y);
+    }
     let em: f32 = SPACES_PER_EM * space;
-    let mut edge_y: f32 = clear_y;
-    let mut stacked: Vec<(char, f32)> = Vec::new();
-    if marks.accent() == AccentLevel::Marcato {
-        stacked.push((MARCATO_ABOVE, MARCATO_HEIGHT_SPACES));
-    }
-    if marks.fermata() {
-        stacked.push((FERMATA_ABOVE, FERMATA_HEIGHT_SPACES));
-    }
-    for (glyph, height_spaces) in stacked {
-        let baseline_y: f32 = edge_y - GAP_SPACES * space;
-        let left_x: f32 = centre_x - canvas.music_advance(glyph, em) / 2.0;
-        canvas.music(glyph, left_x, baseline_y, em, color)?;
-        edge_y = baseline_y - height_spaces * space;
-    }
-    Ok(edge_y)
+    let baseline_y: f32 = clear_y - GAP_SPACES * space;
+    let left_x: f32 = centre_x - canvas.music_advance(MARCATO_ABOVE, em) / 2.0;
+    canvas.music(MARCATO_ABOVE, left_x, baseline_y, em, color)?;
+    Ok(baseline_y - MARCATO_HEIGHT_SPACES * space)
 }
 
 /// The marks of an element on a rhythm line, all above it, stacked upward
 /// from `clear_y` (the top of its stem and flag): staccato, then the accent
-/// or softer sign, then marcato, then the fermata. The rhythm line's stems
+/// or softer sign, then marcato. The rhythm line's stems
 /// always go up, so this is the stem side. Returns the top of the highest
 /// mark, or `clear_y` when none is drawn.
 ///
@@ -310,7 +300,7 @@ mod tests {
 
     #[test]
     fn staccato_comes_nearest_the_note_and_marcato_is_not_on_the_notehead_side() {
-        let marks: ElementMarks = ElementMarks::new(AccentLevel::Accent, true, false, false);
+        let marks: ElementMarks = ElementMarks::new(AccentLevel::Accent, true, false);
         let list: Vec<NoteheadSideMark> = notehead_side_marks(marks);
         assert!(matches!(
             list[0],
@@ -326,7 +316,7 @@ mod tests {
                 ..
             }
         ));
-        let marcato: ElementMarks = ElementMarks::new(AccentLevel::Marcato, false, false, false);
+        let marcato: ElementMarks = ElementMarks::new(AccentLevel::Marcato, false, false);
         assert!(notehead_side_marks(marcato).is_empty());
     }
 }

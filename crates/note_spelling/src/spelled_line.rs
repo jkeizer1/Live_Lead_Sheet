@@ -326,6 +326,9 @@ mod tests {
             vocabulary::rhythm_pattern::AccentLevel::Accent
         );
         assert!(elements[2].tied_to_next);
-        assert!(elements[3].marks.fermata());
+        assert_eq!(
+            elements[3].marks.accent(),
+            vocabulary::rhythm_pattern::AccentLevel::Marcato
+        );
     }
 }

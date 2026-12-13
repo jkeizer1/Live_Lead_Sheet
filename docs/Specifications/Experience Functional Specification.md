@@ -94,7 +94,7 @@ are for parts a musician plays (later, EFS-3.8); mixed clefs within a
 track are not needed.
 
 **EFS-1.5c Marks.** Accent, marcato (a strong accent), softer, still
-softer, staccato, legato and fermata marks (EFS-3.5, EFS-3.6) are drawn
+softer, staccato and legato marks (EFS-3.5, EFS-3.6) are drawn
 on the element that carries them, in the rhythm line and on the pitch
 staff: softer and still softer as `<` and `<<` signs, the others as in
 standard notation.
@@ -324,7 +324,7 @@ transport, cue control (EFS-4), and meter control (a line of a section, EFS-2.2a
 because Timing Clock, Start, Continue and Stop carry none; each song has
 exactly one. Deferred: a musician voice
 (a part composed for a person to read, in the clef of that instrument,
-sending no MIDI; a fermata is drawn, never obeyed by the clock), and an automation control track (continuous controller curves, such as a filter
+sending no MIDI), and an automation control track (continuous controller curves, such as a filter
 sweep or a crescendo).
 
 **EFS-3.9 Pitch.** A song's pitches are staff pitches in the track's clef

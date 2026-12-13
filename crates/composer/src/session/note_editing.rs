@@ -65,7 +65,7 @@ impl Session {
     }
 
     /// Whether the question about leaving a held bar is open: then X cuts,
-    /// D drops and Esc keeps editing.
+    /// U undoes the changes to the bar and Esc keeps editing.
     #[must_use]
     pub fn leave_question_open(&self) -> bool {
         self.leave.is_some()
@@ -244,7 +244,7 @@ impl Session {
     pub(super) fn note_command(&mut self, command: Command) {
         self.drop_preview();
         if self.mode != Mode::SectionEditor
-            && !matches!(command, Command::HeldCut | Command::HeldDrop)
+            && !matches!(command, Command::HeldCut | Command::HeldUndo)
         {
             self.say(
                 MessageKind::Problem,
@@ -306,7 +306,7 @@ impl Session {
                 );
             }
             Command::HeldCut => self.settle_held(true),
-            Command::HeldDrop => self.settle_held(false),
+            Command::HeldUndo => self.settle_held(false),
             other => self.bar_command(other),
         }
     }
@@ -528,7 +528,7 @@ impl Session {
         self.say(
             MessageKind::Problem,
             format!(
-                "{held}. X cuts the notes past its end, D drops the changes to the bar, Esc \
+                "{held}. X cuts the notes past its end, U undoes the changes to the bar, Esc \
                  keeps editing."
             ),
         );
@@ -542,7 +542,7 @@ impl Session {
         }
         if self.leave.is_some() {
             match command {
-                Command::HeldCut | Command::HeldDrop => return false,
+                Command::HeldCut | Command::HeldUndo => return false,
                 Command::Cancel => {
                     self.leave = None;
                     self.say(
@@ -561,7 +561,7 @@ impl Session {
         false
     }
 
-    /// X or D, asked when leaving a held bar: the notes past the end of
+    /// X or U, asked when leaving a held bar: the notes past the end of
     /// each over full bar cut off, or each over full bar back as read. Then
     /// what was waiting is done.
     fn settle_held(&mut self, cut: bool) {
@@ -610,7 +610,7 @@ impl Session {
         let what: &str = if cut {
             "Notes past the bar's end cut"
         } else {
-            "Changes to the over full bar dropped"
+            "Changes to the over full bar undone"
         };
         if work == held.original {
             self.held = None;

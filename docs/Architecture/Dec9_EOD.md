@@ -50,7 +50,7 @@ and decided the conflicts below.
 ## 2. What the inventory found, in short
 
 - **Not rendered at all:** softer and still softer (`<`, `<<`), legato
-  slur, fermata (on a note and on a rest), the dynamics line (levels and
+  slur, the dynamics line (levels and
   hairpins), cues (on a cue control track, and those sent to a voice
   track), tempo marks and ramps, repeat signs (the bars are written out in
   play order with no signs: the gap named on Dec 7).
@@ -64,7 +64,7 @@ and decided the conflicts below.
   redundant `loco` or `+8va` draws nothing.
 - **Correct:** a chord's octave shift in its brackets (`vi[+P8]`).
 - **Edits:** every element mark has its key, and the Cheat Sheet matches
-  the code. Softer, legato, fermata and repeat signs are edited blind
+  the code. Softer, legato and repeat signs are edited blind
   today. Dynamics, cues and tempo marks have no key; their lines cannot be
   selected in F3. `/` is composed only by typing it with E.
 - **Found by the same rule, outside the marks list** (code reading, not yet
@@ -101,7 +101,7 @@ that depends on one until he has decided it.
         stating it. Don't waste my time with unamed references !! You do it 
        throughout this document.
        And look at EFS-1.5c: "EFS-1.5c Marks. Accent, Marcato (meaining strong accent),
-       staccato, legato and fermata marks (EFS-3.5, EFS-3.6) are drawn as in standard
+       staccato and legato marks (EFS-3.5, EFS-3.6) are drawn as in standard
        notation on the element that carries them, in the rhythm line and on the pitch staff."
        There is no conflict here - the complete list of marks is in SONG NOTATION,
        why would you confuse an example list with the exhaustive list in THE 
@@ -109,7 +109,7 @@ that depends on one until he has decided it.
     6.  These points 1..4 are in reference to "This
         contradicts Song Notation section 3 ("no sign on the staff", and the
         table's "On the staff: nothing") and EFS-1.5c, which lists only accent,
-        marcato, staccato, legato and fermata. The LilyPond export may still
+        marcato, staccato and legato. The LilyPond export may still
         leave them out. Open: which sign. Standard notation has none for one
         softer note; the closest is SMuFL's unstress sign (articUnstressAbove,
         U+E4B8). The second level needs a sign visibly different from the first.
@@ -164,7 +164,7 @@ From the CSV's priority column; Jim may reorder.
 
 1. Repeat signs drawn once, with signs and play count (R1, R2).
 2. Softer and still softer (A3, A4).
-3. Legato slur and fermata (A6 to A8).
+3. Legato slur (A6).
 4. Ties (T1, T2).
 5. Accent, marcato and staccato as glyphs, placed at the note (A1, A2, A5).
 6. Dynamics line (D1 to D3).
@@ -213,14 +213,14 @@ symbol still reaches its command.
   `crates/composer/src/session/edit_tests.rs`; only staccato among the
   element marks has its own test.
 - **Glyphs:** the atlas (`crates/atlas_tool/src/glyph_list.rs`,
-  `MUSIC_GLYPHS`) holds no articulation, fermata, dynamic or repeat glyph.
+  `MUSIC_GLYPHS`) holds no articulation, dynamic or repeat glyph.
   Adding them means extending the list and regenerating
   `assets/atlas/glyphs.pgm` and `glyphs.txt` with `atlas_tool` (no new
   crate). Codepoints checked on the SMuFL tables today: articAccentAbove
   U+E4A0, articStaccatoAbove U+E4A2, articTenutoAbove U+E4A4,
   articMarcatoAbove U+E4AC, articStressAbove U+E4B6, articUnstressAbove
-  U+E4B8, articSoftAccentAbove U+ED40 (supplement), fermataAbove U+E4C0,
-  fermataBelow U+E4C1, repeatLeft U+E040, repeatRight U+E041, repeatDots
+  U+E4B8, articSoftAccentAbove U+ED40 (supplement), repeatLeft U+E040,
+  repeatRight U+E041, repeatDots
   U+E043, dynamicPiano U+E520, dynamicMezzo U+E521, dynamicForte U+E522.
   SMuFL advises drawing repeat barlines and hairpins with lines (repeat
   dots as a glyph), not the precomposed glyphs. Each glyph's "Below" form

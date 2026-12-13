@@ -65,8 +65,6 @@ pub enum MarkKey {
     Staccato,
     /// `_`
     Legato,
-    /// `^`
-    Fermata,
     /// `~`
     Tie,
 }
@@ -231,16 +229,41 @@ pub fn fit_bar(work: &mut WorkLine, bar_index: usize, kept: Option<usize>) -> Re
 
 /// A copy of element `index` (what it plays, its length, its marks and its
 /// tie) after it, or before it; the notes after it move later, taking the
-/// time from the rests at the end of the bar. Returns the copy's index.
+/// time from the rests at the end of the bar. The copy after a bar's last
+/// element goes at the start of the next bar; the copy before a bar's
+/// first element goes at the end of the bar before (Editor Keys Cheat
+/// Sheet, `"` Left and `"` Right). Returns the copy's index.
 ///
 /// # Errors
 ///
-/// When nothing is selected, or the bar cannot be fitted.
+/// When nothing is selected, the bar the copy goes into does not exist, or
+/// the bar cannot be fitted.
 pub fn insert_copy(work: &mut WorkLine, index: usize, before: bool) -> Result<usize, String> {
     let (bar_index, place) = work
         .locate(index)
         .ok_or_else(|| String::from("no note is selected"))?;
     let copy: WrittenElement = work.bars[bar_index][place].written.clone();
+    if before && place == 0 {
+        let previous: usize = bar_index
+            .checked_sub(1)
+            .ok_or_else(|| String::from("there is no bar before this one for the copy"))?;
+        return insert_at_bar_end(work, previous, copy);
+    }
+    if !before && place + 1 == work.bars[bar_index].len() {
+        let next: usize = bar_index + 1;
+        if next >= work.bars.len() {
+            return Err(String::from("there is no bar after this one for the copy"));
+        }
+        work.bars[next].insert(
+            0,
+            WorkElement {
+                written: copy,
+                origin: None,
+            },
+        );
+        fit_bar(work, next, Some(0))?;
+        return Ok(work.index_of(next, 0));
+    }
     let new_place: usize = if before { place } else { place + 1 };
     work.bars[bar_index].insert(
         new_place,
@@ -251,6 +274,53 @@ pub fn insert_copy(work: &mut WorkLine, index: usize, before: bool) -> Result<us
     );
     fit_bar(work, bar_index, Some(new_place.max(place)))?;
     Ok(work.index_of(bar_index, new_place))
+}
+
+/// `copy` as the last element of bar `bar_index`, ending where the bar
+/// ends. The rests after the bar's last note give it its time, and what is
+/// left of them is written again on the beat before it; when they are too
+/// short, the copy goes after them and the bar is over full, held in the
+/// editor. Returns the copy's index.
+fn insert_at_bar_end(
+    work: &mut WorkLine,
+    bar_index: usize,
+    copy: WrittenElement,
+) -> Result<usize, String> {
+    let length_ticks: u64 = work.bar_lengths_ticks[bar_index];
+    let copy_ticks: u64 = copy.length_ticks;
+    let start: usize = end_rests_start(&work.bars[bar_index], None);
+    let end_rests_ticks: u64 = work.bars[bar_index][start..]
+        .iter()
+        .map(|element: &WorkElement| element.written.length_ticks)
+        .sum();
+    if end_rests_ticks >= copy_ticks {
+        // A rest is written in the octave in force where it stands.
+        let octave: i8 = work.bars[bar_index]
+            .get(start)
+            .or_else(|| {
+                start
+                    .checked_sub(1)
+                    .and_then(|before| work.bars[bar_index].get(before))
+            })
+            .map_or(0, |element: &WorkElement| {
+                element.written.octave_shift_octaves
+            });
+        work.bars[bar_index].truncate(start);
+        // The rests left run from the last note's end to where the copy
+        // starts: ticks = bar − copy.
+        let from_ticks: u64 = work.filled_ticks(bar_index);
+        let to_ticks: u64 = length_ticks - copy_ticks;
+        if to_ticks > from_ticks {
+            let meter: TimeSignature = work.bar_meters[bar_index];
+            work.bars[bar_index].extend(rests(meter, from_ticks, to_ticks, octave)?);
+        }
+    }
+    work.bars[bar_index].push(WorkElement {
+        written: copy,
+        origin: None,
+    });
+    let last_place: usize = work.bars[bar_index].len() - 1;
+    Ok(work.index_of(bar_index, last_place))
 }
 
 /// Whether element `index` is one of the rests after the last note of its
@@ -334,27 +404,22 @@ pub fn clear_broken_ties(work: &mut WorkLine) {
 
 /// A mark set on every selected note, or taken off every one when each
 /// has it. The level marks go round instead: none, the mark, its stronger
-/// form, none, taking the next step from the first selected note. A rest
-/// takes only a fermata.
+/// form, none (`>`: accent, marcato; `<`: softer, still softer), taking the
+/// next step from the first selected note. A rest takes no mark.
 ///
 /// # Errors
 ///
-/// When no selected element can take the mark.
+/// When no selected element is a note.
 pub fn toggle_mark(work: &mut WorkLine, range: NoteRange, mark: MarkKey) -> Result<(), String> {
-    let takes = |written: &WrittenElement| -> bool {
-        mark == MarkKey::Fermata || written.sound != WrittenSound::Rest
-    };
     let chosen: Vec<usize> = range
         .indices()
         .filter(|index| {
             work.element(*index)
-                .is_some_and(|element| takes(&element.written))
+                .is_some_and(|element| element.written.sound != WrittenSound::Rest)
         })
         .collect();
     let Some(&first) = chosen.first() else {
-        return Err(String::from(
-            "a rest takes no mark but a fermata (^). Select a note",
-        ));
+        return Err(String::from("a rest takes no mark. Select a note"));
     };
     let has = |written: &WrittenElement| -> bool {
         let marks: ElementMarks = written.marks;
@@ -362,7 +427,6 @@ pub fn toggle_mark(work: &mut WorkLine, range: NoteRange, mark: MarkKey) -> Resu
             MarkKey::Accent | MarkKey::Soft => false,
             MarkKey::Staccato => marks.staccato(),
             MarkKey::Legato => marks.legato(),
-            MarkKey::Fermata => marks.fermata(),
             MarkKey::Tie => written.tied_to_next,
         }
     };
@@ -370,6 +434,7 @@ pub fn toggle_mark(work: &mut WorkLine, range: NoteRange, mark: MarkKey) -> Resu
         work.element(*index)
             .is_some_and(|element| has(&element.written))
     });
+    let on: bool = !all_have;
     let first_level: AccentLevel = work.element(first).map_or(AccentLevel::Normal, |element| {
         element.written.marks.accent()
     });
@@ -389,23 +454,12 @@ pub fn toggle_mark(work: &mut WorkLine, range: NoteRange, mark: MarkKey) -> Resu
         };
         let written: &mut WrittenElement = &mut work.bars[bar_index][place].written;
         let marks: ElementMarks = written.marks;
-        let on: bool = !all_have;
         written.marks = match mark {
-            MarkKey::Accent | MarkKey::Soft => ElementMarks::new(
-                next_level,
-                marks.staccato(),
-                marks.legato(),
-                marks.fermata(),
-            ),
-            MarkKey::Staccato => {
-                ElementMarks::new(marks.accent(), on, marks.legato(), marks.fermata())
+            MarkKey::Accent | MarkKey::Soft => {
+                ElementMarks::new(next_level, marks.staccato(), marks.legato())
             }
-            MarkKey::Legato => {
-                ElementMarks::new(marks.accent(), marks.staccato(), on, marks.fermata())
-            }
-            MarkKey::Fermata => {
-                ElementMarks::new(marks.accent(), marks.staccato(), marks.legato(), on)
-            }
+            MarkKey::Staccato => ElementMarks::new(marks.accent(), on, marks.legato()),
+            MarkKey::Legato => ElementMarks::new(marks.accent(), marks.staccato(), on),
             MarkKey::Tie => marks,
         };
         if mark == MarkKey::Tie {
@@ -423,7 +477,6 @@ pub fn mark_words(mark: MarkKey) -> &'static str {
         MarkKey::Soft => "Softer note",
         MarkKey::Staccato => "Staccato",
         MarkKey::Legato => "Legato",
-        MarkKey::Fermata => "Fermata",
         MarkKey::Tie => "Tie",
     }
 }
@@ -568,7 +621,7 @@ mod tests {
     fn an_inserted_copy_carries_the_tie_and_the_marks() {
         let mut work: WorkLine = bar_of(&[("C", 2), ("C", 2), ("r", 4)]);
         work.bars[0][0].written.tied_to_next = true;
-        work.bars[0][0].written.marks = ElementMarks::new(AccentLevel::Accent, false, false, false);
+        work.bars[0][0].written.marks = ElementMarks::new(AccentLevel::Accent, false, false);
         let copy: usize = insert_copy(&mut work, 0, false).unwrap();
         assert_eq!(copy, 1);
         assert!(work.bars[0][1].written.tied_to_next);
@@ -649,9 +702,17 @@ mod tests {
 
     #[test]
     fn an_insert_with_no_rest_after_it_overfills_the_bar() {
-        let mut work: WorkLine = rest_line();
+        // Two half notes: a copy of the first, after it.
+        let mut work: WorkLine = bar_of(&[("C", 4), ("D", 4)]);
         let copy: usize = insert_copy(&mut work, 0, false).unwrap();
         assert_eq!(copy, 1);
-        assert_eq!(work.over_ticks(0), 4 * QUARTER_TICKS);
+        assert_eq!(work.over_ticks(0), 2 * QUARTER_TICKS);
+    }
+
+    #[test]
+    fn a_copy_past_the_lines_first_or_last_bar_is_refused() {
+        let mut work: WorkLine = rest_line();
+        assert!(insert_copy(&mut work, 0, false).is_err());
+        assert!(insert_copy(&mut work, 0, true).is_err());
     }
 }

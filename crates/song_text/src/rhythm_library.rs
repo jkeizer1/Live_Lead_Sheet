@@ -220,7 +220,6 @@ fn finish_block(
                     placed.marks.accent(),
                     placed.marks.staccato(),
                     placed.marks.legato(),
-                    placed.marks.fermata(),
                 ),
                 placed.tied_to_next,
             ) {

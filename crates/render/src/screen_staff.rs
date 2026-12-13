@@ -1862,7 +1862,8 @@ fn draw_slash(
             rhythm_space,
             colors::text_soft(),
         )?;
-        // A rest carries only a fermata.
+        // A rest carries no mark; drawing them draws nothing, and gives the
+        // top the triplet bracket clears.
         let centre_x: f32 = x + canvas.music_advance(REST_QUARTER, em) / 2.0;
         let marks_top_y: f32 = draw_rhythm_marks(
             canvas,
@@ -2044,8 +2045,8 @@ fn draw_notes(
             space,
             colors::text_soft(),
         )?;
-        // A rest carries only a fermata, above it; a rest stands about a
-        // space and a half either side of its middle.
+        // A rest carries no mark; it stands about a space and a half either
+        // side of its middle, which is what a bracket above clears.
         return Ok(Some(StaffNotes {
             staff_index,
             anchor: MarkAnchor {

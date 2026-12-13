@@ -206,9 +206,6 @@ fn describe_element(element: &RhythmElement, time_signature: TimeSignature) -> S
     if marks.legato() {
         notes.push("legato");
     }
-    if marks.fermata() {
-        notes.push("fermata");
-    }
     if element.tied_to_next() {
         notes.push("tied to the next note");
     }

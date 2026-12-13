@@ -21,7 +21,7 @@ pub enum AccentLevel {
     Normal,
     /// `>`
     Accent,
-    /// `>>`, marcato.
+    /// `^`, marcato.
     Marcato,
     /// `<`, a softer note: a lower velocity and nothing else (Song
     /// Notation, section 3). The studio's word for its velocity is `softer`.
@@ -36,7 +36,6 @@ pub struct ElementMarks {
     accent: AccentLevel,
     staccato: bool,
     legato: bool,
-    fermata: bool,
 }
 
 impl ElementMarks {
@@ -45,21 +44,14 @@ impl ElementMarks {
         accent: AccentLevel::Normal,
         staccato: false,
         legato: false,
-        fermata: false,
     };
 
     #[must_use]
-    pub const fn new(
-        accent: AccentLevel,
-        staccato: bool,
-        legato: bool,
-        fermata: bool,
-    ) -> ElementMarks {
+    pub const fn new(accent: AccentLevel, staccato: bool, legato: bool) -> ElementMarks {
         ElementMarks {
             accent,
             staccato,
             legato,
-            fermata,
         }
     }
 
@@ -78,13 +70,8 @@ impl ElementMarks {
         self.legato
     }
 
-    #[must_use]
-    pub const fn fermata(self) -> bool {
-        self.fermata
-    }
-
-    /// A rest may carry only a fermata.
-    const fn only_fermata(self) -> bool {
+    /// No mark at all: what a rest carries.
+    const fn is_none(self) -> bool {
         matches!(self.accent, AccentLevel::Normal) && !self.staccato && !self.legato
     }
 }
@@ -110,8 +97,8 @@ pub struct RhythmElement {
 impl RhythmElement {
     /// # Errors
     ///
-    /// When the length is zero, when a rest carries a mark other than a
-    /// fermata, or when a rest is tied.
+    /// When the length is zero, when a rest carries a mark, or when a rest
+    /// is tied.
     pub fn new(
         start: ScoreLength,
         length: ScoreLength,
@@ -124,7 +111,7 @@ impl RhythmElement {
                 start_ticks: start.ticks(),
             });
         }
-        if kind == ElementKind::Rest && (!marks.only_fermata() || tied_to_next) {
+        if kind == ElementKind::Rest && (!marks.is_none() || tied_to_next) {
             return Err(RhythmPatternError::RestWithNoteMarks {
                 start_ticks: start.ticks(),
             });
@@ -342,8 +329,8 @@ impl fmt::Display for RhythmPatternError {
             ),
             RhythmPatternError::RestWithNoteMarks { start_ticks } => write!(
                 f,
-                "the rest at {start_ticks} ticks from the pattern's start has a mark that \
-                 only a note can have, or a tie. Only a fermata may stand on a rest"
+                "the rest at {start_ticks} ticks from the pattern's start has a mark or \
+                 a tie; only a note can have them"
             ),
             RhythmPatternError::BarCountNotAllowed { name, bar_count } => write!(
                 f,
@@ -509,23 +496,23 @@ mod tests {
     }
 
     #[test]
-    fn a_rest_takes_only_a_fermata() {
+    fn a_rest_takes_no_mark() {
         let accented_rest = RhythmElement::new(
             ScoreLength::ZERO,
             ScoreLength::from_ticks(QUARTER_TICKS),
             ElementKind::Rest,
-            ElementMarks::new(AccentLevel::Accent, false, false, false),
+            ElementMarks::new(AccentLevel::Accent, false, false),
             false,
         );
         assert!(accented_rest.is_err());
-        let fermata_rest = RhythmElement::new(
+        let plain_rest = RhythmElement::new(
             ScoreLength::ZERO,
             ScoreLength::from_ticks(QUARTER_TICKS),
             ElementKind::Rest,
-            ElementMarks::new(AccentLevel::Normal, false, false, true),
+            ElementMarks::NONE,
             false,
         );
-        assert!(fermata_rest.is_ok());
+        assert!(plain_rest.is_ok());
     }
 
     #[test]

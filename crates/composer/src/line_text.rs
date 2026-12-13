@@ -121,7 +121,7 @@ pub fn value_text(value: NoteValue) -> String {
     format!("{letter}{}", ".".repeat(usize::from(value.dots())))
 }
 
-/// `>`, `>>`, `'`, `_`, `^` and `~`, in the order the notation fixes.
+/// `>`, `>>`, `<`, `<<`, `'`, `_` and `~`, in the order the notation fixes.
 #[must_use]
 pub fn marks_text(marks: ElementMarks, tied_to_next: bool) -> String {
     let mut text: String = String::new();
@@ -137,9 +137,6 @@ pub fn marks_text(marks: ElementMarks, tied_to_next: bool) -> String {
     }
     if marks.legato() {
         text.push('_');
-    }
-    if marks.fermata() {
-        text.push('^');
     }
     if tied_to_next {
         text.push('~');
@@ -406,7 +403,7 @@ mod tests {
     #[test]
     fn every_element_is_written_in_full_and_only_a_chord_repeats_with_the_slash() {
         let mut accented: WrittenElement = plays("C4", QUARTER_TICKS);
-        accented.marks = ElementMarks::new(AccentLevel::Accent, false, false, false);
+        accented.marks = ElementMarks::new(AccentLevel::Accent, false, false);
         let notes: WrittenBar = WrittenBar {
             elements: vec![
                 accented,

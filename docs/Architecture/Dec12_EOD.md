@@ -109,7 +109,7 @@ clippy pedantic clean.
 2. The rest of the F3 marks sprint (Dec 9 handoff, section 4, and `Dec 12
    Inventory.csv`, whose last column says where each row stands; keep the
    inventory as a dated CSV, not Markdown, since it has 17 columns): softer and still softer as `<` `<<` (A3, A4); legato
-   slur and fermata (A6 to A8); ties across barlines and on the rhythm line
+   slur (A6); ties across barlines and on the rhythm line
    (T1, T2); accent, marcato and staccato as glyphs at the note (A1, A2,
    A5); the dynamics line (D1 to D3); tempo marks and ramps (M1, M2); cues
    (Q1, Q2); octave sign placement, and drawing a sign that changes nothing

@@ -32,13 +32,14 @@ use crate::work_music::clef_default;
 pub enum BarChange {
     /// A bar of rests before bar `at`, or after it. Next to a bar inside
     /// repeat signs, the new bar is inside them too, and plays each time
-    /// through (Editor Cheat Sheet, Q12); before a group's first bar it
-    /// stands outside, before the opening sign, unless `into_repeat`: then
-    /// it is inside, and the opening sign moves to it.
+    /// through (Editor Cheat Sheet, Q12). Before a group's first bar, or
+    /// after its last, it is inside only when `inside_at_edge`, and the
+    /// opening or closing sign moves to it; otherwise it stands outside,
+    /// before the opening sign or after the closing one.
     Insert {
         at: usize,
         after: bool,
-        into_repeat: bool,
+        inside_at_edge: bool,
     },
     /// Inside repeat signs too: the bar goes from every time through, and
     /// the signs move to the bars left, or go with the group's last bar.
@@ -467,20 +468,13 @@ fn written_plan(
         BarChange::Insert {
             at,
             after,
-            into_repeat,
+            inside_at_edge,
         } => {
             let anchor: usize = written_of(at)?;
-            // Next to a bar inside repeat signs the new bar is inside them,
-            // except before a group's first bar: there it stands before the
-            // opening sign, so a bar can be put before a passage repeated
-            // from the section's start; B Alt+Ins puts it inside there too.
-            let group: Option<usize> = shape.bars[anchor].repeat_group.filter(|index: &usize| {
-                after || into_repeat || shape.groups[*index].first_bar != anchor
-            });
             WrittenChange::Insert {
                 anchor,
                 after,
-                group,
+                group: insert_group(&shape, anchor, after, inside_at_edge),
             }
         }
         BarChange::Delete { first, last } => {
@@ -531,6 +525,28 @@ fn written_plan(
         shape,
         change: written_change,
     }))
+}
+
+/// The repeat group a bar inserted next to written bar `anchor` joins. Next
+/// to a bar inside repeat signs the new bar is inside them; at the group's
+/// edge (before its first bar, or `after` its last) it is inside only when
+/// `inside_at_edge`, so a bar can also be put before or after a repeated
+/// passage, or between two repeats.
+fn insert_group(
+    shape: &LinePlaces,
+    anchor: usize,
+    after: bool,
+    inside_at_edge: bool,
+) -> Option<usize> {
+    shape.bars[anchor].repeat_group.filter(|index: &usize| {
+        let group: &RepeatGroup = &shape.groups[*index];
+        let at_edge: bool = if after {
+            group.last_bar == anchor
+        } else {
+            group.first_bar == anchor
+        };
+        inside_at_edge || !at_edge
+    })
 }
 
 /// The edits of one line for an insert or delete. A repeat sign stands in

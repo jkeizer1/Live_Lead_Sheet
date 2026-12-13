@@ -22,11 +22,11 @@ track "Cues"
   cue "Go"        destination "SQ-1"  start
   cue "Keys hit"  destination track "Keys"  note 36 velocity 100
 
-# Bars: 1 accent, 2 marcato, 3 softer, 4 still softer, 5 staccato, 6 legato, 7 fermata (on a note and on a rest), 8 marks together.
+# Bars: 1 accent, 2 marcato, 3 softer, 4 still softer, 5 staccato, 6 legato, 7 marks together.
 section "Articulations"
   key C major  meter 4/4  tempo 100 beats/min
-  line "Keys"  | E4:q> G4:q> C5:q> I:q> | E4:q>> G4:q>> C5:q>> I:q>> | E4:q< G4:q< C5:q< I:q< | E4:q<< G4:q<< C5:q<< I:q<< | E4:q' G4:q' C5:q' I:q' | E4:q_ F4:q_ G4:q_ A4:q | C5:h^ r:h^ | C5:q>' C5:q>>_ D5:q E5:q>^ |
-  line "Bass"  | C2:q> E2:q> G2:q> C3:q> | C2:q>> E2:q>> G2:q>> C3:q>> | C2:q< E2:q< G2:q< C3:q< | C2:q<< E2:q<< G2:q<< C3:q<< | C2:q' E2:q' G2:q' C3:q' | C2:q_ D2:q_ E2:q_ F2:q | G2:h^ r:h^ | C2:q>' C2:q>>_ D2:q E2:q>^ |
+  line "Keys"  | E4:q> G4:q> C5:q> I:q> | E4:q>> G4:q>> C5:q>> I:q>> | E4:q< G4:q< C5:q< I:q< | E4:q<< G4:q<< C5:q<< I:q<< | E4:q' G4:q' C5:q' I:q' | E4:q_ F4:q_ G4:q_ A4:q | C5:q>' C5:q>>_ D5:q E5:q> |
+  line "Bass"  | C2:q> E2:q> G2:q> C3:q> | C2:q>> E2:q>> G2:q>> C3:q>> | C2:q< E2:q< G2:q< C3:q< | C2:q<< E2:q<< G2:q<< C3:q<< | C2:q' E2:q' G2:q' C3:q' | C2:q_ D2:q_ E2:q_ F2:q | C2:q>' C2:q>>_ D2:q E2:q> |
 
 # Bars: 1 a tie inside the bar, 2 into 3 a tie across the barline, 4 a chord tied inside the bar, 5 into 6 a chord tied across the barline.
 section "Ties"

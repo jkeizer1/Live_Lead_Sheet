@@ -1503,7 +1503,7 @@ fn parse_rhythm_element(cursor: &mut Cursor) -> Result<WrittenElement, String> {
         Some(character) => {
             return Err(format!(
                 "'{character}' is not expected here. After a note value come r and dots, \
-                 then marks (> >> < << ' _ ^), then ~ for a tie"
+                 then marks (> >> < << ' _), then ~ for a tie"
             ));
         }
     }
@@ -1593,7 +1593,7 @@ fn parse_song_element(
         Some(character) => {
             return Err(format!(
                 "'{character}' is not expected in \"{element_text}\". Write what it plays, \
-                 then its length, then marks (> >> < << ' _ ^), then ~ for a tie, e.g. C4:q>~"
+                 then its length, then marks (> >> < << ' _), then ~ for a tie, e.g. C4:q>~"
             ));
         }
     }
@@ -1636,16 +1636,13 @@ fn parse_song_element(
     })
 }
 
-/// A rest takes only a fermata, and is never tied.
+/// A rest takes no mark, and is never tied.
 fn check_rest(kind: ElementKind, marks: ElementMarks, tied_to_next: bool) -> Result<(), String> {
     if kind != ElementKind::Rest {
         return Ok(());
     }
     if marks.accent() != AccentLevel::Normal || marks.staccato() || marks.legato() {
-        return Err(String::from(
-            "a rest takes no accent, staccato or legato mark. Only a fermata (^) \
-             may stand on a rest",
-        ));
+        return Err(String::from("a rest takes no mark. Put the mark on a note"));
     }
     if tied_to_next {
         return Err(String::from("a rest cannot be tied. Tie notes, not rests"));
@@ -1895,50 +1892,53 @@ fn parse_note_value(cursor: &mut Cursor) -> Result<u64, String> {
     }
 }
 
-/// `>` `>>` `<` `<<` `'` `_` `^`, each at most once, and only one of the
-/// four that change the level (`>`, `>>`, `<`, `<<`).
+/// `>` `>>` `<` `<<` `'` `_`, each at most once, and only one of the four
+/// that change the level (`>` accent, `>>` marcato, `<`, `<<`). `^` is
+/// not a mark, and is refused with the spelling of marcato.
 fn parse_marks(cursor: &mut Cursor) -> Result<ElementMarks, String> {
     let mut accent: AccentLevel = AccentLevel::Normal;
     let mut staccato: bool = false;
     let mut legato: bool = false;
-    let mut fermata: bool = false;
     loop {
-        match cursor.peek() {
+        let this_level: AccentLevel = match cursor.peek() {
             Some(first @ ('>' | '<')) => {
                 cursor.next();
                 let doubled: bool = cursor.peek() == Some(first);
                 if doubled {
                     cursor.next();
                 }
-                let this_level: AccentLevel = match (first, doubled) {
+                match (first, doubled) {
                     ('>', false) => AccentLevel::Accent,
                     ('>', true) => AccentLevel::Marcato,
                     (_, false) => AccentLevel::Softer,
                     (_, true) => AccentLevel::StillSofter,
-                };
-                if accent != AccentLevel::Normal {
-                    return Err(String::from(
-                        "two level marks on one element. Use one of > >> < <<, not two",
-                    ));
                 }
-                accent = this_level;
+            }
+            Some('^') => {
+                return Err(String::from(
+                    "^ is not a mark. Marcato is written >>, e.g. G4:q>>",
+                ));
             }
             Some('\'') => {
                 cursor.next();
                 staccato = true;
+                continue;
             }
             Some('_') => {
                 cursor.next();
                 legato = true;
-            }
-            Some('^') => {
-                cursor.next();
-                fermata = true;
+                continue;
             }
             _ => break,
+        };
+        if accent != AccentLevel::Normal {
+            return Err(String::from(
+                "two level marks on one element. Use one of > >> < <<, not two",
+            ));
         }
+        accent = this_level;
     }
-    Ok(ElementMarks::new(accent, staccato, legato, fermata))
+    Ok(ElementMarks::new(accent, staccato, legato))
 }
 
 struct Cursor {
@@ -2505,14 +2505,18 @@ mod tests {
 
     #[test]
     fn marks_and_ties_are_read() {
-        let elements: Vec<BarElement> = rhythm("q> q>>' e_ e^~ q").unwrap();
+        let elements: Vec<BarElement> = rhythm("q> q>>' e_ e~ q").unwrap();
         assert_eq!(elements[0].marks.accent(), AccentLevel::Accent);
         assert_eq!(elements[1].marks.accent(), AccentLevel::Marcato);
         assert!(elements[1].marks.staccato());
         assert!(elements[2].marks.legato());
-        assert!(elements[3].marks.fermata());
         assert!(elements[3].tied_to_next);
         assert!(!elements[4].tied_to_next);
+    }
+
+    #[test]
+    fn a_caret_is_not_a_mark() {
+        assert!(error_of("q^ q q q").contains("^ is not a mark"));
     }
 
     #[test]
@@ -2542,7 +2546,7 @@ mod tests {
     #[test]
     fn mistakes_name_what_to_type_instead() {
         assert!(error_of("q q q z").contains("'z' is not a note value"));
-        assert!(error_of("q q qr> q").contains("a rest takes no accent"));
+        assert!(error_of("q q qr> q").contains("a rest takes no mark"));
         assert!(error_of("q q qr~ q").contains("a rest cannot be tied"));
         assert!(error_of("q q q q:C2").contains("A rhythm carries no notes"));
         assert!(error_of("trp (q q q").contains("missing its closing )"));
@@ -2627,11 +2631,11 @@ mod tests {
             error,
             "\"Eb4sx\" has no colon. Write a colon before the length: Eb4:sx"
         );
-        let elements: Vec<BarElement> = song("C5:q> D5:q~ D5:q' I:q^").unwrap();
+        let elements: Vec<BarElement> = song("C5:q> D5:q~ D5:q' I:q>>").unwrap();
         assert_eq!(elements[0].marks.accent(), AccentLevel::Accent);
         assert!(elements[1].tied_to_next);
         assert!(elements[2].marks.staccato());
-        assert!(elements[3].marks.fermata());
+        assert_eq!(elements[3].marks.accent(), AccentLevel::Marcato);
         for bar in ["C4:q D4:~ D4:h", "C4:q D4~ D4:h", "C4:q D4> E4:h"] {
             assert!(song(bar).unwrap_err().contains("has no length"), "{bar}");
         }
