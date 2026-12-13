@@ -7,6 +7,7 @@
 use std::path::PathBuf;
 
 use crate::folder_browser::{BrowserPurpose, BrowserRequest, FolderBrowser};
+use crate::message_log::SaidMessage;
 use crate::session::MessageKind;
 use crate::settings_view::{
     SettingsButton, SettingsCommand, SettingsKey, SettingsOutcome, SettingsSnapshot, SettingsView,
@@ -253,6 +254,8 @@ pub struct Shell {
     /// A message was just copied to the clipboard (shown for a moment).
     copied: bool,
     message: Option<(MessageKind, String)>,
+    /// Everything said since the app last took it, for the message log.
+    said: Vec<SaidMessage>,
 }
 
 impl Default for Shell {
@@ -271,6 +274,7 @@ impl Shell {
             song_open: false,
             copied: false,
             message: None,
+            said: Vec::new(),
         }
     }
 
@@ -317,6 +321,7 @@ impl Shell {
     }
 
     pub fn say(&mut self, kind: MessageKind, text: String) {
+        self.said.push(SaidMessage::new(kind, text.clone()));
         self.message = Some((kind, text));
     }
 
@@ -352,10 +357,11 @@ impl Shell {
         }
     }
 
-    /// What the last settings change said, shown in the dialog.
+    /// What the last settings change said, shown in the dialog. The song's
+    /// session said it, and hands it to the message log itself.
     pub fn settings_say(&mut self, kind: MessageKind, text: String) {
         if let Some(view) = self.settings_mut() {
-            view.say(kind, text);
+            view.show(kind, text);
         }
     }
 
@@ -416,6 +422,8 @@ impl Shell {
     /// Why the folder could not be made; the prompt stays open.
     pub fn new_folder_say(&mut self, text: String) {
         if let Some(Modal::NewFolder(prompt)) = &mut self.modal {
+            self.said
+                .push(SaidMessage::new(MessageKind::Problem, text.clone()));
             prompt.message = Some(text);
         }
     }
@@ -425,11 +433,35 @@ impl Shell {
         self.modal = None;
     }
 
-    /// The new song's folder could not be used: the browser says why.
+    /// The folder could not be listed or used: the browser says why.
     pub fn browser_problem(&mut self, text: String) {
-        if let Some(browser) = self.browser_mut() {
+        if let Some(Modal::Browser(browser)) = &mut self.modal {
+            self.said
+                .push(SaidMessage::new(MessageKind::Problem, text.clone()));
             browser.set_problem(text);
         }
+    }
+
+    /// Everything said since the last call, for the message log, oldest
+    /// first: the messages shown with no song open or on the repair
+    /// screen, and those of the dialogs.
+    pub fn take_said(&mut self) -> Vec<SaidMessage> {
+        if let Some(view) = self.settings_mut() {
+            let said: Vec<SaidMessage> = view.take_said();
+            self.said.extend(said);
+        }
+        std::mem::take(&mut self.said)
+    }
+
+    /// The name of the open dialog, for a logged message.
+    #[must_use]
+    pub fn dialog_name(&self) -> Option<&'static str> {
+        self.modal.as_ref().map(|modal: &Modal| match modal {
+            Modal::Browser(_) => "folder browser",
+            Modal::Confirm(_) => "question",
+            Modal::Settings(_) => "Settings",
+            Modal::NewFolder(_) => "folder name",
+        })
     }
 
     fn new_folder_key(&mut self, key: ShellKey) -> Option<ShellRequest> {
@@ -758,6 +790,11 @@ impl Shell {
     }
 
     fn settings_outcome(&mut self, outcome: SettingsOutcome) -> Option<ShellRequest> {
+        // Taken now, before the outcome may close the dialog with them.
+        if let Some(view) = self.settings_mut() {
+            let said: Vec<SaidMessage> = view.take_said();
+            self.said.extend(said);
+        }
         match outcome {
             SettingsOutcome::Nothing => None,
             SettingsOutcome::Command(command) => Some(ShellRequest::Settings(command)),

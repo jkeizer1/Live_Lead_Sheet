@@ -26,6 +26,7 @@ use crate::edits::{
 };
 use crate::key_signature::{key_by_fifths, transposed_key};
 use crate::library::{Libraries, LibraryRow, LibraryTab};
+use crate::message_log::SaidMessage;
 use crate::note_edits::{LengthKey, MarkKey};
 use crate::session_music::{
     Step, Target, apply_progression, apply_rhythm, bass_from_roots, cycle_accent, is_sampled,
@@ -384,6 +385,11 @@ pub struct Session {
     cursors: [usize; 2],
     message: Option<Message>,
     messages_said_count: u64,
+    /// Everything said since the app last took it, for the message log.
+    said: Vec<SaidMessage>,
+    /// The Section Editor's note on bars written out, as last handed to
+    /// the message log, so it is logged once each time it appears.
+    written_out_noted: Option<String>,
     /// The section and track whose line form change was asked about, so
     /// the next press converts it; any other command forgets it.
     form_change_asked: Option<(String, String)>,
@@ -495,6 +501,8 @@ impl Session {
             staff_bar_width_steps: 0,
             message: None,
             messages_said_count: 0,
+            said: Vec::new(),
+            written_out_noted: None,
             form_change_asked: None,
             mode_before_question: None,
             mode_before_settings: None,
@@ -634,11 +642,81 @@ impl Session {
 
     pub fn say(&mut self, kind: MessageKind, text: String) {
         self.messages_said_count += 1;
+        self.said.push(SaidMessage::new(kind, text.clone()));
         self.message = Some(Message {
             kind,
             text,
             number: self.messages_said_count,
         });
+    }
+
+    /// Everything said since the last call, for the message log, oldest
+    /// first. The Section Editor's note on bars written out is drawn on
+    /// the staff, not said; it is handed on here the first time it shows.
+    pub fn take_said(&mut self) -> Vec<SaidMessage> {
+        let note: Option<SaidMessage> = if self.mode == Mode::SectionEditor {
+            self.timeline()
+                .entries
+                .get(self.selection.entry)
+                .and_then(|entry: &EntryView| entry.bars_as_composed.written_out_note())
+        } else {
+            None
+        };
+        let note_text: Option<String> = note.as_ref().map(|note: &SaidMessage| note.text.clone());
+        if note_text != self.written_out_noted {
+            self.written_out_noted = note_text;
+            self.said.extend(note);
+        }
+        std::mem::take(&mut self.said)
+    }
+
+    /// Where the editor is, for a logged message: the mode, the section,
+    /// the bars and the track selected. Bars count from 1, as on screen.
+    #[must_use]
+    pub fn where_now(&self) -> Vec<String> {
+        let mut lines: Vec<String> = vec![format!(
+            "Screen: {} {}{}",
+            self.mode.key_name(),
+            self.mode.title(),
+            if self.pane == Pane::Library {
+                ", library pane"
+            } else {
+                ""
+            }
+        )];
+        let timeline: &Timeline = self.timeline();
+        if let Some(entry) = timeline.entries.get(self.selection.entry) {
+            let shown_as: &str = if self.composed_section.is_some() {
+                "as composed"
+            } else {
+                "as it plays"
+            };
+            lines.push(format!(
+                "Section: \"{}\" ({shown_as}, entry {} of {}), time through {}",
+                entry.section_name,
+                self.selection.entry + 1,
+                timeline.entries.len(),
+                self.selection.pass_number
+            ));
+            lines.push(format!(
+                "Bars selected: {} to {} of {} as played",
+                self.selection.first_bar + 1,
+                self.selection.last_bar + 1,
+                entry.bar_count()
+            ));
+        }
+        if let Some(track) = timeline.tracks.get(self.selection.track) {
+            lines.push(format!(
+                "Track: \"{}\", elements {} to {} selected",
+                track.name,
+                self.selection.element + 1,
+                self.selection.last_element + 1
+            ));
+        }
+        if let Some(preview) = &self.preview {
+            lines.push(format!("Preview: {}", preview.label));
+        }
+        lines
     }
 
     /// The meter of the selected bars, which the rhythm browser matches.

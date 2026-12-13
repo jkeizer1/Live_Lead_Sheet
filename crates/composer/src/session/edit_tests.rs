@@ -7,6 +7,7 @@ use note_spelling::note_value::BaseValue;
 
 use super::*;
 use crate::library::Libraries;
+use crate::message_log::SaidMessage;
 use crate::note_edits::{LengthKey, MarkKey, NoteRange};
 use crate::session_music::Step;
 
@@ -490,6 +491,39 @@ fn composed_bars_session() -> Session {
     let mut session: Session = Session::new(document, libraries);
     session.handle(Command::SetMode(Mode::SectionEditor));
     session
+}
+
+/// `|% I:w %|` on the keys, `| C2:w | C2:w |` on the bass.
+const LINES_DIFFER: usize = 4;
+
+#[test]
+fn the_written_out_note_goes_to_the_message_log_once_each_time_it_shows() {
+    let mut session: Session = composed_bars_session();
+    session.take_said();
+    select(&mut session, LINES_DIFFER, 0, BASS, 0);
+    let said: Vec<SaidMessage> = session.take_said();
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(
+        said[0].text.contains("have different repeat signs"),
+        "{}",
+        said[0].text
+    );
+    assert_eq!(said[0].hints.len(), 2, "{:?}", said[0].hints);
+    // Still showing: not said again.
+    session.handle(Command::Right);
+    assert_eq!(session.take_said(), Vec::<SaidMessage>::new());
+    // Gone, then back: said again.
+    select(&mut session, ONE_GROUP, 0, BASS, 0);
+    assert_eq!(session.take_said(), Vec::<SaidMessage>::new());
+    select(&mut session, LINES_DIFFER, 0, BASS, 0);
+    assert_eq!(session.take_said().len(), 1);
+    let where_now: Vec<String> = session.where_now();
+    assert_eq!(where_now[0], "Screen: F3 Section Editor");
+    assert!(
+        where_now[1].starts_with("Section: \"Lines differ\""),
+        "{}",
+        where_now[1]
+    );
 }
 
 fn selected(session: &Session) -> (usize, usize, usize) {

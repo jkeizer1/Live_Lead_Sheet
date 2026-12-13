@@ -49,6 +49,9 @@ pub enum HitTarget {
     Repair(RepairTarget),
     /// A message on the screen: a click copies all of it to the clipboard.
     CopyMessage(MessageSource),
+    /// A row of the message list (Ctrl+?), 0 the newest: a click copies
+    /// that message, with its context, to the clipboard.
+    MessageRow(usize),
     /// A cell or a dialog's control in F1 (Arrange Song Sections).
     Arrange(ArrangeTarget),
 }

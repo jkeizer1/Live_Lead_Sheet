@@ -21,6 +21,7 @@ pub mod library;
 pub mod line_bars;
 pub mod line_edit;
 pub mod line_text;
+pub mod message_log;
 pub mod new_song;
 pub mod note_edits;
 pub mod pitch_moves;

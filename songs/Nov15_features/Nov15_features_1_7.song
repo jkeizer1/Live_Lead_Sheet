@@ -23,17 +23,16 @@ track "Bass"
 
 track "Beat"
   type mono_voice
-  notes midi_note
+  notes pitched
   clef treble
 
 # 1. GROUPING. 7/8 grouped 2+2+3 eighths: three beats, two short and one long. Played twice.
 #    In 7/8 the beat is an eighth note, so 200 beats/min is a quarter note at 100.
 #    Listen: the bass steps fall on the groups (short, short, long).
 song_composition
-  key C major  meter 7/8 grouping 2+2+3  tempo 400 beats/min
-  "1 grouping"  repeat 0
-  "2 inversions"  repeat 0
-  "3 repeat signs"  repeat 0
+  key C major  meter 7/8 grouping 2+2+3  tempo 130 beats/min
+  "2 inversions"
+  "3 repeat signs"
   "4 F minor"  repeat 2
   "4 F Major"  repeat 2
   "4 euclid B"  repeat 0
@@ -51,24 +50,21 @@ song_composition
   "8e back to slow"  repeat 0
 song_composition_close
 
-section "1 grouping"
-  key C major  meter 7/8  grouping 2+2+3  tempo 400 beats/min
-  line "Keys"  | I:q ii:q V:q.    |
-  line "Bass"  | C2:q D2:q G2:q.  |
-  line "Beat"  | C2:q C2:q C2:e C2:e C2:e  |
-
 # 2. INVERSIONS. The same C chord four ways, then ii7 in third inversion.
 #    Listen: the lowest note of the chord changes: C, E, G, then C7... (ii7 = D F A C: C lowest).
 section "2 inversions"
   key C major  meter 4/4  tempo 100 beats/min
   line "Keys"  | I:w  | I[1stInversion]:w | I[2ndInversion]:w | ii7[3rdInversion +P8]:w |
   line "Bass"  | C2:w | C2:w                 | C2:w                 | C2:w                   |
+  line "Beat"  | C4:q r:q C4:q r:q | C4:q r:q C4:q r:q | C4:q G4:q C4:q G4:q | C4:q C4:q C4:q C4:q |
 
 # 3. REPEAT SIGNS. |% ... %| plays the two bars inside twice: I, IV, V, IV, V, I.
 section "3 repeat signs"
   key C major  meter 4/4  tempo 100 beats/min
   line "Keys"  | I:w   |% IV:w | V:w  %| I:w  |
   line "Bass"  | C2:w  |% F2:w | G2:w %| C2:w |
+  line "Beat"  | C4:q r:q C4:q r:q | C4:q r:q C4:q r:q | C4:q G4:q C4:q G4:q | C4:q C4:q C4:q C4:q |
+               | r:w | r:w |
 
 # 4. EUCLID. Three hits spread over eight steps, then five over eight: Bjorklund's patterns
 #    (x..x..x. and x.xx.xx.). Listen: the Beat track.
@@ -80,6 +76,7 @@ section "4 F minor"
    line "Keys"  sample_source  | I              IV                  |      V[+P8]           I             |
    line "Keys"                | ?:h             ?:h                  |+8va  ?:h          ?:h            |
    line "Bass"  | F2:trp(q q q)  G2:h                | C2:trp(q q q)    F2:q Ab1:q    |
+   line "Beat"  | r:w | r:w |
 
 #   line "Beat"                | C2:q / / /      |  C2: / / C2:trp(e e e)   |
 
@@ -91,6 +88,7 @@ section "4 F Major"
    line "Keys"  sample_source  | I  vi[+P8]                     |      IV          vii°[+P8]          |
    line "Keys"                |  ?:w                       |+8va  ?:h ?:trp(q q q)            |
    line "Bass"  | trp(F2:q A2:q C2:q)  D2:h | Bb2:trp(q q q)    E2:q C1:q    |
+   line "Beat"  | r:w | r:w |
 #   line "Beat"               | C2:q / / /                |  C2: / / C2:trp(e e e)         |
 
 # 4. EUCLID. Three hits spread over eight steps, then five over eight: Bjorklund's patterns

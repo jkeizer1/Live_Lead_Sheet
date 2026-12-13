@@ -1,5 +1,7 @@
 # Live Lead Sheet — Editor Keys
 
+Revision 32 — 12 Dec 2026 (Ctrl+? opens the message list)
+
 Revision 31 — 12 Dec 2026 (B Alt+Ins: a bar before a repeat's first bar, inside the repeat)
 
 Revision 30 — 12 Dec 2026 (F3: B then a key for bars, S then a key for the section, Ctrl+← / → step bars and Ctrl+Shift+← / → select them; bass from roots is Shift+B; Ctrl+Alt+← / →, which Linux Mint takes, no longer used; %, { } and the Alt bar keys removed)
@@ -29,6 +31,7 @@ Revision 22 — 7 Dec 2026 (a new key in the section settings form (S) moves the
 | Change mode | F1 to F5 | Arrange Song Sections, Compose Sections, Section Editor, Song Harmony, Track Harmony |
 | Song and studio settings | F6 | Opens the settings dialog |
 | Menu | F10 | Opens the menu |
+| The program's messages | Ctrl+? (Ctrl and the / key, Shift or not) | Opens the message list from anywhere, over any screen or dialog: the last 10 messages the program said, newest first, each with its time (UTC), where the program was when it was said (screen, song, section, bars and track selected) and any hints of the cause. ↑ / ↓ choose; the chosen one is shown in full under the list. Enter, C or a click on a row copies that message with its context; A copies them all; Esc or Ctrl+? closes |
 | Previous / next section | Ctrl+← / Ctrl+→; in F3, S then ← / → | Between the composition's entries. In the composed view: the previous / next section of F1's sections list, still as composed. In F3, Ctrl+← / → step bars |
 | Play from the selected entry; stop | Space | From the composed view: goes to the first entry that plays the section and plays it; with none, says "Add the section to an entry to play." |
 | Play from the start | Shift+Space | |

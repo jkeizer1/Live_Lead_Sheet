@@ -495,6 +495,7 @@ fn run() -> Result<(), String> {
             (None, false) => Content::Empty,
         },
         &shell,
+        None,
         &play,
         &atlas,
         width_pixels as f32,

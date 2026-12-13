@@ -14,6 +14,7 @@ pub mod screen;
 pub mod screen_form;
 pub mod screen_harmony;
 pub mod screen_library;
+pub mod screen_messages;
 pub mod screen_new_folder;
 pub mod screen_repair;
 pub mod screen_settings;

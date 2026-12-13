@@ -9,6 +9,8 @@ use song_text::line_places::{LinePlaces, RepeatGroup, bar_layout};
 use vocabulary::song::{Song, Track, TrackKind};
 
 use crate::line_edit::{PartInText, bars_texts, parts_of};
+use crate::message_log::SaidMessage;
+use crate::session::MessageKind;
 use crate::song_source::{LineSource, SectionSource};
 
 /// A repeat group as composed: `|%3 … %|`.
@@ -78,10 +80,66 @@ pub enum BarsAsComposed {
     LinesDiffer {
         first_track: String,
         other_track: String,
+        /// For each bar each line plays, which of its bars as composed it
+        /// is (0 the first): how each line's repeat signs play it.
+        first_composed_bar_of_played: Vec<usize>,
+        other_composed_bar_of_played: Vec<usize>,
     },
     /// The song text could not be read for its bars. A song that loads
     /// always can be; the reason is kept so the screen can say it.
     Unreadable { reason: String },
+}
+
+impl BarsAsComposed {
+    /// Why the section editor writes the section's bars out, when it
+    /// cannot draw them once, with how each line plays its bars as hints.
+    #[must_use]
+    pub fn written_out_note(&self) -> Option<SaidMessage> {
+        match self {
+            BarsAsComposed::Agreed(_) => None,
+            BarsAsComposed::LinesDiffer {
+                first_track,
+                other_track,
+                first_composed_bar_of_played,
+                other_composed_bar_of_played,
+            } => Some(SaidMessage {
+                kind: MessageKind::Problem,
+                text: format!(
+                    "\"{first_track}\" and \"{other_track}\" have different repeat signs: bars \
+                     written out. Make them the same."
+                ),
+                hints: vec![
+                    played_bars_words(first_track, first_composed_bar_of_played),
+                    played_bars_words(other_track, other_composed_bar_of_played),
+                ],
+            }),
+            BarsAsComposed::Unreadable { reason } => Some(SaidMessage::new(
+                MessageKind::Problem,
+                format!("Bars written out: {reason}."),
+            )),
+        }
+    }
+}
+
+/// `"Keys" plays its 4 bars as 1 2 3 2 3 4`, bars counted from 1.
+fn played_bars_words(track_name: &str, composed_bar_of_played: &[usize]) -> String {
+    let composed_bar_count: usize = composed_bar_of_played
+        .iter()
+        .max()
+        .map_or(0, |last: &usize| last + 1);
+    let played: Vec<String> = composed_bar_of_played
+        .iter()
+        .map(|composed_bar: &usize| (composed_bar + 1).to_string())
+        .collect();
+    let bars_word: &str = if composed_bar_count == 1 {
+        "bar"
+    } else {
+        "bars"
+    };
+    format!(
+        "\"{track_name}\" plays its {composed_bar_count} {bars_word} as {}",
+        played.join(" ")
+    )
 }
 
 /// The bars of `written`, one of the sections of the song `text`, which
@@ -130,6 +188,8 @@ pub fn bars_as_composed(
                     return BarsAsComposed::LinesDiffer {
                         first_track: (*first_track).to_string(),
                         other_track: line.track_name.clone(),
+                        first_composed_bar_of_played: first.played_bars.clone(),
+                        other_composed_bar_of_played: layout.played_bars,
                     };
                 }
             }
@@ -275,12 +335,29 @@ mod tests {
     #[test]
     fn lines_with_different_repeat_signs_are_named() {
         let timeline: Timeline = timeline();
+        let bars: &BarsAsComposed = &entry(&timeline, "Lines differ").bars_as_composed;
+        // |% I %| plays its one bar twice; the bass writes both out.
         assert_eq!(
-            entry(&timeline, "Lines differ").bars_as_composed,
+            *bars,
             BarsAsComposed::LinesDiffer {
                 first_track: String::from("Keys"),
                 other_track: String::from("Bass"),
+                first_composed_bar_of_played: vec![0, 0],
+                other_composed_bar_of_played: vec![0, 1],
             }
+        );
+        let note: SaidMessage = bars.written_out_note().unwrap();
+        assert_eq!(
+            note.text,
+            "\"Keys\" and \"Bass\" have different repeat signs: bars written out. Make them the \
+             same."
+        );
+        assert_eq!(
+            note.hints,
+            vec![
+                String::from("\"Keys\" plays its 1 bar as 1 1"),
+                String::from("\"Bass\" plays its 2 bars as 1 2"),
+            ]
         );
     }
 }

@@ -298,21 +298,6 @@ fn group_pass(timeline: &Timeline, place: TimelinePlace) -> Option<GroupPass> {
     })
 }
 
-/// Why the selected section's bars are written out in the Section Editor,
-/// when they cannot be drawn once.
-fn written_out_note(entry: &EntryView) -> Option<String> {
-    match &entry.bars_as_composed {
-        BarsAsComposed::Agreed(_) => None,
-        BarsAsComposed::LinesDiffer {
-            first_track,
-            other_track,
-        } => Some(format!(
-            "\"{first_track}\" and \"{other_track}\" have different repeat signs: bars written out. Make them the same."
-        )),
-        BarsAsComposed::Unreadable { reason } => Some(format!("Bars written out: {reason}.")),
-    }
-}
-
 /// Draws the view.
 ///
 /// # Errors
@@ -511,10 +496,10 @@ pub fn draw(
         && let Some(note) = timeline
             .entries
             .get(session.selection.entry)
-            .and_then(written_out_note)
+            .and_then(|entry: &EntryView| entry.bars_as_composed.written_out_note())
     {
         canvas.text(
-            &note,
+            &note.text,
             area.left_x_pixels + unit,
             area.bottom_y_pixels - 0.6 * unit,
             1.0 * unit,

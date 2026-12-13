@@ -6,15 +6,17 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use composer::repair::RepairTarget;
+use composer::message_log::{LoggedMessage, MessageList, MessageLog, SaidMessage, TimeOfDay};
+use composer::repair::{Problem, RepairTarget};
 use composer::session::{Command, MessageKind};
 use composer::shell::{Confirmation, MenuCommand, Pending, Shell, ShellKey, ShellRequest};
 use render::canvas::{Frame, HitTarget, MessageSource};
 use render::glyph_atlas::GlyphAtlas;
 use render::renderer::Renderer;
 use render::screen::{Content, PlayView, draw_screen};
+use render::screen_messages::MessageListView;
 use winit::application::ApplicationHandler;
 use winit::dpi::{PhysicalPosition, PhysicalSize};
 use winit::event::{ElementState, KeyEvent, MouseButton, MouseScrollDelta, WindowEvent};
@@ -103,6 +105,10 @@ struct OpenWindow {
     last_click: Option<(Instant, HitTarget)>,
     /// When "Message copied" stops showing.
     copied_until: Option<Instant>,
+    /// The last messages said, from every part of the program.
+    message_log: MessageLog,
+    /// The message list (Ctrl+?), while it is open.
+    message_list: Option<MessageList>,
 }
 
 struct WindowApp {
@@ -149,7 +155,7 @@ impl WindowApp {
         if let Some((kind, text)) = startup.message {
             shell.say(kind, text);
         }
-        Ok(OpenWindow {
+        let mut open_window: OpenWindow = OpenWindow {
             renderer,
             window,
             atlas,
@@ -162,7 +168,11 @@ impl WindowApp {
             modifiers: ModifiersState::empty(),
             last_click: None,
             copied_until: None,
-        })
+            message_log: MessageLog::new(),
+            message_list: None,
+        };
+        open_window.log_repair_problems();
+        Ok(open_window)
     }
 }
 
@@ -170,6 +180,24 @@ fn window_title(song_path: Option<&PathBuf>) -> String {
     match song_path {
         Some(path) => format!("Live Lead Sheet - {}", short_name(path)),
         None => String::from("Live Lead Sheet"),
+    }
+}
+
+/// The time of day for a logged message, or `None` when the computer's
+/// clock reads before 1970 and there is no time to give.
+fn time_of_day_now() -> Option<TimeOfDay> {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .ok()
+        .map(|since_epoch: Duration| TimeOfDay::from_seconds_since_epoch(since_epoch.as_secs()))
+}
+
+/// The line a repair problem is on, as written, for its logged message.
+fn repair_line_words(problem: &Problem) -> String {
+    if problem.line_text.trim().is_empty() {
+        String::from("The line: (blank)")
+    } else {
+        format!("The line: {}", problem.line_text)
     }
 }
 
@@ -261,6 +289,7 @@ impl ApplicationHandler for WindowApp {
                     workspace.housekeeping();
                     workspace.log_new_problem();
                 }
+                open_window.collect_messages();
                 if open_window
                     .copied_until
                     .is_some_and(|until| Instant::now() >= until)
@@ -281,6 +310,19 @@ impl ApplicationHandler for WindowApp {
 impl OpenWindow {
     /// A key press, with the text it typed; true when the program should end.
     fn key(&mut self, code: KeyCode, text: Option<&str>) -> bool {
+        // Ctrl+? (Ctrl with the / key, Shift or not) opens and closes the
+        // message list from anywhere, a dialog or a text field included.
+        if code == KeyCode::Slash && self.modifiers.control_key() {
+            self.message_list = match self.message_list {
+                Some(_) => None,
+                None => Some(MessageList::new()),
+            };
+            return false;
+        }
+        if self.message_list.is_some() {
+            self.message_list_key(code);
+            return false;
+        }
         if self.shell.is_typing() {
             // A dialog's text field: the editing keys go to it, and every
             // other key types what it makes.
@@ -615,16 +657,14 @@ impl OpenWindow {
     }
 
     fn list_into_browser(&mut self, directory: &Path) {
-        let listing: Result<Vec<_>, String> = list_folder(directory);
-        let Some(browser) = self.shell.browser_mut() else {
-            return;
-        };
-        match listing {
+        match list_folder(directory) {
             Ok(entries) => {
-                browser.set_listing(directory.to_path_buf(), entries);
-                self.browser_directory = Some(directory.to_path_buf());
+                if let Some(browser) = self.shell.browser_mut() {
+                    browser.set_listing(directory.to_path_buf(), entries);
+                    self.browser_directory = Some(directory.to_path_buf());
+                }
             }
-            Err(problem) => browser.set_problem(problem),
+            Err(problem) => self.shell.browser_problem(problem),
         }
     }
 
@@ -667,6 +707,7 @@ impl OpenWindow {
                     self.repair = Some(RepairWork::new(source));
                     self.shell.set_can_save(true);
                     self.shell.set_song_open(false);
+                    self.log_repair_problems();
                     self.shell.say(kind, text);
                     return;
                 }
@@ -768,6 +809,121 @@ impl OpenWindow {
         });
     }
 
+    /// A key while the message list is open: it takes every key.
+    fn message_list_key(&mut self, code: KeyCode) {
+        let Some(list) = self.message_list.as_mut() else {
+            return;
+        };
+        let message_count: usize = self.message_log.len();
+        match code {
+            KeyCode::ArrowUp => list.up(),
+            KeyCode::ArrowDown => list.down(message_count),
+            KeyCode::Home => list.select(0, message_count),
+            KeyCode::End => list.select(message_count.saturating_sub(1), message_count),
+            KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::KeyC => {
+                let selected: usize = list.selected();
+                self.copy_logged_message(selected);
+            }
+            KeyCode::KeyA => {
+                if !self.message_log.is_empty() {
+                    let text: String = self.message_log.all_as_text();
+                    self.copy_text(&text);
+                }
+            }
+            KeyCode::Escape => self.message_list = None,
+            _ => {}
+        }
+    }
+
+    /// Copies message `index` of the log (0 the newest), with where the
+    /// program was and the hints of its cause.
+    fn copy_logged_message(&mut self, index: usize) {
+        if let Some(text) = self.message_log.get(index).map(LoggedMessage::as_text) {
+            self.copy_text(&text);
+        }
+    }
+
+    /// Puts `text` on the clipboard and says so for a moment; when it
+    /// cannot, says why.
+    fn copy_text(&mut self, text: &str) {
+        match crate::clipboard::copy(text) {
+            Ok(()) => {
+                self.shell.set_copied(true);
+                self.copied_until = Some(Instant::now() + COPIED_NOTICE);
+            }
+            Err(problem) => self.shell.say(MessageKind::Problem, problem),
+        }
+    }
+
+    /// Hands everything said since the last frame to the message log, with
+    /// where the program is now. Once per frame catches every message,
+    /// since each key or click is followed by one.
+    fn collect_messages(&mut self) {
+        let mut said: Vec<SaidMessage> = match self.workspace.as_mut() {
+            Some(workspace) => workspace.session.take_said(),
+            None => Vec::new(),
+        };
+        said.extend(self.shell.take_said());
+        if said.is_empty() {
+            return;
+        }
+        let context: Vec<String> = self.context_now();
+        let said_at: Option<TimeOfDay> = time_of_day_now();
+        for message in said {
+            self.message_log.add(message, said_at, context.clone());
+        }
+    }
+
+    /// Where the program is, for a logged message: the dialog open, the
+    /// screen, the song and what is selected.
+    fn context_now(&self) -> Vec<String> {
+        let mut lines: Vec<String> = Vec::new();
+        if let Some(dialog) = self.shell.dialog_name() {
+            lines.push(format!("Dialog open: {dialog}"));
+        }
+        match (&self.repair, &self.workspace) {
+            (Some(work), _) => {
+                lines.push(format!("Screen: repair of {}", work.song_path.display()));
+                if let Some(problem) = work.repair.selected_problem() {
+                    lines.push(format!("Problem selected: line {}", problem.line_number));
+                }
+            }
+            (None, Some(workspace)) => {
+                lines.push(format!("Song: {}", workspace.song_path().display()));
+                lines.extend(workspace.session.where_now());
+            }
+            (None, None) => lines.push(String::from("Screen: no song open")),
+        }
+        lines
+    }
+
+    /// Hands each problem of the song being repaired to the message log,
+    /// whole and with its line, since a row of the repair screen may cut
+    /// it short. The first problem ends up at the top.
+    fn log_repair_problems(&mut self) {
+        let Some(work) = self.repair.as_ref() else {
+            return;
+        };
+        let context: Vec<String> = self.context_now();
+        let said_at: Option<TimeOfDay> = time_of_day_now();
+        for problem in work.repair.problems().iter().rev() {
+            let file_name: &str = work
+                .repair
+                .files()
+                .get(problem.file_index)
+                .map_or("", |file| file.file_name.as_str());
+            let mut said: SaidMessage = SaidMessage::new(
+                MessageKind::Problem,
+                format!(
+                    "{file_name} line {}: {}",
+                    problem.line_number, problem.message
+                ),
+            );
+            said.hints.push(repair_line_words(problem));
+            self.message_log.add(said, said_at, context.clone());
+        }
+    }
+
     /// Copies the whole message that was clicked to the clipboard.
     fn copy_message(&mut self, source: MessageSource) {
         let text: Option<String> = match source {
@@ -780,15 +936,8 @@ impl OpenWindow {
                 _ => self.shell.message().map(|(_, text)| text.clone()),
             },
         };
-        let Some(text) = text else {
-            return;
-        };
-        match crate::clipboard::copy(&text) {
-            Ok(()) => {
-                self.shell.set_copied(true);
-                self.copied_until = Some(Instant::now() + COPIED_NOTICE);
-            }
-            Err(problem) => self.shell.say(MessageKind::Problem, problem),
+        if let Some(text) = text {
+            self.copy_text(&text);
         }
     }
 
@@ -832,6 +981,15 @@ impl OpenWindow {
             .last_click
             .is_some_and(|(when, previous)| previous == target && when.elapsed() < DOUBLE_CLICK);
         self.last_click = Some((Instant::now(), target));
+        // The message list lies over everything: a click on a row copies
+        // that message, and a click anywhere else does nothing.
+        if let Some(list) = self.message_list.as_mut() {
+            if let HitTarget::MessageRow(index) = target {
+                list.select(index, self.message_log.len());
+                self.copy_logged_message(index);
+            }
+            return false;
+        }
         if let HitTarget::Shell(shell_target) = target {
             let request: Option<ShellRequest> = self.shell.click(shell_target, double);
             return self.carry_out(request);
@@ -848,7 +1006,10 @@ impl OpenWindow {
             return false;
         };
         let command: Command = match target {
-            HitTarget::Shell(_) | HitTarget::Repair(_) | HitTarget::CopyMessage(_) => return false,
+            HitTarget::Shell(_)
+            | HitTarget::Repair(_)
+            | HitTarget::CopyMessage(_)
+            | HitTarget::MessageRow(_) => return false,
             HitTarget::Arrange(target) => Command::ArrangeClick { target, double },
             HitTarget::Mode(mode) => Command::SetMode(mode),
             HitTarget::LibraryTab(tab) => Command::SetTab(tab),
@@ -901,6 +1062,11 @@ impl OpenWindow {
             return;
         }
         let up: bool = lines > 0.0;
+        // Every message the list holds is in view: nothing to scroll, and
+        // the song underneath stays still.
+        if self.message_list.is_some() {
+            return;
+        }
         if self.shell.wants_keys() {
             // Over a dialog the wheel scrolls its list, three rows a step;
             // the song underneath does not move.
@@ -977,9 +1143,18 @@ impl OpenWindow {
             (None, Some(workspace)) => Content::Song(&workspace.session),
             (None, None) => Content::Empty,
         };
+        let messages: Option<MessageListView<'_>> =
+            self.message_list
+                .as_ref()
+                .map(|list: &MessageList| MessageListView {
+                    log: &self.message_log,
+                    list,
+                    copied: self.shell.copied(),
+                });
         let frame: Frame = draw_screen(
             &content,
             &self.shell,
+            messages.as_ref(),
             &play,
             &self.atlas,
             width_pixels,

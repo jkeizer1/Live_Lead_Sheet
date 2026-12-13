@@ -8,6 +8,7 @@
 use player::studio_configuration::StudioConfiguration;
 use vocabulary::song::{Clef, TrackNotes};
 
+use crate::message_log::SaidMessage;
 use crate::scroll_list::ScrollList;
 use crate::session::MessageKind;
 use crate::song_settings::{CLEFS, TrackType, clef_word};
@@ -218,6 +219,9 @@ pub struct SettingsView {
     following: Option<String>,
     /// What the last change said, in a sentence, until the next key.
     message: Option<(MessageKind, String)>,
+    /// Everything the dialog said since the shell last took it, for the
+    /// message log.
+    said: Vec<SaidMessage>,
     /// The pane the keys go to.
     pane: Pane,
     studio: Option<StudioConfiguration>,
@@ -248,6 +252,7 @@ impl SettingsView {
             picker: None,
             following: None,
             message: None,
+            said: Vec::new(),
             pane: Pane::Song,
             studio: None,
             needs: StudioNeeds::default(),
@@ -377,9 +382,22 @@ impl SettingsView {
             .map(String::as_str)
     }
 
-    /// What the last change said.
-    pub fn say(&mut self, kind: MessageKind, text: String) {
+    /// What the dialog itself says, until the next key; it goes to the
+    /// message log too.
+    fn say(&mut self, kind: MessageKind, text: String) {
+        self.said.push(SaidMessage::new(kind, text.clone()));
         self.message = Some((kind, text));
+    }
+
+    /// Shows what the song's session said of the last change. The session
+    /// hands it to the message log itself, so it is not logged twice.
+    pub fn show(&mut self, kind: MessageKind, text: String) {
+        self.message = Some((kind, text));
+    }
+
+    /// Everything the dialog said since the last call, for the message log.
+    pub fn take_said(&mut self) -> Vec<SaidMessage> {
+        std::mem::take(&mut self.said)
     }
 
     #[must_use]
@@ -422,10 +440,10 @@ impl SettingsView {
     /// Opens the choice of clefs for a voice track.
     fn open_clef_picker(&mut self, track_index: usize) {
         let Some(Some(current)) = self.track_clefs.get(track_index).copied() else {
-            self.message = Some((
+            self.say(
                 MessageKind::Problem,
                 String::from("Only a voice has a clef."),
-            ));
+            );
             return;
         };
         let options: Vec<PickerOption> = CLEFS
@@ -448,10 +466,10 @@ impl SettingsView {
     /// Opens the choice of `notes` for a voice track.
     fn open_notes_picker(&mut self, track_index: usize) {
         let Some(Some(current)) = self.track_notes.get(track_index).copied() else {
-            self.message = Some((
+            self.say(
                 MessageKind::Problem,
                 String::from("Only a voice has notes to choose."),
-            ));
+            );
             return;
         };
         let choices: [TrackNotes; 2] = [TrackNotes::Pitched, TrackNotes::MidiNote];
@@ -496,7 +514,7 @@ impl SettingsView {
                 let option: PickerOption = picker.options[picker.selected].clone();
                 let track_index: usize = picker.track_index;
                 if let Some(reason) = option.refusal {
-                    self.message = Some((MessageKind::Problem, reason));
+                    self.say(MessageKind::Problem, reason);
                     return SettingsOutcome::Nothing;
                 }
                 self.picker = None;
@@ -513,9 +531,9 @@ impl SettingsView {
         }
         // The reason a refused option is refused shows as it is passed over.
         if let Some(picker) = &self.picker
-            && let Some(reason) = &picker.options[picker.selected].refusal
+            && let Some(reason) = picker.options[picker.selected].refusal.clone()
         {
-            self.message = Some((MessageKind::Problem, reason.clone()));
+            self.say(MessageKind::Problem, reason);
         }
         SettingsOutcome::Nothing
     }
@@ -725,10 +743,10 @@ impl SettingsView {
         let (number_text, name_text): (&str, &str) =
             typed.split_once(char::is_whitespace).unwrap_or((typed, ""));
         let Ok(number) = number_text.parse::<u8>() else {
-            self.message = Some((
+            self.say(
                 MessageKind::Problem,
                 String::from("Type the layer's number, then its name, e.g. 2 Inner."),
-            ));
+            );
             return SettingsOutcome::Nothing;
         };
         let name: &str = name_text.trim();
@@ -910,7 +928,7 @@ impl SettingsView {
         match edit {
             Ok(edit) => SettingsOutcome::Command(SettingsCommand::Studio(edit)),
             Err(reason) => {
-                self.message = Some((MessageKind::Problem, reason));
+                self.say(MessageKind::Problem, reason);
                 SettingsOutcome::Nothing
             }
         }

@@ -21,11 +21,12 @@ use composer::timeline::{EntryView, Timeline, TimelinePlace};
 use crate::canvas::{Align, Canvas, Frame, HitTarget, MessageSource, rect};
 use crate::error::RenderError;
 use crate::glyph_atlas::GlyphAtlas;
+use crate::screen_messages::MessageListView;
 use crate::screen_theme as colors;
 use crate::strip_layout::ScreenRect;
 use crate::{
-    screen_form, screen_harmony, screen_library, screen_repair, screen_shell, screen_staff,
-    screen_tracks,
+    screen_form, screen_harmony, screen_library, screen_messages, screen_repair, screen_shell,
+    screen_staff, screen_tracks,
 };
 
 /// What the player is doing, as the app knows it.
@@ -117,7 +118,8 @@ impl ScreenLayout {
 }
 
 /// Draws the whole screen: the song when one is open, else the empty
-/// screen, then the menu bar, then any menu or dialog on top.
+/// screen, then the menu bar, then any menu or dialog on top, and the
+/// message list over all of them when it is open.
 ///
 /// # Errors
 ///
@@ -125,6 +127,7 @@ impl ScreenLayout {
 pub fn draw_screen(
     content: &Content<'_>,
     shell: &Shell,
+    messages: Option<&MessageListView<'_>>,
     play: &PlayView,
     atlas: &GlyphAtlas,
     width_pixels: f32,
@@ -149,6 +152,9 @@ pub fn draw_screen(
         Content::Repair(_) | Content::Empty => None,
     };
     screen_shell::draw_overlays(&mut canvas, &layout, shell, session)?;
+    if let Some(messages) = messages {
+        screen_messages::draw(&mut canvas, &layout, messages)?;
+    }
     Ok(canvas.finish())
 }
 
