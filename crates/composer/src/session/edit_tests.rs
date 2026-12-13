@@ -526,6 +526,44 @@ fn the_written_out_note_goes_to_the_message_log_once_each_time_it_shows() {
     );
 }
 
+#[test]
+fn differing_repeat_signs_refuse_edits_and_play_until_esc_writes_the_bars_out() {
+    let mut session: Session = composed_bars_session();
+    session.say_if_repeat_signs_differ();
+    assert!(
+        session
+            .message()
+            .unwrap()
+            .text
+            .contains("differ in section \"Lines differ\""),
+        "{}",
+        session.message().unwrap().text
+    );
+    assert!(session.play_refusal().is_some());
+    select(&mut session, LINES_DIFFER, 0, BASS, 0);
+    // An edit is refused, and the song is left as it was.
+    let before: String = session.document().text().to_string();
+    session.handle(Command::DeleteNotes { backspace: false });
+    assert!(
+        session
+            .message()
+            .unwrap()
+            .text
+            .starts_with("Press Esc first"),
+        "{}",
+        session.message().unwrap().text
+    );
+    assert_eq!(session.document().text(), before);
+    // Esc replaces the keys' repeat signs with the bars written out.
+    session.handle(Command::Cancel);
+    expect_done(&session);
+    expect_text(&session, "line \"Keys\"  | I:w | I:w |");
+    assert_eq!(session.play_refusal(), None);
+    // The bass's notes can now be edited.
+    session.handle(Command::DeleteNotes { backspace: false });
+    expect_done(&session);
+}
+
 fn selected(session: &Session) -> (usize, usize, usize) {
     (
         session.selection.first_bar,

@@ -20,6 +20,8 @@ use crate::arrange_editor::{
 };
 use crate::arrange_writer::write_arrange_edit;
 use crate::arrangement::{ArrangeRow, SectionRow, arrangement_rows};
+use crate::composed_bars::BarsAsComposed;
+use crate::differing_repeat_signs;
 use crate::edits::{
     duplicate_entry, move_entry, set_entry_key, set_entry_repeat, set_entry_tempo,
     set_section_tempo,
@@ -651,14 +653,14 @@ impl Session {
     }
 
     /// Everything said since the last call, for the message log, oldest
-    /// first. The Section Editor's note on bars written out is drawn on
-    /// the staff, not said; it is handed on here the first time it shows.
+    /// first. The Section Editor's note on differing repeat signs is drawn
+    /// on the staff, not said; it is handed on here the first time it shows.
     pub fn take_said(&mut self) -> Vec<SaidMessage> {
         let note: Option<SaidMessage> = if self.mode == Mode::SectionEditor {
             self.timeline()
                 .entries
                 .get(self.selection.entry)
-                .and_then(|entry: &EntryView| entry.bars_as_composed.written_out_note())
+                .and_then(|entry: &EntryView| entry.bars_as_composed.repeat_signs_note())
         } else {
             None
         };
@@ -668,6 +670,107 @@ impl Session {
             self.said.extend(note);
         }
         std::mem::take(&mut self.said)
+    }
+
+    /// Says which sections have lines whose repeat signs differ, when the
+    /// song has any: called when a song opens.
+    pub fn say_if_repeat_signs_differ(&mut self) {
+        if let Some(message) = differing_repeat_signs::opening_message(&self.composition) {
+            self.messages_said_count += 1;
+            self.message = Some(Message {
+                kind: message.kind,
+                text: message.text.clone(),
+                number: self.messages_said_count,
+            });
+            self.said.push(message);
+        }
+    }
+
+    /// Why Play does nothing, while a section's lines' repeat signs differ.
+    #[must_use]
+    pub fn play_refusal(&self) -> Option<String> {
+        differing_repeat_signs::play_refusal(&self.composition)
+    }
+
+    /// The Section Editor shows a section whose lines' repeat signs differ.
+    fn repeat_signs_differ_here(&self) -> bool {
+        self.mode == Mode::SectionEditor
+            && self
+                .timeline()
+                .entries
+                .get(self.selection.entry)
+                .is_some_and(|entry: &EntryView| {
+                    matches!(entry.bars_as_composed, BarsAsComposed::LinesDiffer { .. })
+                })
+    }
+
+    /// An edit of the section shown while its lines' repeat signs differ
+    /// is refused, and the refusal said: a bar on screen may be a bar
+    /// played again, so an edit there would change bars not seen. Esc
+    /// settles it first.
+    fn refused_while_repeat_signs_differ(&mut self, command: Command) -> bool {
+        if !(self.repeat_signs_differ_here() && self.edits_notes_or_bars(command)) {
+            return false;
+        }
+        self.say(
+            MessageKind::Problem,
+            String::from(
+                "Press Esc first: the lines' repeat signs differ. Esc replaces them with the bars \
+                 written out.",
+            ),
+        );
+        true
+    }
+
+    /// Whether `command` would change the notes or bars of the section
+    /// shown. Copying them changes nothing.
+    fn edits_notes_or_bars(&self, command: Command) -> bool {
+        matches!(
+            command,
+            Command::Commit
+                | Command::ConvertLineForm
+                | Command::BassFromRoots
+                | Command::CycleAccent
+                | Command::ToggleRest
+        ) || (command != Command::CopyNotes && self.as_note_command(command).is_some())
+    }
+
+    /// Esc while the lines' repeat signs differ: every repeat sign in the
+    /// section replaced with the bars written out, so each bar on screen
+    /// is a bar of the song text. Nothing that plays changes.
+    fn write_out_differing_repeat_signs(&mut self) {
+        let Some(section_name) = self
+            .timeline()
+            .entries
+            .get(self.selection.entry)
+            .map(|entry: &EntryView| entry.section_name.clone())
+        else {
+            return;
+        };
+        match differing_repeat_signs::write_out_section_repeat_signs(
+            self.document.text(),
+            self.document.source(),
+            self.document.song(),
+            &section_name,
+        ) {
+            Ok((text, tracks)) => {
+                let quoted: Vec<String> = tracks
+                    .iter()
+                    .map(|track: &String| format!("\"{track}\""))
+                    .collect();
+                self.take(
+                    text,
+                    &format!(
+                        "{} in \"{section_name}\": repeat signs replaced with the bars written out",
+                        quoted.join(", ")
+                    ),
+                );
+            }
+            Err(problem) => self.say(
+                MessageKind::Problem,
+                format!("Repeat signs not replaced: {problem}."),
+            ),
+        }
     }
 
     /// Where the editor is, for a logged message: the mode, the section,
@@ -831,6 +934,9 @@ impl Session {
         if self.held_or_entry_takes(command) {
             return;
         }
+        if self.refused_while_repeat_signs_differ(command) {
+            return;
+        }
         if command == Command::ConvertLineForm {
             self.convert_line_form();
             return;
@@ -954,11 +1060,15 @@ impl Session {
         }
     }
 
-    /// Esc: the preview dropped, or the selection back to one bar and note.
+    /// Esc: the preview dropped; in the Section Editor, on a section whose
+    /// lines' repeat signs differ, the signs replaced with the bars written
+    /// out; else the selection back to one bar and note.
     fn cancel(&mut self) {
         if self.preview.is_some() {
             self.drop_preview();
             self.say(MessageKind::Done, String::from("Preview dropped."));
+        } else if self.repeat_signs_differ_here() {
+            self.write_out_differing_repeat_signs();
         } else {
             self.selection.last_bar = self.selection.first_bar;
             self.selection.last_element = self.selection.element;

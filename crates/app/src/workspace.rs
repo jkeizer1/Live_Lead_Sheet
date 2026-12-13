@@ -480,6 +480,7 @@ impl Workspace {
                     );
                 } else {
                     self.session.reload(text);
+                    self.session.say_if_repeat_signs_differ();
                 }
             }
             Ok(_) => {}
@@ -501,6 +502,12 @@ impl Workspace {
             if let Err(problem) = player.stop() {
                 self.session.say(MessageKind::Problem, problem);
             }
+            return;
+        }
+        // A section whose lines' repeat signs differ is settled in F3
+        // before the song plays.
+        if let Some(refusal) = self.session.play_refusal() {
+            self.session.say(MessageKind::Problem, refusal);
             return;
         }
         let Some(studio) = &self.studio else {

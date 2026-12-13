@@ -1,5 +1,9 @@
 # Live Lead Sheet — Editor, first draft
 
+Revision 17 — 12 Dec 2026 (open question: the grand staff's bass staff cannot be edited on its own)
+
+Revision 16 — 12 Dec 2026 (lines whose repeat signs differ: rendered in red in F3, settled with Esc)
+
 Revision 15 — 12 Dec 2026 (studio pane: each track's velocities, minimum to maximum, with softer and still softer)
 
 Revision 14 — 12 Dec 2026 (B Alt+Ins: a bar inside a repeat, before its first bar)
@@ -139,6 +143,9 @@ entry as wide as it lasts, on a lane coloured by its key, with the playhead
 (Editor Cheat Sheet, "Bars") change every line of the section together; to
 change one line's bars only, copy and paste. Every line must have the same
 repeat signs; where they differ, the bar keys refuse and name the two lines.
+F3 then renders each line's own repeat signs in red, and refuses edits of
+the section's notes and bars, and Play, until Esc replaces the signs with the
+bars written out (EFS-5.12).
 A new bar is rests. A sample source line cannot hold rests, so there a new
 bar is the clef's default note: the section's tonic placed by the clef (Song
 Notation, section 4) on a pitched track, the note on the clef's middle line
@@ -565,3 +572,21 @@ sample source do, and how is it composed?
   beat multiplication or division, some sort of ping pong mode. We could 
   have a march each repeat; OPEN_QUESTION is that the design needs to 
   be establised and written into Song_Notation; DEFERRED.
+
+**OPEN_QUESTION Q11 (2026-12-12 22:50):** How does the musician compose the
+bass staff of a grand-staff track on its own?
+- Context: a grand-staff track has one line of notes. Each element (a note
+  or a chord) is one column spanning both staves, and the renderer puts each
+  note on a staff by its pitch: middle C and up on the treble staff, below
+  middle C on the bass staff.
+- Found: so the selection cannot be on the bass staff alone. A note reaches
+  the bass staff only by its pitch, moved down by octaves or typed as text
+  with E (for example `C3:q`). Both staves always share one rhythm, so a
+  left hand holding a whole note under right-hand quarter notes cannot be
+  composed.
+- Direction: a voice layer per hand on the same track. Song Notation already
+  leaves to the renderer where a voice layer crosses to the other staff of a
+  grand staff.
+- To be settled together with the voice layers gap: voice layers 2 and up
+  are not yet drawn or edited.
+- Raised: Jim, testing the Nov15_features song, 12 Dec 2026.

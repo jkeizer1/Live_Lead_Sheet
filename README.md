@@ -4,7 +4,7 @@ A live lead sheet for improvising: it plays a song (chords, rhythm, bass)
 to MIDI instruments and shows key, meter, chord names and voicings on a
 staff, with the bars ahead in view. See `docs/Concept/Concept Brief.md`.
 
-Revision 24 — 2026-12-12
+Revision 25 — 2026-12-12
 
 ## Requirements
 
@@ -123,7 +123,8 @@ holds nothing but rests (a new section), otherwise in the Section Editor.
 | Tab | Between the main view and the library browser |
 | Up/Down in the library (or the wheel over it) | Browse; each row is shown applied to the selected bars as a preview |
 | Enter / Esc | Apply the preview / drop it (Esc also clears a bar range) |
-| Space | Play from the selected entry, or stop; plays the preview when one is shown. From the composed view, plays the first entry that plays the section (the editors then show that entry), or says "Add the section to an entry to play." |
+| Esc in F3, on a section whose lines' repeat signs differ | Replaces the repeat signs with the bars written out, in every line that has them, so each bar on screen is a bar of the song text; nothing that plays changes, and it is unsaved until Ctrl+S. Until then F3 shows each line's own repeat signs in red on its staff, tints red the bars a line's repeat plays again, and refuses note and bar edits there ("Press Esc first"); the song is not played; and opening the song names the sections in the footer and the message list |
+| Space | Play from the selected entry, or stop; plays the preview when one is shown. From the composed view, plays the first entry that plays the section (the editors then show that entry), or says "Add the section to an entry to play." Refused, with the sections named, while a section's lines' repeat signs differ (Esc in F3 settles it) |
 | Shift+Space, L | Play from the start (leaving the composed view); loop the selected entry |
 | Ctrl+Z, Ctrl+Y | Undo, redo |
 | Ctrl+O | Open a song (the folder browser); asks first when there are unsaved edits |
@@ -145,7 +146,7 @@ Every song and studio that a test uses (the unit tests, the integration tests an
 the test that reads it (`song_file/`, `studio_file/`, `studio_writer/`, `repair/`, `song_settings/`, `sample_source/`,
 `legato_mark/`, `note_spelling/`, `lilypond_export/`, `song_notation_test/`,
 `count_in_and_verse/`, `chord_inversion/`, `layer_merge/`, `dynamics/`,
-`octave_annotation/`, `tempo_change/`, `meter_control/`, `tempo_marks/`, `minor_key/`, `progression_library/`, `function_form/`, `line_places/`, `composer/`, `composed_bars/`, `sender/`). Each file starts with two comment lines: which test reads
+`octave_annotation/`, `tempo_change/`, `meter_control/`, `tempo_marks/`, `minor_key/`, `progression_library/`, `function_form/`, `line_places/`, `composer/`, `composed_bars/`, `differing_repeat_signs/`, `sender/`). Each file starts with two comment lines: which test reads
 it, what case it is, and for a bad file, what the loader must say. A test checks
 exactly what its file says, so edit a copy in `songs/` to experiment, not the
 canonical file.

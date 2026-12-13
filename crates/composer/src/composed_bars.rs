@@ -75,59 +75,73 @@ impl ComposedBars {
 pub enum BarsAsComposed {
     /// Every line of the section has the same bars and repeat signs.
     Agreed(ComposedBars),
-    /// Two lines' repeat signs differ (one composes the bars out that the
-    /// other repeats), so their bars would not line up rendered once.
-    LinesDiffer {
-        first_track: String,
-        other_track: String,
-        /// For each bar each line plays, which of its bars as composed it
-        /// is (0 the first): how each line's repeat signs play it.
-        first_composed_bar_of_played: Vec<usize>,
-        other_composed_bar_of_played: Vec<usize>,
-    },
+    /// The lines' repeat signs differ (one composes the bars out that
+    /// another repeats), so their bars would not line up rendered once.
+    /// Every line's own bars, in the order the section writes them, so
+    /// each line's signs can be shown where it has them.
+    LinesDiffer { lines: Vec<LineBars> },
     /// The song text could not be read for its bars. A song that loads
     /// always can be; the reason is kept so the screen can say it.
     Unreadable { reason: String },
 }
 
+/// One line's bars as composed, with its own repeat signs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LineBars {
+    pub track_name: String,
+    pub bars: ComposedBars,
+}
+
 impl BarsAsComposed {
-    /// Why the section editor writes the section's bars out, when it
-    /// cannot draw them once, with how each line plays its bars as hints.
+    /// The section editor's note when it cannot draw the section's bars
+    /// once: what is wrong and what to press, with how each line plays its
+    /// bars as hints.
     #[must_use]
-    pub fn written_out_note(&self) -> Option<SaidMessage> {
+    pub fn repeat_signs_note(&self) -> Option<SaidMessage> {
         match self {
             BarsAsComposed::Agreed(_) => None,
-            BarsAsComposed::LinesDiffer {
-                first_track,
-                other_track,
-                first_composed_bar_of_played,
-                other_composed_bar_of_played,
-            } => Some(SaidMessage {
-                kind: MessageKind::Problem,
-                text: format!(
-                    "\"{first_track}\" and \"{other_track}\" have different repeat signs: bars \
-                     written out. Make them the same."
-                ),
-                hints: vec![
-                    played_bars_words(first_track, first_composed_bar_of_played),
-                    played_bars_words(other_track, other_composed_bar_of_played),
-                ],
-            }),
+            BarsAsComposed::LinesDiffer { lines } => {
+                let first: &LineBars = lines.first()?;
+                let other: &LineBars = lines
+                    .iter()
+                    .find(|line: &&LineBars| line.bars != first.bars)?;
+                Some(SaidMessage {
+                    kind: MessageKind::Problem,
+                    text: format!(
+                        "\"{}\" and \"{}\" have different repeat signs. Press Esc to replace them \
+                         with the bars written out.",
+                        first.track_name, other.track_name
+                    ),
+                    hints: lines.iter().map(played_bars_words).collect(),
+                })
+            }
             BarsAsComposed::Unreadable { reason } => Some(SaidMessage::new(
                 MessageKind::Problem,
                 format!("Bars written out: {reason}."),
             )),
         }
     }
+
+    /// The bars of the line of `track_name`, when the lines differ.
+    #[must_use]
+    pub fn differing_line(&self, track_name: &str) -> Option<&ComposedBars> {
+        match self {
+            BarsAsComposed::LinesDiffer { lines } => lines
+                .iter()
+                .find(|line: &&LineBars| line.track_name == track_name)
+                .map(|line: &LineBars| &line.bars),
+            BarsAsComposed::Agreed(_) | BarsAsComposed::Unreadable { .. } => None,
+        }
+    }
 }
 
 /// `"Keys" plays its 4 bars as 1 2 3 2 3 4`, bars counted from 1.
-fn played_bars_words(track_name: &str, composed_bar_of_played: &[usize]) -> String {
-    let composed_bar_count: usize = composed_bar_of_played
-        .iter()
-        .max()
-        .map_or(0, |last: &usize| last + 1);
-    let played: Vec<String> = composed_bar_of_played
+fn played_bars_words(line: &LineBars) -> String {
+    let track_name: &str = &line.track_name;
+    let composed_bar_count: usize = line.bars.bar_count();
+    let played: Vec<String> = line
+        .bars
+        .composed_bar_of_played
         .iter()
         .map(|composed_bar: &usize| (composed_bar + 1).to_string())
         .collect();
@@ -151,7 +165,7 @@ pub fn bars_as_composed(
     written: &SectionSource,
     played_bar_count: usize,
 ) -> BarsAsComposed {
-    let mut agreed: Option<(&str, LinePlaces)> = None;
+    let mut lines: Vec<LineBars> = Vec::new();
     for line in &written.lines {
         let Some(track) = song
             .tracks()
@@ -181,39 +195,39 @@ pub fn bars_as_composed(
                 };
             }
         };
-        match &agreed {
-            None => agreed = Some((&line.track_name, layout)),
-            Some((first_track, first)) => {
-                if !same_bars(first, &layout) {
-                    return BarsAsComposed::LinesDiffer {
-                        first_track: (*first_track).to_string(),
-                        other_track: line.track_name.clone(),
-                        first_composed_bar_of_played: first.played_bars.clone(),
-                        other_composed_bar_of_played: layout.played_bars,
-                    };
-                }
-            }
-        }
+        lines.push(LineBars {
+            track_name: line.track_name.clone(),
+            bars: composed_of(&layout),
+        });
     }
-    let Some((_, layout)) = agreed else {
+    let Some(first) = lines.first() else {
         // No line writes bars, so none repeat: each bar is composed once.
         return BarsAsComposed::Agreed(ComposedBars {
             composed_bar_of_played: (0..played_bar_count).collect(),
             repeats: Vec::new(),
         });
     };
-    if layout.played_bars.len() != played_bar_count {
+    // Where the signs stand in each line's text does not matter, only
+    // which bars they repeat and how often.
+    if lines.iter().any(|line: &LineBars| line.bars != first.bars) {
+        return BarsAsComposed::LinesDiffer { lines };
+    }
+    if first.bars.composed_bar_of_played.len() != played_bar_count {
         return BarsAsComposed::Unreadable {
             reason: format!(
                 "section \"{}\" is written with {} bars as played, but was read with {}",
                 written.name,
-                layout.played_bars.len(),
+                first.bars.composed_bar_of_played.len(),
                 played_bar_count
             ),
         };
     }
-    BarsAsComposed::Agreed(ComposedBars {
-        composed_bar_of_played: layout.played_bars,
+    BarsAsComposed::Agreed(first.bars.clone())
+}
+
+fn composed_of(layout: &LinePlaces) -> ComposedBars {
+    ComposedBars {
+        composed_bar_of_played: layout.played_bars.clone(),
         repeats: layout
             .groups
             .iter()
@@ -223,7 +237,7 @@ pub fn bars_as_composed(
                 plays: group.plays,
             })
             .collect(),
-    })
+    }
 }
 
 fn line_layout(text: &str, line: &LineSource) -> Result<LinePlaces, String> {
@@ -340,17 +354,34 @@ mod tests {
         assert_eq!(
             *bars,
             BarsAsComposed::LinesDiffer {
-                first_track: String::from("Keys"),
-                other_track: String::from("Bass"),
-                first_composed_bar_of_played: vec![0, 0],
-                other_composed_bar_of_played: vec![0, 1],
+                lines: vec![
+                    LineBars {
+                        track_name: String::from("Keys"),
+                        bars: ComposedBars {
+                            composed_bar_of_played: vec![0, 0],
+                            repeats: vec![ComposedRepeat {
+                                first_bar: 0,
+                                last_bar: 0,
+                                plays: 2,
+                            }],
+                        },
+                    },
+                    LineBars {
+                        track_name: String::from("Bass"),
+                        bars: ComposedBars {
+                            composed_bar_of_played: vec![0, 1],
+                            repeats: Vec::new(),
+                        },
+                    },
+                ],
             }
         );
-        let note: SaidMessage = bars.written_out_note().unwrap();
+        assert_eq!(bars.differing_line("Bass").unwrap().bar_count(), 2);
+        let note: SaidMessage = bars.repeat_signs_note().unwrap();
         assert_eq!(
             note.text,
-            "\"Keys\" and \"Bass\" have different repeat signs: bars written out. Make them the \
-             same."
+            "\"Keys\" and \"Bass\" have different repeat signs. Press Esc to replace them with \
+             the bars written out."
         );
         assert_eq!(
             note.hints,

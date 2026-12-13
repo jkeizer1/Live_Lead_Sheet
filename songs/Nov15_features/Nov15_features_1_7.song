@@ -61,9 +61,9 @@ section "2 inversions"
 # 3. REPEAT SIGNS. |% ... %| plays the two bars inside twice: I, IV, V, IV, V, I.
 section "3 repeat signs"
   key C major  meter 4/4  tempo 100 beats/min
-  line "Keys"  | I:w   |% IV:w | V:w  %| I:w  |
-  line "Bass"  | C2:w  |% F2:w | G2:w %| C2:w |
-  line "Beat"  | C4:q r:q C4:q r:q | C4:q r:q C4:q r:q | C4:q G4:q C4:q G4:q | C4:q C4:q C4:q C4:q |
+  line "Keys"  | I:w   | IV:w |% V:w  | IV:w %| V:w  | I:w  |
+  line "Bass"  | C2:w  | F2:w |% G2:w | F2:w %| G2:w | C2:w |
+  line "Beat"  | C4:q r:q C4:q r:q | C4:q r:q C4:q r:q |% C4:q G4:q C4:q G4:q | C4:q C4:q C4:q C4:q %|
                | r:w | r:w |
 
 # 4. EUCLID. Three hits spread over eight steps, then five over eight: Bjorklund's patterns

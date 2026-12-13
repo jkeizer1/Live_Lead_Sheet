@@ -1,9 +1,11 @@
 # Live Lead Sheet — Experience Functional Specification
 
+Revision 29 — 12 Dec 2026 (a section whose lines place their repeat signs differently is rendered in red and settled with Esc)
+
 Revision 28 — 12 Dec 2026 (each voice track has a velocity range and a normal velocity; softer and still softer marks; a studio mark velocity applies at normal loudness)
 
 Builds on the Concept Brief, Revision 13, Architecture D-10, D-11 and D-12,
-and Song Notation, Revision 42. Covers
+and Song Notation, Revision 43. Covers
 **V1: the leader** — a chordal song with its own slash rhythm and a bass
 accompaniment, with a beat pulse voice and a control track for phrase cues,
 on one screen. Requirements are in the musician's terms; nothing here chooses a
@@ -474,6 +476,23 @@ what is composed:
 - A repeated passage is rendered once, with its repeat signs, not written
   out bar after bar. While playing, the playhead returns to the start of
   the repeat, and the staff shows which pass is playing (`2 of 4`).
+- A section whose lines place their repeat signs differently, so that
+  one line repeats bars another line writes out in full, cannot be
+  rendered once as composed. On opening or reloading the song, the
+  message line names each such section. The section editor renders it
+  bar by bar as it plays, shows each line's repeat signs in red on that
+  line's staff only, and tints red the bars where a line's repeat plays
+  again (bars that are not in that line's text). Edits of the section's
+  notes and bars are refused with `Press Esc first`; copying, moving the
+  selection and undo still work. The bar keys refuse there as for any
+  lines whose repeat signs differ. Play is refused, naming the sections,
+  until each is settled; stopping always works. Esc in the section editor
+  settles the section: in every line that has repeat signs
+  (`meter_control` lines excepted), it replaces
+  the signs with the bars written out. Nothing that plays changes, every
+  bar on the staff is then a bar of the song file, and editing and
+  playing work again. Esc is an ordinary edit: unsaved until Save, and
+  undo brings the signs back.
 - A function (`trp(...)`, `euclid(...)`, `fitQ(...)` and the others) is
   rendered as its text on the staff, not resolved into the notes it
   plays, which would often need awkward fractional note values. The text

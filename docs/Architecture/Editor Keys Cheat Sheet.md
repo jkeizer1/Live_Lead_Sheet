@@ -1,5 +1,7 @@
 # Live Lead Sheet — Editor Keys
 
+Revision 33 — 12 Dec 2026 (Esc in F3 replaces differing repeat signs with the bars written out; Play refused until then)
+
 Revision 32 — 12 Dec 2026 (Ctrl+? opens the message list)
 
 Revision 31 — 12 Dec 2026 (B Alt+Ins: a bar before a repeat's first bar, inside the repeat)
@@ -33,7 +35,7 @@ Revision 22 — 7 Dec 2026 (a new key in the section settings form (S) moves the
 | Menu | F10 | Opens the menu |
 | The program's messages | Ctrl+? (Ctrl and the / key, Shift or not) | Opens the message list from anywhere, over any screen or dialog: the last 10 messages the program said, newest first, each with its time (UTC), where the program was when it was said (screen, song, section, bars and track selected) and any hints of the cause. ↑ / ↓ choose; the chosen one is shown in full under the list. Enter, C or a click on a row copies that message with its context; A copies them all; Esc or Ctrl+? closes |
 | Previous / next section | Ctrl+← / Ctrl+→; in F3, S then ← / → | Between the composition's entries. In the composed view: the previous / next section of F1's sections list, still as composed. In F3, Ctrl+← / → step bars |
-| Play from the selected entry; stop | Space | From the composed view: goes to the first entry that plays the section and plays it; with none, says "Add the section to an entry to play." |
+| Play from the selected entry; stop | Space | From the composed view: goes to the first entry that plays the section and plays it; with none, says "Add the section to an entry to play." Refused while a section's lines' repeat signs differ (Esc in F3 settles it). |
 | Play from the start | Shift+Space | |
 | Loop the selected entry | L | |
 | Switch between the music and the library | Tab | |
@@ -281,6 +283,7 @@ Either may be left empty, not both. Nothing is written until Accept.
 | Move the selected bars earlier / later | B ← / B → | In every line. In a repeat, inside the repeat; not across a repeat sign |
 | **Repeats** | | |
 | Repeat signs round the selected bars, or off | B R | In every line. F3 draws the bars once, between repeat signs; ←, →, Ctrl+← and Ctrl+→ step through them once, and a selection stops at the closing sign |
+| Settle a section whose lines' repeat signs differ | Esc | Where one line repeats bars that another writes out, F3 shows each line's own repeat signs in red on its staff, and tints red the bars a line's repeat plays again. Note and bar edits there are refused ("Press Esc first"), and the song is not played. Esc replaces the repeat signs with the bars written out, in every line that has them: each bar on screen is then a bar of the song text, and editing works again. Nothing that plays changes; unsaved until Ctrl+S. Opening the song names such sections in the footer |
 | One play fewer / more of the repeat group | B − / B + | A bracket over the repeat, from its opening to its closing sign, shows the plays: ×2, ×3. While playing, the time through (2 of 3) above the opening sign |
 | One play fewer / more of the selected entry | [ / ] | In the composed view no entry is selected: it says so, and that B + / B − change the repeat signs' plays |
 | **Copy** | | |

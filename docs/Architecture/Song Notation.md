@@ -1,5 +1,7 @@
 # Live Lead Sheet — Song Notation
 
+Revision 43 — 12 Dec 2026 (a section's lines place their repeat signs alike; where they differ, the editor asks for the bars written out before editing or playing)
+
 Revision 42 — 12 Dec 2026 (each track's velocity line may give a velocity range, 6 to 121 when not written, with pp and ff at its ends; marks are measured from the velocity in force inside that range; the studio may give all four marks a velocity, used only at mf)
 
 Revision 41 — 12 Dec 2026 (softer and still softer drawn as `<` and `<<`; tempo marks and ramps drawn as in standard engraving)
@@ -916,6 +918,12 @@ key changes, as standard notation requires.
   for `repeat n`: `|%2` is twice and `|%3` three times; with no number
   the bars play twice. There  is no sign for "the previous bar again":
   `/` already plays the previous  note or chord again. 
+  A section's lines should place their repeat signs alike, repeating the
+  same bars the same number of times. Where one line repeats bars that
+  another writes out, the song still reads and plays as written, but the
+  editor asks for the signs to be replaced with the bars written out (Esc
+  in the Section Editor, F3) before that section is edited or the song is
+  played.
 - **Carrying on.** A section may write a `tempo` of its own; it plays
   where an entry asks for it with `use_section_tempo_default`, and in the
   Section Editor (F3), which plays the section as written. Every section

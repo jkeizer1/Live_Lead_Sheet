@@ -147,7 +147,10 @@ impl WindowApp {
         let renderer: Renderer = Renderer::new(&instance, surface, size.width, size.height, &atlas)
             .map_err(|e| e.to_string())?;
         println!("Drawing with {}", renderer.adapter_summary());
-        let workspace: Option<Workspace> = startup.song.map(Workspace::open);
+        let mut workspace: Option<Workspace> = startup.song.map(Workspace::open);
+        if let Some(workspace) = workspace.as_mut() {
+            workspace.session.say_if_repeat_signs_differ();
+        }
         let repair: Option<RepairWork> = startup.repair.map(RepairWork::new);
         let mut shell: Shell = Shell::new();
         shell.set_can_save(workspace.is_some() || repair.is_some());
@@ -692,6 +695,7 @@ impl OpenWindow {
                 workspace
                     .session
                     .say(MessageKind::Done, format!("Opened {}.", short_name(path)));
+                workspace.session.say_if_repeat_signs_differ();
                 self.window
                     .set_title(&window_title(Some(workspace.song_path())));
                 self.workspace = Some(workspace);

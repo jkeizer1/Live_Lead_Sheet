@@ -13,6 +13,7 @@ pub mod chord_moves;
 pub mod chord_symbol;
 pub mod composed_bars;
 pub mod composition_edits;
+pub mod differing_repeat_signs;
 pub mod edits;
 pub mod folder_browser;
 pub mod function_text;

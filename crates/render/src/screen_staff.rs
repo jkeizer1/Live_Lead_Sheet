@@ -153,6 +153,45 @@ struct BarRepeats {
     /// The repeat group the bar is in (an index into the entry's repeats)
     /// and how many times it plays: the bracket over the group spans it.
     in_group: Option<(usize, u32)>,
+    /// The signs are one line's own, and the section's lines differ: they
+    /// are drawn in red, on that line's staff only.
+    differs: bool,
+    /// Where the lines differ: the bar is this line's repeat playing again,
+    /// not a bar written in its text; it is tinted red.
+    replay: bool,
+}
+
+/// The repeat signs of the line of `track_name` at a bar, where the
+/// section's lines differ: each sign where the line's text has it, at the
+/// first time through, and the later times through marked as replays.
+fn line_bar_repeats(timeline: &Timeline, strip_bar: &StripBar, track_name: &str) -> BarRepeats {
+    let Some(line) = timeline
+        .entries
+        .get(strip_bar.entry)
+        .and_then(|entry: &EntryView| entry.bars_as_composed.differing_line(track_name))
+    else {
+        return BarRepeats::default();
+    };
+    let Some(composed_bar) = line.composed_bar_of_played.get(strip_bar.bar) else {
+        return BarRepeats::default();
+    };
+    let first_time: bool = line.first_played_bar(*composed_bar) == Some(strip_bar.bar);
+    BarRepeats {
+        opens: first_time
+            && line
+                .repeats
+                .iter()
+                .any(|repeat: &ComposedRepeat| repeat.first_bar == *composed_bar),
+        closes_after_plays: line
+            .repeats
+            .iter()
+            .find(|repeat: &&ComposedRepeat| repeat.last_bar == *composed_bar)
+            .filter(|_| first_time)
+            .map(|repeat: &ComposedRepeat| repeat.plays),
+        in_group: None,
+        differs: true,
+        replay: !first_time,
+    }
 }
 
 fn bar_repeats(timeline: &Timeline, strip_bar: &StripBar) -> BarRepeats {
@@ -184,6 +223,8 @@ fn bar_repeats(timeline: &Timeline, strip_bar: &StripBar) -> BarRepeats {
                 (repeat.first_bar..=repeat.last_bar).contains(composed_bar)
             })
             .map(|(index, repeat): (usize, &ComposedRepeat)| (index, repeat.plays)),
+        differs: false,
+        replay: false,
     }
 }
 
@@ -496,7 +537,7 @@ pub fn draw(
         && let Some(note) = timeline
             .entries
             .get(session.selection.entry)
-            .and_then(|entry: &EntryView| entry.bars_as_composed.written_out_note())
+            .and_then(|entry: &EntryView| entry.bars_as_composed.repeat_signs_note())
     {
         canvas.text(
             &note.text,
@@ -722,13 +763,33 @@ pub fn draw(
             bar_width,
             header_left: area.left_x_pixels,
         };
+        // Where a section's lines' repeat signs differ, each line shows its
+        // own; elsewhere every line shows the section's.
+        let track_repeats: Vec<BarRepeats> = shown
+            .iter()
+            .zip(&repeats)
+            .map(|(strip_bar, shared): (&StripBar, &BarRepeats)| {
+                let differing: bool = as_composed
+                    && timeline
+                        .entries
+                        .get(strip_bar.entry)
+                        .is_some_and(|entry: &EntryView| {
+                            matches!(entry.bars_as_composed, BarsAsComposed::LinesDiffer { .. })
+                        });
+                if differing {
+                    line_bar_repeats(timeline, strip_bar, &track.name)
+                } else {
+                    *shared
+                }
+            })
+            .collect();
         draw_track(
             canvas,
             &layout,
             timeline,
             &shown,
             &spacings,
-            &repeats,
+            &track_repeats,
             track_index,
             session,
             play,
@@ -1130,10 +1191,38 @@ fn draw_track(
         let opens: bool = repeats
             .get(column)
             .is_some_and(|here: &BarRepeats| here.opens);
+        // Red when either sign at this barline is a differing line's own.
+        let differs: bool = repeats
+            .get(column)
+            .is_some_and(|here: &BarRepeats| here.differs)
+            || column
+                .checked_sub(1)
+                .and_then(|previous: usize| repeats.get(previous))
+                .is_some_and(|before: &BarRepeats| before.differs);
         if closes_before || opens {
-            draw_repeat_barline(canvas, layout, bar_left, closes_before, opens)?;
+            draw_repeat_barline(canvas, layout, bar_left, closes_before, opens, differs)?;
         } else {
             draw_barlines(canvas, layout, bar_left, section_start);
+        }
+        // This line's repeat playing again, where the lines differ: not a
+        // bar of its text, so it is told apart from the bars that are.
+        if repeats
+            .get(column)
+            .is_some_and(|here: &BarRepeats| here.replay)
+        {
+            let bottom: f32 = layout
+                .staves
+                .last()
+                .map_or(layout.top_y, |staff| staff.step_y(-4));
+            canvas.fill(
+                rect(
+                    bar_left,
+                    layout.top_y,
+                    layout.bar_width,
+                    bottom - layout.top_y,
+                ),
+                colors::with_alpha(colors::problem(), 0.12),
+            );
         }
         if key_changes && let Some(key) = entry.key {
             for staff in &layout.staves {
@@ -1202,11 +1291,11 @@ fn draw_track(
     draw_ties_and_slurs(canvas, &placed, right - 0.5 * space, colors::note());
     draw_octave_lines(canvas, layout, timeline, shown, spacings, track_index)?;
     let end_x: f32 = right;
-    if repeats
+    if let Some(last) = repeats
         .last()
-        .is_some_and(|last: &BarRepeats| last.closes_after_plays.is_some())
+        .filter(|last: &&BarRepeats| last.closes_after_plays.is_some())
     {
-        draw_repeat_barline(canvas, layout, end_x, true, false)?;
+        draw_repeat_barline(canvas, layout, end_x, true, false, last.differs)?;
     } else {
         draw_barlines(canvas, layout, end_x, false);
     }
@@ -1217,14 +1306,20 @@ fn draw_track(
 /// engraving defaults, in staff spaces): a thick line at `x`; for a group
 /// closing before `x`, a thin line and the repeat dots to its left; for one
 /// opening after it, the same to its right. Both, back to back, share the
-/// thick line.
+/// thick line. Red where the section's lines' repeat signs differ.
 fn draw_repeat_barline(
     canvas: &mut Canvas<'_>,
     layout: &TrackLayout,
     x: f32,
     closes_before: bool,
     opens: bool,
+    differs: bool,
 ) -> Result<(), RenderError> {
+    let (line_color, dot_color): ([f32; 4], [f32; 4]) = if differs {
+        (colors::problem(), colors::problem())
+    } else {
+        (colors::staff_line(), colors::note())
+    };
     let space: f32 = layout.space;
     let thick: f32 = THICK_BARLINE_SPACES * space;
     // From the thick line's middle to the thin line's middle.
@@ -1241,14 +1336,14 @@ fn draw_repeat_barline(
         sides.push(1.0);
     }
     let mut vertical = |top: f32, bottom: f32| {
-        canvas.line((x, top), (x, bottom), thick, colors::staff_line());
+        canvas.line((x, top), (x, bottom), thick, line_color);
         for side in &sides {
             let thin_x: f32 = x + side * thin_offset;
             canvas.line(
                 (thin_x, top),
                 (thin_x, bottom),
                 THIN_BARLINE_PIXELS,
-                colors::staff_line(),
+                line_color,
             );
         }
     };
@@ -1269,19 +1364,13 @@ fn draw_repeat_barline(
         // A one-line rhythm line takes a dot in the space above and below.
         if let Some(rhythm_y) = layout.rhythm_y {
             for dot_y in [rhythm_y - 0.5 * space, rhythm_y + 0.5 * space] {
-                canvas.music(REPEAT_DOT, dots_x, dot_y, 4.0 * space, colors::note())?;
+                canvas.music(REPEAT_DOT, dots_x, dot_y, 4.0 * space, dot_color)?;
             }
         }
         // The two dots stand in the second and third spaces, drawn from the
         // bottom line.
         for staff in &layout.staves {
-            canvas.music(
-                REPEAT_DOTS,
-                dots_x,
-                staff.step_y(0),
-                4.0 * space,
-                colors::note(),
-            )?;
+            canvas.music(REPEAT_DOTS, dots_x, staff.step_y(0), 4.0 * space, dot_color)?;
         }
     }
     Ok(())

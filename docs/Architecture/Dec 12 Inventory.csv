@@ -1,5 +1,5 @@
 "Dec 12 Inventory — F3 marks to-do list"
-"Revision 5 — 12 Dec 2026"
+"Revision 6 — 12 Dec 2026"
 Step,Key,What it does,Status
 3,none yet,"dynamics levels pp to ff — not drawn, no keys",Not Done
 3,none yet,"crescendo hairpin — not drawn, no keys",Not Done
@@ -13,7 +13,9 @@ Step,Key,What it does,Status
 6,"O, third press",loco — missing where composed,Not Done
 7,none yet,time signature where the meter changes,Not Done
 8,none yet,voice layers 2 and up — not drawn,Not Done
+8,none yet,"grand staff — bass staff not editable on its own: one line, notes split by pitch at middle C, one rhythm for both hands; needs a voice layer per hand (open question in Editor Draft)",Not Done
 9,( wraps; E edits the text,functions shown as their text,Not Done
+10,none yet,"sampled (uncoupled) line in F3 — today an extra staff with its own clef draws the rhythm applied to the source's notes, which breaks the uncoupling and leaves only the start of a track-and-hold visible; should draw two lines only, the rhythm line and the sounding line (notes, chords), each animated by its own playhead. The combined result (rhythm with the sampled values) is a playback concern, drawn as a separate staff in another colour",Not Done
 —,~,"tie inside a bar — curve, away from the stem",Done
 —,~ on the bar's last note,tie across a barline — curve to the next bar's note,Done
 —,_,legato slur over a run — curve over the run,Done
