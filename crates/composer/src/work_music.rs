@@ -14,7 +14,9 @@ use vocabulary::song::{
 
 use crate::apply::{ApplyTarget, played};
 use crate::line_bars::BarHarmony;
-use crate::line_edit::{WorkElement, WorkLine, check_written, line_in_text, write_work_line};
+use crate::line_edit::{
+    LineInText, WorkElement, WorkLine, check_written, line_in_text, write_work_line,
+};
 use crate::line_text::{NoteSpelling, WrittenBar, WrittenElement, WrittenSound};
 use crate::note_edits::{NoteRange, clear_broken_ties};
 use crate::session_music::{
@@ -336,6 +338,35 @@ pub fn write_work(
     original: &WorkLine,
     work: &WorkLine,
 ) -> Result<String, String> {
+    let (new_text, expected): (String, Vec<WrittenBar>) = work_text(target, original, work)?;
+    check_line_reads_as(target, &new_text, &expected)?;
+    Ok(new_text)
+}
+
+/// The song text with the work copy of the target's line written back, and
+/// the bars the line will then read as, not yet read back: for an edit that
+/// changes another line too before the song reads (a sample source).
+///
+/// # Errors
+///
+/// When a bar does not fit, or a change cannot be written element by
+/// element.
+pub(crate) fn work_text(
+    target: &Target<'_>,
+    original: &WorkLine,
+    work: &WorkLine,
+) -> Result<(String, Vec<WrittenBar>), String> {
+    let spelling: NoteSpelling = spelling_for(target.section, target.track);
+    let in_text: LineInText = rhythm_line_in_text(target)?;
+    write_work_line(target.text, &in_text, original, work, spelling)
+}
+
+/// Where the target's line (voice layer 1) is written in its text.
+///
+/// # Errors
+///
+/// When the line is not in the section or cannot be matched to its text.
+pub(crate) fn rhythm_line_in_text(target: &Target<'_>) -> Result<LineInText, String> {
     let section: &Section = target.section;
     let track_name: &str = target.track.name();
     let line: &Line = line_of(section, track_name, FIRST_LAYER).ok_or_else(|| {
@@ -344,8 +375,7 @@ pub fn write_work(
             section.name()
         )
     })?;
-    let spelling: NoteSpelling = spelling_for(section, target.track);
-    let in_text = line_in_text(
+    line_in_text(
         target.text,
         target.source,
         section.name(),
@@ -353,11 +383,7 @@ pub fn write_work(
         line,
         section.bar_meters(),
     )?
-    .ok_or_else(|| format!("could not find the line of \"{track_name}\" in the text"))?;
-    let (new_text, expected): (String, Vec<WrittenBar>) =
-        write_work_line(target.text, &in_text, original, work, spelling)?;
-    check_line_reads_as(target, &new_text, &expected)?;
-    Ok(new_text)
+    .ok_or_else(|| format!("could not find the line of \"{track_name}\" in the text"))
 }
 
 /// Reads `new_text` and checks the target's line there holds `expected`.

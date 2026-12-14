@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 use std::ops::Range;
 
 use song_text::line_places::{BarPlace, LinePlaces, RepeatGroup, bar_layout, line_places};
+use song_text::repeat_signs::{FEWEST_PLAYS, PLAYS_WITHOUT_NUMBER};
 use song_text::rhythm_bar::ElementForm;
 use vocabulary::song::{
     ElementContents, Line, LineRole, Section, Song, Track, TrackKind, VoiceLayerNumber,
@@ -927,10 +928,21 @@ fn line_edits(
             let new_opening: String = match change {
                 BarChange::RepeatPlays { delta, .. } => {
                     let plays: i64 = i64::from(group.plays) + i64::from(delta);
-                    if !(1..=99).contains(&plays) {
-                        return Err(String::from("a repeat group plays from 1 to 99 times"));
+                    if plays < i64::from(FEWEST_PLAYS) {
+                        return Err(String::from(
+                            "a repeat plays at least twice. B % takes the signs off",
+                        ));
                     }
-                    format!("%{plays}")
+                    if plays > 99 {
+                        return Err(String::from("a repeat plays at most 99 times"));
+                    }
+                    // A plain repeat sign plays twice, so twice is written
+                    // without a number, as print does.
+                    if plays == i64::from(PLAYS_WITHOUT_NUMBER) {
+                        String::from("%")
+                    } else {
+                        format!("%{plays}")
+                    }
                 }
                 _ => String::new(),
             };
@@ -1025,6 +1037,39 @@ fn changed_bars(
 
 /// Reads `new_text` and checks every line that writes its lengths holds
 /// what `change` gives.
+/// Which bars of `line`, as played in section `section_name` of `text`,
+/// are written `%`.
+///
+/// # Errors
+///
+/// When the line is not in the text, or its bars cannot be read.
+fn bars_again_in(text: &str, section_name: &str, line: &Line) -> Result<Vec<bool>, String> {
+    let source: SongSource = SongSource::read(text);
+    let written: &LineSource = source
+        .section(section_name)
+        .and_then(|section: &SectionSource| {
+            section.lines.iter().find(|written: &&LineSource| {
+                written.track_name == line.track_name()
+                    && !written.sample_source
+                    && !written.dynamics
+                    && match line.role() {
+                        LineRole::VoiceLayer(layer) => written.layer() == layer.value(),
+                        _ => true,
+                    }
+            })
+        })
+        .ok_or_else(|| {
+            format!(
+                "internal error: the line of \"{}\" is not in the text after the change",
+                line.track_name()
+            )
+        })?;
+    let layout: LinePlaces = bar_layout(&bars_texts(&parts_of(text, written)))?;
+    Ok((0..layout.played_bars.len())
+        .map(|played: usize| layout.is_bar_again(played))
+        .collect())
+}
+
 fn check_section(
     song: &Song,
     section: &Section,
@@ -1071,7 +1116,7 @@ fn check_section(
             ));
         };
         let bars: Vec<WrittenBar> = written_bars_of_line(line, section.bar_meters());
-        let expected: Vec<WrittenBar> = match &played {
+        let mut expected: Vec<WrittenBar> = match &played {
             // A new bar is rests, as played each time through its group.
             Some(played) => played
                 .iter()
@@ -1084,6 +1129,13 @@ fn check_section(
                 .collect::<Result<_, String>>()?,
             None => changed_bars(&bars, change, group),
         };
+        // A bar written `%` plays the bar before it, whichever that now is.
+        let again: Vec<bool> = bars_again_in(new_text, new_section.name(), line)?;
+        for bar_index in 1..expected.len() {
+            if again.get(bar_index) == Some(&true) {
+                expected[bar_index] = expected[bar_index - 1].clone();
+            }
+        }
         check_written(new_line, new_section.bar_meters(), &expected).map_err(|why: String| {
             eprintln!(
                 "The bars were not changed: \"{}\": {why}",

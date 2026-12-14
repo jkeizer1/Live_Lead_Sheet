@@ -2966,6 +2966,51 @@ mod tests {
     }
 
     #[test]
+    fn a_bar_again_plays_the_bar_before() {
+        let song: Song = parse_song(
+            "test.song",
+            include_str!("../../../songs_canonical/song_file/bar_again.song"),
+        )
+        .unwrap();
+        let bar_counts: Vec<u32> = song.sections().iter().map(Section::bar_count).collect();
+        assert_eq!(bar_counts, vec![4, 7, 2]);
+        let keys: Vec<Vec<String>> = contents_of_track(&song, "Keys");
+        assert_eq!(keys[0], vec!["I", "I", "V", "V"]);
+        assert_eq!(keys[1], vec!["I", "IV", "IV", "IV", "IV", "V", "V"]);
+        assert_eq!(keys[2], vec!["I", "I", "I", "I"]);
+        let bass: Vec<Vec<String>> = contents_of_track(&song, "Bass");
+        assert_eq!(bass[0], vec!["C2", "G2", "C2", "G2", "C2", "G2", "D2"]);
+        assert_eq!(bass[1], vec!["C2", "F2", "F2", "F2", "F2", "G2", "G2"]);
+        assert_eq!(bass[2], vec!["C2", "C2"]);
+    }
+
+    #[test]
+    fn a_bar_again_with_no_bar_before_is_refused() {
+        for (text, bar_number) in [
+            (
+                include_str!("../../../songs_canonical/song_file/bar_again_first.song"),
+                1,
+            ),
+            (
+                include_str!("../../../songs_canonical/song_file/bar_again_in_group.song"),
+                2,
+            ),
+            (
+                include_str!("../../../songs_canonical/song_file/bar_again_after_group.song"),
+                4,
+            ),
+        ] {
+            let message: String = repeat_sign_error(text);
+            assert!(
+                message.contains(&format!(
+                    "bar {bar_number}: % has no bar before it here. Write the bar out"
+                )),
+                "{message}"
+            );
+        }
+    }
+
+    #[test]
     fn adjacent_repeat_signs_share_a_bar_line() {
         let song: Song = parse_song(
             "test.song",
@@ -3015,7 +3060,24 @@ mod tests {
         let message: String = repeat_sign_error(include_str!(
             "../../../songs_canonical/song_file/repeat_sign_zero.song"
         ));
-        assert!(message.contains("Use |%2 for twice"), "{message}");
+        assert!(
+            message.contains("bar 2: |%0 plays the bars no times. Write |% to play them twice"),
+            "{message}"
+        );
+    }
+
+    #[test]
+    fn a_repeat_sign_with_one_play_is_refused() {
+        let message: String = repeat_sign_error(include_str!(
+            "../../../songs_canonical/song_file/repeat_sign_once.song"
+        ));
+        assert!(
+            message.contains(
+                "bar 3: |%1 plays the bars only once. Write |% to play them twice, or take the \
+                 repeat signs off to play them once"
+            ),
+            "{message}"
+        );
     }
 
     #[test]

@@ -10,6 +10,7 @@ use vocabulary::transposition::Transposition;
 use super::text_entry::TextEntry;
 use super::{BarInsertPlace, Command, Operator, Session};
 use crate::apply::{ApplyTarget, played};
+use crate::bar_again_edit::bars_again_text;
 use crate::function_text::cycle_octave_annotation;
 use crate::line_edit::{WorkElement, WorkLine, element_text, line_source};
 use crate::line_text::{NoteSpelling, WrittenElement, WrittenSound};
@@ -113,6 +114,13 @@ impl Session {
                     },
                     at,
                 );
+            }
+            Command::BarAgain => {
+                let first: usize = self.selection.first_bar;
+                let last: usize = self.selection.last_bar;
+                self.bars_text_edit("Selected bars play the bar before them again", |target| {
+                    bars_again_text(target, first, last)
+                });
             }
             Command::CopyNotes => self.copy_notes(false),
             Command::CutNotes => self.copy_notes(true),
@@ -363,6 +371,33 @@ impl Session {
                 self.say(MessageKind::Problem, format!("{what}: not done. {why}."));
                 false
             }
+        }
+    }
+
+    /// An edit of the selected line's bars as text (B /, and R on a bar
+    /// written `%`), kept when the song reads it back; the selection stays.
+    pub(super) fn bars_text_edit(
+        &mut self,
+        what: &str,
+        edit: impl FnOnce(&Target<'_>) -> Result<String, String>,
+    ) {
+        if self.held.is_some() {
+            self.say(
+                MessageKind::Problem,
+                String::from(
+                    "A bar is held over full. Make it fit, or press Ctrl+Z, before changing bars.",
+                ),
+            );
+            return;
+        }
+        let selection: super::Selection = self.selection;
+        match self.with_target(edit) {
+            Ok(text) => {
+                self.take(text, what);
+                self.selection = selection;
+                self.clamp_selection();
+            }
+            Err(why) => self.say(MessageKind::Problem, format!("{what}: not done. {why}.")),
         }
     }
 

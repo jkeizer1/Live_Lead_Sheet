@@ -239,6 +239,27 @@ fn bar_text(
     Ok(words.join(" "))
 }
 
+/// One bar's text written on its own, for an edit that writes a whole bar
+/// in place: `octave_in_force_octaves` is the octave in force at its start,
+/// and `/` repeats only a chord of this bar, so the bar reads the same
+/// whatever comes before it.
+///
+/// # Errors
+///
+/// When a length, tie or octave annotation cannot be written.
+pub fn bar_text_in_place(
+    bar_number: usize,
+    bar: &WrittenBar,
+    octave_in_force_octaves: i8,
+    spelling: NoteSpelling,
+) -> Result<String, LineTextError> {
+    let mut carry: Carry = Carry {
+        last_sound: None,
+        octave_shift_octaves: octave_in_force_octaves,
+    };
+    bar_text(bar_number, bar, &mut carry, spelling)
+}
+
 /// Whether `contents` is a chord, which `/` may repeat (Song Notation,
 /// section 4); a note is written again.
 fn is_chord(contents: &ElementContents) -> bool {
@@ -345,31 +366,121 @@ pub fn line_text(
         last_sound: None,
         octave_shift_octaves: 0,
     };
-    let mut bar_texts: Vec<String> = Vec::with_capacity(bars.len());
+    let mut bar_texts: Vec<BarText> = Vec::with_capacity(bars.len());
     for (index, bar) in bars.iter().enumerate() {
-        bar_texts.push(bar_text(index + 1, bar, &mut carry, spelling)?);
+        bar_texts.push(BarText {
+            text: bar_text(index + 1, bar, &mut carry, spelling)?,
+            signs: BarRepeatSigns::NONE,
+        });
     }
     Ok(join_bars(indent, header, &bar_texts))
 }
 
-/// The text lines of a sample source: what each chord or note is, with no
-/// lengths, the chords of a bar sharing it evenly (`| I | IV IV V |`).
-#[must_use]
-pub fn source_text(indent: &str, header: &str, bars: &[Vec<String>]) -> Vec<String> {
-    let bar_texts: Vec<String> = bars.iter().map(|bar: &Vec<String>| bar.join(" ")).collect();
-    join_bars(indent, header, &bar_texts)
+/// How a repeat group's opening sign is written (Song Notation, "Repeat
+/// signs inside a section").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RepeatOpening {
+    /// `|%`: no number, the bars play twice.
+    Unnumbered,
+    /// `|%3`: the total number of times the bars play.
+    Plays(u32),
 }
 
-fn join_bars(indent: &str, header: &str, bar_texts: &[String]) -> Vec<String> {
+/// The repeat signs at the edges of a written bar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BarRepeatSigns {
+    /// A group opens at the bar's start.
+    pub opens: Option<RepeatOpening>,
+    /// A group closes at the bar's end (`%|`).
+    pub closes: bool,
+}
+
+impl BarRepeatSigns {
+    pub const NONE: BarRepeatSigns = BarRepeatSigns {
+        opens: None,
+        closes: false,
+    };
+}
+
+/// One written bar's text and the repeat signs at its edges.
+struct BarText {
+    text: String,
+    signs: BarRepeatSigns,
+}
+
+/// The text lines of a sample source: what each chord or note is, with no
+/// lengths, the chords of a bar sharing it evenly (`| I | IV IV V |`), and
+/// each bar's repeat signs.
+///
+/// # Errors
+///
+/// When `signs` does not give one entry for each bar, which would be a bug.
+pub fn source_text(
+    indent: &str,
+    header: &str,
+    bars: &[Vec<String>],
+    signs: &[BarRepeatSigns],
+) -> Result<Vec<String>, String> {
+    if signs.len() != bars.len() {
+        return Err(format!(
+            "internal error: {} bars of a sample source and repeat signs for {}",
+            bars.len(),
+            signs.len()
+        ));
+    }
+    let bar_texts: Vec<BarText> = bars
+        .iter()
+        .zip(signs)
+        .map(|(bar, signs): (&Vec<String>, &BarRepeatSigns)| BarText {
+            text: bar.join(" "),
+            signs: *signs,
+        })
+        .collect();
+    Ok(join_bars(indent, header, &bar_texts))
+}
+
+/// The bars as text lines, `BARS_PER_TEXT_LINE` to a line. The reader takes
+/// a repeat group within one text line, so a line only breaks outside one.
+/// The signs touch their barline (`|%2 I:w | V:w %|`), as the reader needs.
+fn join_bars(indent: &str, header: &str, bar_texts: &[BarText]) -> Vec<String> {
     let mut text_lines: Vec<String> = Vec::new();
     let continuation_indent: String = format!("{indent}{}", " ".repeat(header.chars().count() + 2));
-    for (chunk_index, chunk) in bar_texts.chunks(BARS_PER_TEXT_LINE).enumerate() {
-        let bars: String = chunk.join(" | ");
-        if chunk_index == 0 {
-            text_lines.push(format!("{indent}{header}  | {bars} |"));
+    let mut bars: String = String::new();
+    let mut bars_in_text_line: usize = 0;
+    let mut inside_group: bool = false;
+    let finish = |bars: &mut String, text_lines: &mut Vec<String>| {
+        bars.push('|');
+        if text_lines.is_empty() {
+            text_lines.push(format!("{indent}{header}  {bars}"));
         } else {
-            text_lines.push(format!("{continuation_indent}| {bars} |"));
+            text_lines.push(format!("{continuation_indent}{bars}"));
         }
+        bars.clear();
+    };
+    for bar in bar_texts {
+        bars.push('|');
+        if let Some(opening) = bar.signs.opens {
+            bars.push('%');
+            if let RepeatOpening::Plays(plays) = opening {
+                bars.push_str(&plays.to_string());
+            }
+            inside_group = true;
+        }
+        bars.push(' ');
+        bars.push_str(&bar.text);
+        bars.push(' ');
+        if bar.signs.closes {
+            bars.push('%');
+            inside_group = false;
+        }
+        bars_in_text_line += 1;
+        if bars_in_text_line >= BARS_PER_TEXT_LINE && !inside_group {
+            finish(&mut bars, &mut text_lines);
+            bars_in_text_line = 0;
+        }
+    }
+    if !bars.is_empty() {
+        finish(&mut bars, &mut text_lines);
     }
     if text_lines.is_empty() {
         text_lines.push(format!("{indent}{header}"));

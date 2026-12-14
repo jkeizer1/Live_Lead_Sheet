@@ -10,8 +10,13 @@
 /// otherwise make a line of thousands of bars; no song needs more.
 const MOST_PLAYS: u32 = 99;
 
-/// Plays of a group when the opening sign carries no number.
-const PLAYS_WITHOUT_NUMBER: u32 = 2;
+/// Plays of a group when the opening sign carries no number: the bars and
+/// once again, as a plain repeat sign in print.
+pub const PLAYS_WITHOUT_NUMBER: u32 = 2;
+
+/// The fewest plays a sign may ask for: the bars and once again. Bars that
+/// play once take no repeat signs.
+pub const FEWEST_PLAYS: u32 = 2;
 
 /// The text of a line's bars with every repeat sign written out.
 ///
@@ -23,7 +28,7 @@ const PLAYS_WITHOUT_NUMBER: u32 = 2;
 ///
 /// A message saying what is wrong with the signs and what to write: a group
 /// opened and not closed, closed and not opened, opened inside another
-/// group, with a number below 1 or above 99, or holding no bars.
+/// group, with a number below 2 or above 99, or holding no bars.
 pub fn write_out_repeat_signs(text: &str) -> Result<String, String> {
     let mut written: String = String::new();
     let mut rest: &str = text;
@@ -38,7 +43,17 @@ pub fn write_out_repeat_signs(text: &str) -> Result<String, String> {
         }
         // Past "|%", or past "%" when the closing sign's "|" is shared.
         let after_open: &str = &from_open[open_length..];
-        let (plays, after_number): (u32, &str) = read_plays(after_open)?;
+        // The group's first bar, as written: one bar after each bar line
+        // before the opening sign, counting a shared bar line once.
+        let barlines_before: usize = text[..text.len() - rest.len() + open_at]
+            .matches('|')
+            .count();
+        let first_bar_number: usize = if open_length == 2 {
+            barlines_before + 1
+        } else {
+            barlines_before
+        };
+        let (plays, after_number): (u32, &str) = read_plays(after_open, first_bar_number)?;
         let Some(close_at) = after_number.find("%|") else {
             return Err(String::from(
                 "a repeat sign |% is opened and not closed. Close the bars to repeat with %|, \
@@ -91,8 +106,9 @@ fn find_opening(text: &str, bar_line_shared: bool) -> Option<(usize, usize)> {
 }
 
 /// The number after an opening `|%` (`|%3`), or two plays when there is
-/// none; and the text after the number.
-fn read_plays(after_open: &str) -> Result<(u32, &str), String> {
+/// none; and the text after the number. `first_bar_number` (1 the first
+/// bar written) names the group in a message.
+fn read_plays(after_open: &str, first_bar_number: usize) -> Result<(u32, &str), String> {
     let digits_end: usize = after_open
         .find(|character: char| !character.is_ascii_digit())
         .unwrap_or(after_open.len());
@@ -101,9 +117,12 @@ fn read_plays(after_open: &str) -> Result<(u32, &str), String> {
         return Ok((PLAYS_WITHOUT_NUMBER, after_number));
     }
     let plays: u32 = digits.parse::<u32>().map_err(|_| too_many(digits))?;
-    if plays < 1 {
-        return Err(String::from(
-            "a repeat sign |%0 plays the bars no times. Use |%2 for twice, or take the bars out",
+    // Repeat signs play the bars again, so at least twice.
+    if plays < FEWEST_PLAYS {
+        let how_often: &str = if plays == 0 { "no times" } else { "only once" };
+        return Err(format!(
+            "bar {first_bar_number}: |%{digits} plays the bars {how_often}. Write |% to play them \
+             twice, or take the repeat signs off to play them once"
         ));
     }
     if plays > MOST_PLAYS {

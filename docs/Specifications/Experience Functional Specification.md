@@ -1,5 +1,9 @@
 # Live Lead Sheet — Experience Functional Specification
 
+Revision 37 — 14 Dec 2026 (no chord symbol over a lead bar written `| % |`)
+
+Revision 36 — 14 Dec 2026 (a bracket spans a repeated passage; its number of plays only from ×3 up)
+
 Revision 35 — 14 Dec 2026 (a hairpin runs to the level it reaches)
 
 Revision 34 — 14 Dec 2026 (rendering moved here from Song Notation: the one-bar repeat sign, tempo marks and ramps, a cue over its voice track's staff; a section's key moved to the other mode)
@@ -491,7 +495,9 @@ what is composed:
 - Every section's staves carry its key signature, the count-in's
   included; the count-in shows the key the song starts in.
 - A repeated passage is rendered once, with its repeat signs, not written
-  out bar after bar. While playing, the playhead returns to the start of
+  out bar after bar. A bracket over it spans the repeated bars from the
+  opening sign to the closing sign, and carries the number of plays from
+  `×3` up; a plain repeat, which plays twice, has none. While playing, the playhead returns to the start of
   the repeat, and the staff shows which pass is playing (`2 of 4`).
 - An entry of the composition that plays its section several times is
   rendered once, marked with the number of plays (`×3`). While it plays,
@@ -514,7 +520,8 @@ what is composed:
   bar on the staff is then a bar of the song file, and editing and
   playing work again. Esc is an ordinary edit: unsaved until Save, and
   undo brings the signs back.
-- A bar written `| % |` is rendered as the one-bar repeat sign.
+- A bar written `| % |` is rendered as the one-bar repeat sign; over such
+  a bar of the lead line no chord symbol is rendered, as in print.
 - Tempo marks stand on a row of their own above the staves, each over the
   first note of the bar where it takes effect, in a soft colour that does
   not compete with the chord symbols. The first bar shows the tempo the

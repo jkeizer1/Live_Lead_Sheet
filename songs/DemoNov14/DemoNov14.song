@@ -1,0 +1,45 @@
+# Demo song for the Live Lead Sheet: a two-bar count-in, then a two-bar
+# verse that plays twice. It names no port, channel or device; Demo.studio
+# says where each track goes.
+# Tossed 24 Nov 2026 (line 16): jim was here
+song "DemoNov14"
+chord_numeral_standard key_dependent
+
+track "Keys"
+  type poly_voice
+  notes pitched
+  clef treble
+  lead 
+
+track "Bass"
+  type mono_voice
+  notes pitched
+  clef bass
+
+track "Beat"
+  type mono_voice
+  notes pitched
+  clef bass
+
+track "Clock"
+  type clock_and_transport
+
+#track "Cues"
+#  type cue_control
+#  cue "Start SQ-1"  destination "SQ-1"  start
+
+song_composition
+  key C major  meter 4/4  tempo 140 beats/min
+  "S1"  use_section_key_default  use_section_tempo_default
+song_composition_close
+
+# C – G – Am – F
+section "S1"
+  key C major  meter 4/4  tempo 190 beats/min
+  line "Keys"  | I:q r:q r:h |% V:h V7:h | vi7:w %|% r:w %| I:w |
+  line "Bass"  | C2:q.>> C2:e r:h |% G2:q B2:q B2:q B2:q | C3:q E3:q E3:q E3:q %|% C3:q> C3:q E3:q> E3:e E3:e %| C2:w |
+  line "Bass"  dynamics  | r:w |% pp < | r:h r:q ff:q %|% mp:w %| pp:w |
+  line "Beat"  | C3:q>> C3:q F3:q> F3:q |% C3:q>> C3:q F3:q> F3:q | C3:q>> C3:q F3:q> F3:q %|% C3:q C3:q F3:q F3:q %| r:w |
+  line "Beat"  dynamics  | r:w |% r:w | r:w %|% f > p %| r:w |
+
+# G – Am

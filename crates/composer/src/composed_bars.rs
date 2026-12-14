@@ -6,6 +6,9 @@
 //! repeat signs (`song_text::line_places`).
 
 use song_text::line_places::{LinePlaces, RepeatGroup, bar_layout};
+/// The plays of a plain repeat sign, for the screen: it labels only a
+/// repeat that plays more often.
+pub use song_text::repeat_signs::PLAYS_WITHOUT_NUMBER;
 use vocabulary::song::{Song, Track, TrackKind};
 
 use crate::line_edit::{PartInText, bars_texts, parts_of};

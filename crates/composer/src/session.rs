@@ -298,6 +298,9 @@ pub enum Command {
     /// One play fewer (-1) or more (1) of the repeat group the selection is
     /// in (B -, B +).
     RepeatGroupPlays(i8),
+    /// The selected bars of the selected line written `%`: each plays the
+    /// bar before it again (B /).
+    BarAgain,
     /// The tempo mark dialog for the selected bar (B T).
     OpenTempoMark,
     /// The section tempo dialog for the selected section (T in F3).
@@ -490,7 +493,7 @@ impl Operator {
     pub fn keys_text(self) -> &'static str {
         match self {
             Operator::Bars => {
-                "B:   <- -> move   I insert   D delete   \" duplicate   % repeat   + - plays   R roots   T tempo   Y dynamics   Esc cancel"
+                "B:   <- -> move   I insert   D delete   \" duplicate   % repeat   + - plays   / bar again   R roots   T tempo   Y dynamics   Esc cancel"
             }
             Operator::Section => "S:   <- -> section   Enter settings   Esc cancel",
             Operator::InsertBar => "B I:   <- before   -> after   Home start   End end   Esc done",
@@ -1141,6 +1144,7 @@ impl Session {
             | Command::EditAsText
             | Command::RepeatSigns
             | Command::RepeatGroupPlays(_)
+            | Command::BarAgain
             | Command::OpenTempoMark
             | Command::OpenDynamics
             | Command::HeldCut
@@ -1803,7 +1807,8 @@ impl Session {
     }
 
     /// The selected track's elements in the selected entry, as (bar,
-    /// element index in the line).
+    /// element index in the line). A bar written `%` is one place, its
+    /// first element: the sign is drawn there, not its notes.
     fn track_elements(&self) -> Vec<(usize, usize)> {
         let Some(entry) = self.timeline.entries.get(self.selection.entry) else {
             return Vec::new();
@@ -1817,13 +1822,32 @@ impl Session {
                     .get(self.selection.track)
                     .into_iter()
                     .flat_map(move |track_bar| {
+                        let places: usize = if track_bar.bar_again {
+                            1
+                        } else {
+                            track_bar.elements.len()
+                        };
                         track_bar
                             .elements
                             .iter()
+                            .take(places)
                             .map(move |element| (bar_index, element.line_element_index))
                     })
             })
             .collect()
+    }
+
+    /// The first selected bar of the selected track written `%`, as
+    /// played.
+    pub(super) fn selected_bar_again(&self) -> Option<usize> {
+        let entry: &EntryView = self.timeline.entries.get(self.selection.entry)?;
+        (self.selection.first_bar..=self.selection.last_bar).find(|bar_index: &usize| {
+            entry
+                .bars
+                .get(*bar_index)
+                .and_then(|bar| bar.tracks.get(self.selection.track))
+                .is_some_and(|track_bar| track_bar.bar_again)
+        })
     }
 
     /// The bars of the selected entry the selection steps through: in the
@@ -2777,11 +2801,10 @@ mod tests {
         session.handle(Command::Down);
         session.handle(Command::Commit);
         expect_done(&session);
+        let text: &str = session.document().text();
         assert!(
-            session
-                .document()
-                .text()
-                .contains("line \"Keys\"  | I:q> /:q /:q /:q | vi:q /:q /:q /:q |")
+            text.contains("line \"Keys\"  | I:q> /:q /:q /:q | vi:q /:q /:q /:q |"),
+            "{text}"
         );
     }
 
@@ -2906,6 +2929,218 @@ mod tests {
         expect_done(&session);
         let text: &str = session.document().text();
         assert!(text.contains("line \"Keys\"  | I:w | V:h V:h |"), "{text}");
+    }
+
+    #[test]
+    fn bass_roots_keep_the_repeat_signs() {
+        let text: &str =
+            include_str!("../../../songs_canonical/composer/bass_roots_in_repeat.song");
+        let document: SongDocument =
+            SongDocument::new("bass_roots_in_repeat.song", text.to_string()).unwrap();
+        let libraries: Libraries =
+            Libraries::read("p.library", PROGRESSIONS, "r.library", RHYTHMS).unwrap();
+        let mut session: Session = Session::new(document, libraries);
+        session.handle(Command::SetMode(Mode::SectionEditor));
+        // The bass's first note in bar 2, the first bar inside the repeat
+        // signs, in each section's entry.
+        let bar_two = |entry: usize| Command::SelectElement {
+            entry,
+            bar: 1,
+            track: 1,
+            element: 0,
+            pass_number: 1,
+        };
+        // "Composed": bar 2 keeps its rhythm and plays the roots of V and
+        // V7; every sign and every other bar stays as written.
+        session.handle(bar_two(0));
+        session.handle(Command::BassFromRoots);
+        expect_done(&session);
+        let text: &str = session.document().text();
+        assert!(
+            text.contains(
+                "line \"Bass\"  | C2:q.>> C2:e r:h |%2 G2:q G2:q G2:q G2:q | C3:q E3:q E3:q \
+                 E3:q %|% C3:q> C3:q E3:q> E3:e E3:e %|"
+            ),
+            "{text}"
+        );
+        // "Rests": bar 2 takes the rhythm of the chord changes; the signs
+        // stay.
+        session.handle(bar_two(1));
+        session.handle(Command::BassFromRoots);
+        expect_done(&session);
+        let text: &str = session.document().text();
+        assert!(
+            text.contains("line \"Bass\"  | r:w |%2 G2:h G2:h | r:w %|% r:w %|"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn b_slash_writes_bars_again_and_r_writes_them_out() {
+        let text: &str = include_str!("../../../songs_canonical/composer/bar_again_edit.song");
+        let document: SongDocument =
+            SongDocument::new("bar_again_edit.song", text.to_string()).unwrap();
+        let libraries: Libraries =
+            Libraries::read("p.library", PROGRESSIONS, "r.library", RHYTHMS).unwrap();
+        let mut session: Session = Session::new(document, libraries);
+        session.handle(Command::SetMode(Mode::SectionEditor));
+        let select = |track: usize, bar: usize, element: usize| Command::SelectElement {
+            entry: 0,
+            bar,
+            track,
+            element,
+            pass_number: 1,
+        };
+        // Keys bar 2 plays bar 1 again; bar 3's `/` repeated V, so it is
+        // written out to keep playing V.
+        session.handle(select(0, 1, 1));
+        session.handle(Command::BarAgain);
+        expect_done(&session);
+        let text: &str = session.document().text();
+        assert!(
+            text.contains("line \"Keys\"  | I:w | % | V:w | IV:w |"),
+            "{text}"
+        );
+        // Bar 1 has no bar before it.
+        let before: String = session.document().text().to_string();
+        session.handle(select(0, 0, 0));
+        session.handle(Command::BarAgain);
+        let message: &Message = session.message().unwrap();
+        assert_eq!(message.kind, MessageKind::Problem);
+        assert!(
+            message.text.contains("% has no bar before it here"),
+            "{}",
+            message.text
+        );
+        assert_eq!(session.document().text(), before);
+        // Bass bar 2 plays bar 1 again, and is one place to step over.
+        session.handle(select(1, 1, 2));
+        session.handle(Command::BarAgain);
+        expect_done(&session);
+        let text: &str = session.document().text();
+        assert!(
+            text.contains("line \"Bass\"  | C2:h G2:h | % | G2:w | F2:w |"),
+            "{text}"
+        );
+        session.handle(Command::Right);
+        assert_eq!(session.selection.first_bar, 2);
+        // A note edit on the `%` bar is refused.
+        session.handle(select(1, 1, 2));
+        session.handle(Command::Move(Step::Diatonic(1)));
+        let message: &Message = session.message().unwrap();
+        assert_eq!(message.kind, MessageKind::Problem);
+        assert!(
+            message
+                .text
+                .contains("Bar 2 plays the bar before. Press R to write it out."),
+            "{}",
+            message.text
+        );
+        // Bar 1 edited: bar 2 follows it.
+        session.handle(select(1, 0, 0));
+        session.handle(Command::Move(Step::Diatonic(1)));
+        expect_done(&session);
+        let text: &str = session.document().text();
+        assert!(
+            text.contains("line \"Bass\"  | D2:h G2:h | % | G2:w | F2:w |"),
+            "{text}"
+        );
+        let bass: Vec<(usize, u64, Vec<String>)> = played(&session, 0, 1);
+        assert_eq!(bass[2], (1, 0, vec![String::from("D2")]));
+        // R on the `%` bar writes it out.
+        session.handle(select(1, 1, 2));
+        session.handle(Command::ToggleRest);
+        expect_done(&session);
+        let text: &str = session.document().text();
+        assert!(
+            text.contains("line \"Bass\"  | D2:h G2:h | D2:h G2:h | G2:w | F2:w |"),
+            "{text}"
+        );
+        // A bar of rests inserted before the keys' `%` bar: the `%` now
+        // plays the rests, the bar before it.
+        session.handle(select(0, 1, 1));
+        session.handle(Command::InsertBar(BarInsertPlace::Beside { after: false }));
+        expect_done(&session);
+        let text: &str = session.document().text();
+        assert!(
+            text.contains("line \"Keys\"  | I:w | r:w | % | V:w | IV:w |"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn library_and_conversion_keep_the_repeat_signs() {
+        let new_session = || -> Session {
+            let text: &str =
+                include_str!("../../../songs_canonical/composer/library_in_repeat.song");
+            let document: SongDocument =
+                SongDocument::new("library_in_repeat.song", text.to_string()).unwrap();
+            let libraries: Libraries =
+                Libraries::read("p.library", PROGRESSIONS, "r.library", RHYTHMS).unwrap();
+            let mut session: Session = Session::new(document, libraries);
+            session.handle(Command::SetMode(Mode::SectionEditor));
+            session
+        };
+        let select = |track: usize, bar: usize| Command::SelectElement {
+            entry: 0,
+            bar,
+            track,
+            element: 0,
+            pass_number: 1,
+        };
+        // The whole-note pulse on the bass's bar 2: it plays the bar's first
+        // note, G2, and every sign stays.
+        let mut session: Session = new_session();
+        session.handle(select(1, 1));
+        session.handle(Command::SwitchPane);
+        session.handle(Command::Commit);
+        expect_done(&session);
+        let text: &str = session.document().text();
+        assert!(
+            text.contains("line \"Bass\"  | C2:h G2:h |%2 G2:w> | A2:w %|% F2:h C3:h %|"),
+            "{text}"
+        );
+        // The first progression (ii-V-I) on the keys' bar 3: ii7 in the
+        // bar's own rhythm.
+        let mut session: Session = new_session();
+        session.handle(select(0, 2));
+        session.handle(Command::SetTab(LibraryTab::Progressions));
+        session.handle(Command::SwitchPane);
+        session.handle(Command::Commit);
+        expect_done(&session);
+        let text: &str = session.document().text();
+        assert!(
+            text.contains("line \"Keys\"  | I:w |%2 V:h V7:h | ii7:w %|% IV:w %|"),
+            "{text}"
+        );
+        // The bass made sampled: its source takes the same signs; and back.
+        let mut session: Session = new_session();
+        session.handle(Command::SelectTrack(1));
+        session.handle(Command::ConvertLineForm);
+        session.handle(Command::ConvertLineForm);
+        expect_done(&session);
+        let text: &str = session.document().text();
+        assert!(
+            text.contains(
+                "line \"Bass\"  sample_source  | C2 G2 |%2 G2 B2 D3 B2 | A2 %|% F2 C3 %|"
+            ),
+            "{text}"
+        );
+        assert!(
+            text.contains("line \"Bass\"  | ?:h ?:h |%2 ?:q ?:q ?:q ?:q | ?:w %|% ?:h ?:h %|"),
+            "{text}"
+        );
+        session.handle(Command::ConvertLineForm);
+        session.handle(Command::ConvertLineForm);
+        expect_done(&session);
+        let text: &str = session.document().text();
+        assert!(
+            text.contains(
+                "line \"Bass\"  | C2:h G2:h |%2 G2:q B2:q D3:q B2:q | A2:w %|% F2:h C3:h %|"
+            ),
+            "{text}"
+        );
+        assert!(!text.contains("sample_source"), "{text}");
     }
 
     #[test]

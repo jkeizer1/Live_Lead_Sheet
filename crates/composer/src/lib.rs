@@ -8,6 +8,7 @@ pub mod apply;
 pub mod arrange_editor;
 pub mod arrange_writer;
 pub mod arrangement;
+pub mod bar_again_edit;
 pub mod bar_fill;
 pub mod chord_moves;
 pub mod chord_symbol;

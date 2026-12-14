@@ -1,0 +1,34 @@
+# Canonical test song (valid): crates/song_text/src/song_file.rs, test `a_bar_again_plays_the_bar_before`.
+# Section "again": % plays the bar before, and after another % the last bar written out. Section "split": % inside a group (not its first bar) and on a continuation text line. Section "slash": % of a bar that repeats its chord with /.
+song "T"
+chord_numeral_standard key_dependent
+track "Clock"
+  type clock_and_transport
+track "Keys"
+  type poly_voice
+  notes pitched
+  clef grand
+  lead
+track "Bass"
+  type mono_voice
+  notes pitched
+  clef bass
+section "again"
+  key C major  meter 4/4  tempo 120 beats/min
+  line "Keys"  | I:w | % | V:w | % |
+  line "Bass"  | C2:h G2:h | % | % | D2:w |
+section "split"  meter 4/4  key C major
+  line "Keys"  | I:w |% IV:w | % %| V:w |
+               | % |
+  line "Bass"  | C2:w |% F2:w | % %| G2:w |
+               | % |
+section "slash"  meter 4/4  key C major
+  line "Keys"  | I:h /:h | % |
+  line "Bass"  | C2:w | % |
+
+song_composition
+  key C major  meter 4/4  tempo 100 beats/min
+  "again"
+  "split"
+  "slash"
+song_composition_close

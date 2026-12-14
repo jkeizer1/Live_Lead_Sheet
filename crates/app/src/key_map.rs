@@ -218,6 +218,8 @@ fn operator_key(operator: Operator, code: KeyCode, shift: bool) -> Option<Comman
             // + with or without Shift, as F1's plays.
             KeyCode::Equal | KeyCode::NumpadAdd => Some(Command::RepeatGroupPlays(1)),
             KeyCode::Minus | KeyCode::NumpadSubtract => Some(Command::RepeatGroupPlays(-1)),
+            // `/`, the slash of the one-bar repeat sign.
+            KeyCode::Slash | KeyCode::NumpadDivide if !shift => Some(Command::BarAgain),
             _ => None,
         },
         Operator::InsertBar => match code {
@@ -510,6 +512,7 @@ mod tests {
         assert_eq!(after_b(KeyCode::Quote, SHIFT), Some(Command::DuplicateBars));
         assert_eq!(after_b(KeyCode::Digit5, SHIFT), Some(Command::RepeatSigns));
         assert_eq!(after_b(KeyCode::KeyR, NONE), Some(Command::BassFromRoots));
+        assert_eq!(after_b(KeyCode::Slash, NONE), Some(Command::BarAgain));
         // The old bar keys do nothing after B.
         assert_eq!(
             after_b(KeyCode::Insert, NONE),

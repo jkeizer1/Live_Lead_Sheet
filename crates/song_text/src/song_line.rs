@@ -13,6 +13,7 @@ use vocabulary::song::{
 };
 use vocabulary::tempo_mark::TempoMark;
 
+use crate::bar_again::{BarAgainCarry, check_bars_again, write_out_bars_again};
 use crate::contents_text::{NoteReading, parse_voice_contents};
 use crate::length_words::describe_place_in_bars;
 use crate::repeat_signs::write_out_repeat_signs;
@@ -61,13 +62,16 @@ pub fn build_line(
     let mut carry: LineCarry = LineCarry::start_of_line();
     let takes_tempo_marks: bool = takes_tempo_marks(track, role);
     let mut tempo_marks: Vec<TempoMark> = Vec::new();
+    let mut bar_again: BarAgainCarry = BarAgainCarry::default();
     for part in parts {
+        let at_part = |message: String| LineError {
+            line_number: part.line_number,
+            message,
+        };
         // Repeat signs are written out first, so every bar below is a bar of the line.
-        let written_out: String =
-            write_out_repeat_signs(part.text).map_err(|message: String| LineError {
-                line_number: part.line_number,
-                message,
-            })?;
+        let written_out: String = write_out_repeat_signs(part.text).map_err(at_part)?;
+        // A `%` bar needs a bar before it, which the signs decide.
+        check_bars_again(part.text, bars.len(), &mut bar_again).map_err(at_part)?;
         // A bar may start with a tempo mark; the bar parser reads what is left.
         let (written_out, part_marks): (String, Vec<TempoMark>) = take_tempo_marks(
             &written_out,
@@ -80,6 +84,10 @@ pub fn build_line(
             message,
         })?;
         tempo_marks.extend(part_marks);
+        // A `%` bar is written out as the bar before it; its tempo mark, if
+        // any, was taken above and stays its own.
+        let written_out: String =
+            write_out_bars_again(&written_out, &mut bar_again).map_err(at_part)?;
         let read: Result<Vec<Vec<BarElement>>, String> =
             read_bars(&written_out, bars.len(), &bar_meters, role, &mut carry);
         let part_bars: Vec<Vec<BarElement>> = read.map_err(|message| LineError {

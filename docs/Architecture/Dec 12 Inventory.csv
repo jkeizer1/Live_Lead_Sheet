@@ -1,11 +1,14 @@
 "Dec 12 Inventory — F3 marks to-do list"
-"Revision 7 — 13 Dec 2026"
+"Revision 9 — 14 Dec 2026"
 Step,Key,What it does,Status
-3,none yet,"dynamics levels pp to ff — not drawn, no keys",Not Done
-3,none yet,"crescendo hairpin — not drawn, no keys",Not Done
-3,none yet,"diminuendo hairpin — not drawn, no keys",Not Done
-4,none yet,"tempo change mark — not drawn, no keys",Not Done
-4,none yet,"tempo ramp (accel./rit.) — not drawn, no keys",Not Done
+3,B Y,"dynamics levels pp to ff — italic letters below the staff, between the staves of a grand staff",Done
+3,B Y,"crescendo hairpin — below the staff, may run across bars",Done
+3,B Y,"diminuendo hairpin — below the staff, may run across bars",Done
+3,B Y,"dynamics row under a single staff sits at a fixed depth; it does not measure the lowest ledger line",Not Done
+4,B T,"tempo change mark — metronome mark (♩ = 120, dotted note in compound time) on its own row over the first note",Done
+4,B T,"tempo ramp (accel./rit.) — the starting mark, the word, a dashed line to the mark of the tempo it reaches",Done
+4,T,"section tempo dialog; the section's tempo and key, and the entry's, in the left column",Done
+4,K,"section key, from F1's key grid",Done
 5,none yet,"cue on the cue track — not drawn, no keys",Not Done
 5,none yet,"cue sent to a voice track — not drawn, no keys",Not Done
 6,O,"8va sign — text, line too short",Not Done
@@ -16,6 +19,8 @@ Step,Key,What it does,Status
 8,none yet,"grand staff — bass staff not editable on its own: one line, notes split by pitch at middle C, one rhythm for both hands; needs a voice layer per hand (open question in Editor Draft)",Not Done
 9,( wraps; E edits the text,functions shown as their text,Not Done
 10,none yet,"sampled (uncoupled) line in F3 — today an extra staff with its own clef draws the rhythm applied to the source's notes, which breaks the uncoupling and leaves only the start of a track-and-hold visible; should draw two lines only, the rhythm line and the sounding line (notes, chords), each animated by its own playhead. The combined result (rhythm with the sampled values) is a playback concern, drawn as a separate staff in another colour",Not Done
+11,B /,"one-bar repeat sign `| % |` — plays the bar before it again, drawn as the sign; R writes it out; no chord symbol over a lead bar written so",Done
+12,"Ins, Delete",insert and delete lines,Not Done
 —,~,"tie inside a bar — curve, away from the stem",Done
 —,~ on the bar's last note,tie across a barline — curve to the next bar's note,Done
 —,_,legato slur over a run — curve over the run,Done
@@ -30,3 +35,7 @@ Step,Key,What it does,Status
 —,"B %, B + / B −",two repeats side by side,Done
 —,none (E to type /:q),/ repeats the chord before,Done
 —,Alt+↑ / Alt+↓,chord an octave up or down,Done
+—,meter picker (C and CC),common time C and cut time ¢ drawn as their signs,Done
+—,E,"a short bar filled with rests, an over-full one held; the refusal shown under the field",Done
+—,none,"an entry played several times drawn once (×3, and 2 of 3 while playing)",Done
+—,none,thirty-second rests and flags,Done

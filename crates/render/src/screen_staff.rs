@@ -13,7 +13,7 @@
 //! collision handling for seconds in a chord. Marks at the note are drawn by
 //! `staff_marks`, ties and slurs by `staff_curves`.
 
-use composer::composed_bars::{BarsAsComposed, ComposedRepeat};
+use composer::composed_bars::{BarsAsComposed, ComposedRepeat, PLAYS_WITHOUT_NUMBER};
 use composer::composition_edits::beats_per_minute_text;
 use composer::key_signature::KeySignature;
 use composer::session::{Mode, Session};
@@ -67,6 +67,10 @@ const SHARP: char = '\u{E262}';
 const DOT: char = '\u{E1E7}';
 const REPEAT_DOTS: char = '\u{E043}';
 const REPEAT_DOT: char = '\u{E044}';
+/// The one-bar repeat sign (SMuFL repeat1Bar).
+const BAR_AGAIN: char = '\u{E500}';
+/// Its width in Bravura, in staff spaces.
+const BAR_AGAIN_WIDTH_SPACES: f32 = 2.128;
 
 /// Repeat barlines, from Bravura's engraving defaults, in staff spaces;
 /// the thin line as thick as the plain barline.
@@ -277,11 +281,18 @@ fn bar_repeats(timeline: &Timeline, strip_bar: &StripBar) -> BarRepeats {
     }
 }
 
+/// The number of plays a repeat bracket shows: none on a plain repeat,
+/// which plays twice as print reads it, and `×3` and up otherwise.
+fn repeat_bracket_label(plays: u32) -> Option<String> {
+    (plays != PLAYS_WITHOUT_NUMBER).then(|| format!("×{plays}"))
+}
+
 /// The bracket over each repeat group in view, under the top row: a line
 /// from the opening sign to the closing sign, a hook down at each, and the
-/// number of plays (`×2`) in the line at its right end, so where a group
-/// starts and stops, and how often it plays, read at a glance. A group cut
-/// off by the strip's edge has no hook there.
+/// number of plays (`×3`) in the line at its right end when the group plays
+/// more than twice, so where a group starts and stops, and how often it
+/// plays, read at a glance. A group cut off by the strip's edge has no hook
+/// there.
 fn draw_repeat_brackets(
     canvas: &mut Canvas<'_>,
     shown: &[StripBar],
@@ -315,32 +326,40 @@ fn draw_repeat_brackets(
         let inset: f32 = 0.25 * unit;
         let left_x: f32 = music_left + count_as_f32(column) * bar_width + inset;
         let right_x: f32 = music_left + count_as_f32(last + 1) * bar_width - inset;
-        let label: String = format!("×{}", group.1);
-        let label_em: f32 = 1.1 * unit;
-        let label_width: f32 = canvas.text_width(&label, label_em);
-        // The label stands in a gap in the line, near its right end.
-        let label_right_x: f32 = right_x - 0.8 * unit;
-        let label_left_x: f32 = label_right_x - label_width;
-        canvas.line(
-            (left_x, line_y),
-            ((label_left_x - 0.3 * unit).max(left_x), line_y),
-            thickness_pixels,
-            colors::repeat_mark(),
-        );
-        canvas.line(
-            (label_right_x + 0.3 * unit, line_y),
-            (right_x, line_y),
-            thickness_pixels,
-            colors::repeat_mark(),
-        );
-        canvas.text(
-            &label,
-            label_right_x,
-            line_y + 0.4 * label_em,
-            label_em,
-            Align::Right,
-            colors::repeat_mark(),
-        )?;
+        if let Some(label) = repeat_bracket_label(group.1) {
+            let label_em: f32 = 1.1 * unit;
+            let label_width: f32 = canvas.text_width(&label, label_em);
+            // The label stands in a gap in the line, near its right end.
+            let label_right_x: f32 = right_x - 0.8 * unit;
+            let label_left_x: f32 = label_right_x - label_width;
+            canvas.line(
+                (left_x, line_y),
+                ((label_left_x - 0.3 * unit).max(left_x), line_y),
+                thickness_pixels,
+                colors::repeat_mark(),
+            );
+            canvas.line(
+                (label_right_x + 0.3 * unit, line_y),
+                (right_x, line_y),
+                thickness_pixels,
+                colors::repeat_mark(),
+            );
+            canvas.text(
+                &label,
+                label_right_x,
+                line_y + 0.4 * label_em,
+                label_em,
+                Align::Right,
+                colors::repeat_mark(),
+            )?;
+        } else {
+            canvas.line(
+                (left_x, line_y),
+                (right_x, line_y),
+                thickness_pixels,
+                colors::repeat_mark(),
+            );
+        }
         if repeats[column].opens {
             canvas.line(
                 (left_x, line_y),
@@ -2381,6 +2400,19 @@ fn draw_bar_music(
         }
         return Ok(Vec::new());
     }
+    if track_bar.bar_again {
+        draw_bar_again(
+            canvas,
+            layout,
+            track_bar,
+            bar_left,
+            strip_bar,
+            track_index,
+            session,
+            selected_bar,
+        )?;
+        return Ok(Vec::new());
+    }
     let mut placed: Vec<PlacedElement> = Vec::new();
     let signature: Option<KeySignature> = entry.key.map(KeySignature::of);
     let sampled_rows: Option<(f32, f32)> = layout
@@ -2496,6 +2528,65 @@ fn draw_bar_music(
         });
     }
     Ok(placed)
+}
+
+/// A bar written `%`: the one-bar repeat sign centred in the bar on each
+/// staff's middle line, in place of its notes. It is one place to select,
+/// its first element.
+// Each argument is a separate, named quantity of the layout.
+#[allow(clippy::too_many_arguments)]
+fn draw_bar_again(
+    canvas: &mut Canvas<'_>,
+    layout: &TrackLayout,
+    track_bar: &TrackBarView,
+    bar_left: f32,
+    strip_bar: &StripBar,
+    track_index: usize,
+    session: &Session,
+    selected_bar: bool,
+) -> Result<(), RenderError> {
+    let space: f32 = layout.space;
+    // Bravura's repeat1Bar spans 0 to 2.128 spaces from its origin, and
+    // -1.0 to 1.116 spaces about its baseline, so its origin on the middle
+    // line centres it there.
+    let x: f32 = bar_left + 0.5 * (layout.bar_width - BAR_AGAIN_WIDTH_SPACES * space);
+    if let Some(first) = track_bar.elements.first() {
+        let top: f32 = layout.top_y;
+        let bottom: f32 = layout
+            .staves
+            .last()
+            .map_or(layout.top_y, |staff| staff.step_y(-5));
+        let column: ScreenRect = rect(
+            x - 0.4 * space,
+            top,
+            (BAR_AGAIN_WIDTH_SPACES + 0.8) * space,
+            bottom - top,
+        );
+        if element_selected(session, strip_bar, track_index, first, selected_bar) {
+            canvas.fill(column, colors::selection_fill());
+            canvas.frame(column, 1.0, colors::selection_edge());
+        }
+        canvas.hit(
+            column,
+            HitTarget::Element {
+                entry: strip_bar.entry,
+                bar: strip_bar.bar,
+                track: track_index,
+                element: first.line_element_index,
+                pass_number: strip_bar.pass_number,
+            },
+        );
+    }
+    for staff in &layout.staves {
+        canvas.music(
+            BAR_AGAIN,
+            x,
+            staff.step_y(MIDDLE_LINE_STEP),
+            4.0 * space,
+            colors::note(),
+        )?;
+    }
+    Ok(())
 }
 
 /// A rest that fills the bar alone, as engraving draws it: in any meter a
@@ -3017,6 +3108,13 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_plain_repeat_bracket_has_no_number() {
+        assert_eq!(repeat_bracket_label(2), None);
+        assert_eq!(repeat_bracket_label(3).as_deref(), Some("×3"));
+        assert_eq!(repeat_bracket_label(12).as_deref(), Some("×12"));
     }
 
     #[test]

@@ -309,6 +309,23 @@ fn repeat_signs_go_round_bars_and_come_off() {
     session.handle(Command::RepeatGroupPlays(1));
     expect_done(&session);
     expect_text(&session, "|%3 C2:w | F2:h F2:h %| G2:w |");
+    // Back to twice: the plain sign, with no number.
+    session.handle(Command::RepeatGroupPlays(-1));
+    expect_done(&session);
+    expect_text(&session, "|% C2:w | F2:h F2:h %| G2:w |");
+    // Twice is the fewest: B − is refused and nothing changes.
+    let twice: String = session.document().text().to_string();
+    session.handle(Command::RepeatGroupPlays(-1));
+    let message: &Message = session.message().unwrap();
+    assert_eq!(message.kind, MessageKind::Problem);
+    assert!(
+        message
+            .text
+            .contains("a repeat plays at least twice. B % takes the signs off."),
+        "{}",
+        message.text
+    );
+    assert_eq!(session.document().text(), twice);
     session.handle(Command::RepeatSigns);
     expect_done(&session);
     assert_eq!(session.document().text(), SONG);

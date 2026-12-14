@@ -5,6 +5,7 @@
 //!
 //! So far: rhythm patterns and the rhythm library file.
 
+pub mod bar_again;
 pub mod contents_text;
 pub mod euclid_pattern;
 pub mod length_words;

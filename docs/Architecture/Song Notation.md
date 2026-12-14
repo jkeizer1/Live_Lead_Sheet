@@ -1,5 +1,7 @@
 # Live Lead Sheet — Song Notation
 
+Revision 56 — 14 Dec 2026 (repeat signs play the bars at least twice: `|%` for twice; `|%0` and `|%1` refused)
+
 Revision 55 — 14 Dec 2026 (how the song is rendered and edited on screen is left to the Experience Functional Specification: key signatures, meter signs, tempo marks and ramps, cues, the editor's keys)
 
 Revision 54 — 14 Dec 2026 (how the dynamics line is rendered is the Experience Functional Specification's, EFS-5.12)
@@ -929,8 +931,9 @@ A section's meter may follow a repeating pattern (`meter_control`), and its temp
   of bars that is played again, as the repeat signs of standard notation
   do: `|% I:w | V %|` plays the two bars twice. A number after the
   opening sign is the total number of times the bars play, counted as
-  for `repeat n`: `|%2` is twice and `|%3` three times; with no number
-  the bars play twice. A section's lines should place their repeat signs
+  for `repeat n`: `|%3` is three times. Repeat signs play the bars at
+  least twice, so twice is written without a number; `|%2` reads the
+  same, and `|%0` and `|%1` are refused. A section's lines should place their repeat signs
   alike, repeating the same bars the same number of times. Where one line
   repeats bars that another writes out, the song still reads and plays as
   written; how the section editor settles such a section is EFS-5.12's.

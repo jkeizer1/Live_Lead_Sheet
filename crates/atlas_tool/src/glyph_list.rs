@@ -39,9 +39,10 @@ pub struct MusicGlyph {
 
 /// The music glyphs the lead sheet draws: clefs, noteheads (round and
 /// slash), rests, flags, accidentals, the augmentation dot,
-/// time-signature digits, the repeat dots, the accent, staccato and
-/// marcato marks, the metronome notes, and the dynamics levels.
-pub const MUSIC_GLYPHS: [MusicGlyph; 59] = [
+/// time-signature digits, the repeat dots, the one-bar repeat sign, the
+/// accent, staccato and marcato marks, the metronome notes, and the
+/// dynamics levels.
+pub const MUSIC_GLYPHS: [MusicGlyph; 60] = [
     MusicGlyph {
         smufl_name: "gClef",
         codepoint: '\u{E050}',
@@ -212,6 +213,12 @@ pub const MUSIC_GLYPHS: [MusicGlyph; 59] = [
     MusicGlyph {
         smufl_name: "repeatDot",
         codepoint: '\u{E044}',
+    },
+    // The one-bar repeat sign, in a bar written `%`: SMuFL's Bar repeats
+    // range, "Repeat last bar".
+    MusicGlyph {
+        smufl_name: "repeat1Bar",
+        codepoint: '\u{E500}',
     },
     // Marks at the note (Song Notation, section 3). An "Above" glyph sits on
     // its baseline, a "Below" glyph hangs from it. Marcato stands above the

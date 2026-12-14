@@ -13,6 +13,8 @@ use std::ops::Range;
 use vocabulary::bar_meters::BarMeters;
 use vocabulary::time_signature::TimeSignature;
 
+use crate::bar_again::BAR_AGAIN;
+use crate::repeat_signs::PLAYS_WITHOUT_NUMBER;
 use crate::rhythm_bar::{BarElement, BarNotation, ElementSpan, LineCarry, parse_bar_spans};
 use crate::song_line::BarsText;
 
@@ -29,6 +31,9 @@ pub struct BarPlace {
     pub content: Range<usize>,
     /// The repeat group it is in, as an index into `LinePlaces::groups`.
     pub repeat_group: Option<usize>,
+    /// For a bar written `%`, the one-bar repeat sign, the written bar whose
+    /// notes it plays again: the last bar written out before it.
+    pub bar_again_of: Option<usize>,
 }
 
 /// A repeat group as written: `|%3 … %|`.
@@ -70,6 +75,25 @@ pub struct LinePlaces {
     pub groups: Vec<RepeatGroup>,
 }
 
+impl LinePlaces {
+    /// The written bar whose text bar `played` (as played) plays: its own,
+    /// or for a bar written `%` the bar it plays again.
+    #[must_use]
+    pub fn text_bar(&self, played: usize) -> Option<usize> {
+        let written: usize = *self.played_bars.get(played)?;
+        Some(self.bars.get(written)?.bar_again_of.unwrap_or(written))
+    }
+
+    /// Whether bar `played` (as played) is written `%`.
+    #[must_use]
+    pub fn is_bar_again(&self, played: usize) -> bool {
+        self.played_bars
+            .get(played)
+            .and_then(|written: &usize| self.bars.get(*written))
+            .is_some_and(|bar: &BarPlace| bar.bar_again_of.is_some())
+    }
+}
+
 /// The repeat signs at the edges of a bar's text: `%3` at its start opens a
 /// group, `%` at its end closes one.
 struct BarEdges {
@@ -77,9 +101,6 @@ struct BarEdges {
     closing: Option<Range<usize>>,
     inside: Range<usize>,
 }
-
-/// Plays of a group when the opening sign writes no number.
-const PLAYS_WITHOUT_NUMBER: u32 = 2;
 
 fn bar_edges(text: &str, between: Range<usize>) -> Result<BarEdges, String> {
     let segment: &str = &text[between.clone()];
@@ -145,6 +166,8 @@ pub fn line_places(parts: &[BarsText], bar_meters: &BarMeters) -> Result<LinePla
     let mut places: LinePlaces = bar_layout(parts)?;
     let mut carry: LineCarry = LineCarry::start_of_line();
     for (bar_index, written) in places.played_bars.clone().into_iter().enumerate() {
+        // A bar written `%` is read from the text of the bar it plays again.
+        let written: usize = places.bars[written].bar_again_of.unwrap_or(written);
         let bar: &BarPlace = &places.bars[written];
         let text: &str = &parts[bar.part_index].text[bar.content.clone()];
         let meter: TimeSignature = bar_meters.meter_of_bar(bar_index);
@@ -233,11 +256,24 @@ fn read_part(part_index: usize, text: &str, places: &mut LinePlaces) -> Result<(
             open_group = Some(places.groups.len() - 1);
         }
         let tempo_length: usize = tempo_mark_length(&text[edges.inside.clone()]);
+        let content: Range<usize> = edges.inside.start + tempo_length..edges.inside.end;
+        // `%` alone plays the last bar written out again; a `%` bar before
+        // it points on to that bar. The loader refuses one with no bar
+        // before it, so a line that loads has one.
+        let bar_again_of: Option<usize> = if text[content.clone()].trim() == BAR_AGAIN {
+            places
+                .bars
+                .last()
+                .map(|before: &BarPlace| before.bar_again_of.unwrap_or(bar_index - 1))
+        } else {
+            None
+        };
         places.bars.push(BarPlace {
             part_index,
             between_barlines: between,
-            content: edges.inside.start + tempo_length..edges.inside.end,
+            content,
             repeat_group: open_group,
+            bar_again_of,
         });
         if let Some(closing) = edges.closing {
             let Some(group_index) = open_group.take() else {
@@ -343,5 +379,25 @@ mod tests {
         let (line_number, text): (usize, &str) = case_bars("Tempo");
         let places: LinePlaces = places_of(text, line_number);
         assert_eq!(own_texts(text, &places), vec!["C2:w", "G2:w"]);
+    }
+
+    #[test]
+    fn a_bar_again_points_at_the_bar_it_plays() {
+        let (line_number, text): (usize, &str) = case_bars("Again");
+        let places: LinePlaces = places_of(text, line_number);
+        // Bars 2 and 3 are written `%` and play bar 1's notes.
+        assert_eq!(places.played_bars, vec![0, 1, 2, 3]);
+        assert_eq!(
+            (0..4)
+                .map(|played: usize| places.is_bar_again(played))
+                .collect::<Vec<bool>>(),
+            vec![false, true, true, false]
+        );
+        assert_eq!(places.text_bar(2), Some(0));
+        assert_eq!(
+            own_texts(text, &places),
+            vec!["C2:h", "G2:h", "C2:h", "G2:h", "C2:h", "G2:h", "D2:w"]
+        );
+        assert_eq!(places.elements[4].written_bar, 0);
     }
 }

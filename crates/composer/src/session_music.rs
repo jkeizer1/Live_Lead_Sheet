@@ -28,12 +28,14 @@ use crate::edits::{
 use crate::line_bars::{
     BarHarmony, PlacedContents, harmony_of_line, harmony_of_progression, written_bars_of_line,
 };
+use crate::line_edit::{LineInText, WorkElement, WorkLine, repeat_signs_of, written_once};
 use crate::line_text::{
     NoteSpelling, WrittenBar, WrittenElement, WrittenSound, contents_text, line_text, source_text,
 };
 use crate::pitch_moves::{chord_tone_step, chromatic_step, diatonic_step, octave_step};
 use crate::song_source::SongSource;
 use crate::timeline::harmony_line;
+use crate::work_music::{rhythm_line_in_text, work_line_of, work_text, write_work};
 
 /// A move by an interval, as the composer thinks of it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -138,12 +140,6 @@ impl SectionPlace {
             SectionPlace::Composed(index) => song.composed_sections().get(index),
         }
     }
-}
-
-/// What a track's line holds, as the editor rewrites it.
-pub(crate) enum LineBars {
-    Rhythm(Vec<WrittenBar>),
-    Source(Vec<Vec<ElementContents>>),
 }
 
 pub(crate) fn line_of<'a>(
@@ -285,29 +281,135 @@ fn source_words(
         .collect()
 }
 
-/// Writes `bars` as the chosen line of the section, giving the new text.
-pub(crate) fn write_line(
+/// Writes `bars`, the target's sample source as played, into `text`, with
+/// the repeat signs of the target's line in `target.text`: a section's
+/// lines place their repeat signs alike. Each written bar is taken from a
+/// time through that changed.
+///
+/// # Errors
+///
+/// When two times through a repeated bar would differ, or the line's text
+/// cannot be read.
+fn write_source_line(
     target: &Target<'_>,
     text: &str,
     source: &SongSource,
-    sample_source: bool,
-    bars: LineBars,
+    bars: &[Vec<ElementContents>],
 ) -> Result<String, String> {
     let spelling: NoteSpelling = spelling_for(target.section, target.track);
     let choice: LineChoice = LineChoice {
         track_name: target.track.name(),
         layer: 1,
-        sample_source,
+        sample_source: true,
     };
+    let layout: LineInText = rhythm_line_in_text(target)?;
+    // A new source has no bars before; each bar is then taken from its first
+    // time through, and every time through is checked to agree.
+    let before: Vec<Vec<ElementContents>> = source_bars(target.section, target.track.name())
+        .unwrap_or_else(|| vec![Vec::new(); bars.len()]);
+    let written: Vec<Vec<ElementContents>> = written_once(
+        &before,
+        bars,
+        &layout.places.played_bars,
+        layout.places.bars.len(),
+    )?;
     let indent: String = line_indent(text, source, target.section.name());
-    let lines: Vec<String> = match bars {
-        LineBars::Rhythm(bars) => line_text(&indent, &choice.header(), &bars, spelling)
-            .map_err(|error| error.to_string())?,
-        LineBars::Source(bars) => {
-            source_text(&indent, &choice.header(), &source_words(&bars, spelling)?)
-        }
-    };
+    let lines: Vec<String> = source_text(
+        &indent,
+        &choice.header(),
+        &source_words(&written, spelling)?,
+        &repeat_signs_of(&layout),
+    )?;
     replace_line(text, source, target.section.name(), choice, lines)
+}
+
+/// The work copy of the target's line as read, and the copy playing
+/// `bars` (the line as played). Where a bar keeps its rhythm each element
+/// stays itself, with its octave annotation, so writing it back changes
+/// only what changed and leaves repeat signs, tempo marks and the other
+/// bars as written.
+///
+/// # Errors
+///
+/// When the line is not there, or `bars` is not one for each bar.
+fn line_playing(
+    target: &Target<'_>,
+    bars: Vec<WrittenBar>,
+) -> Result<(WorkLine, WorkLine), String> {
+    let original: WorkLine = work_line_of(target)?;
+    if bars.len() != original.bars.len() {
+        return Err(format!(
+            "internal error: {} bars for the {} bars of \"{}\"",
+            bars.len(),
+            original.bars.len(),
+            target.track.name()
+        ));
+    }
+    let mut work: WorkLine = original.clone();
+    for (old_bar, new_bar) in work.bars.iter_mut().zip(bars) {
+        *old_bar = bar_in_place(old_bar, new_bar);
+    }
+    Ok((original, work))
+}
+
+/// Writes `bars`, the target's line as played, back into the target's text,
+/// and reads it back.
+///
+/// # Errors
+///
+/// When a change cannot be written in place, or the song would not read
+/// it as given.
+fn write_rhythm_line(target: &Target<'_>, bars: Vec<WrittenBar>) -> Result<String, String> {
+    let (original, work): (WorkLine, WorkLine) = line_playing(target, bars)?;
+    write_work(target, &original, &work)
+}
+
+/// As `write_rhythm_line`, not read back: the song reads only once the
+/// sample source is written or removed too.
+fn rhythm_line_text(target: &Target<'_>, bars: Vec<WrittenBar>) -> Result<String, String> {
+    let (original, work): (WorkLine, WorkLine) = line_playing(target, bars)?;
+    work_text(target, &original, &work).map(|(text, _): (String, Vec<WrittenBar>)| text)
+}
+
+/// A bar of the work copy playing `new_bar`. Where the bar keeps its rhythm
+/// each element stays itself, with its octave annotation, and only what it
+/// plays, its marks and tie take the new bar's; a new rhythm is written
+/// anew, in the octave in force at the bar's start.
+fn bar_in_place(old_bar: &[WorkElement], new_bar: WrittenBar) -> Vec<WorkElement> {
+    let same_rhythm: bool = old_bar.len() == new_bar.elements.len()
+        && old_bar.iter().zip(&new_bar.elements).all(
+            |(old, new): (&WorkElement, &WrittenElement)| {
+                old.written.length_ticks == new.length_ticks
+            },
+        );
+    if same_rhythm {
+        return old_bar
+            .iter()
+            .zip(new_bar.elements)
+            .map(|(old, new): (&WorkElement, WrittenElement)| WorkElement {
+                written: WrittenElement {
+                    octave_shift_octaves: old.written.octave_shift_octaves,
+                    ..new
+                },
+                origin: old.origin,
+            })
+            .collect();
+    }
+    // A bar of the work copy always has an element: a bar is never empty.
+    let octave_shift_octaves: i8 = old_bar
+        .first()
+        .map_or(0, |first: &WorkElement| first.written.octave_shift_octaves);
+    new_bar
+        .elements
+        .into_iter()
+        .map(|written: WrittenElement| WorkElement {
+            written: WrittenElement {
+                octave_shift_octaves,
+                ..written
+            },
+            origin: None,
+        })
+        .collect()
 }
 
 /// The harmony a section's lead holds, bar by bar.
@@ -461,21 +563,9 @@ pub fn make_sampled(target: &Target<'_>) -> Result<String, String> {
             )
         })?);
     }
-    let rhythm_text: String = write_line(
-        target,
-        target.text,
-        target.source,
-        false,
-        LineBars::Rhythm(uncoupled(composed)),
-    )?;
+    let rhythm_text: String = rhythm_line_text(target, uncoupled(composed))?;
     let rhythm_source: SongSource = SongSource::read(&rhythm_text);
-    write_line(
-        target,
-        &rhythm_text,
-        &rhythm_source,
-        true,
-        LineBars::Source(source),
-    )
+    write_source_line(target, &rhythm_text, &rhythm_source, &source)
 }
 
 /// The track's sampled line in the section becomes coupled: each rhythm
@@ -534,13 +624,7 @@ pub fn make_coupled(target: &Target<'_>) -> Result<String, String> {
             element.sound = WrittenSound::Plays(contents.clone());
         }
     }
-    let coupled_text: String = write_line(
-        target,
-        target.text,
-        target.source,
-        false,
-        LineBars::Rhythm(bars),
-    )?;
+    let coupled_text: String = rhythm_line_text(target, bars)?;
     let coupled_source: SongSource = SongSource::read(&coupled_text);
     remove_line(
         &coupled_text,
@@ -621,13 +705,7 @@ fn write_harmony(target: &Target<'_>, harmony: &[BarHarmony]) -> Result<String, 
                 "a bar of the sample source would be empty. Apply a progression to the whole section first",
             ));
         }
-        return write_line(
-            target,
-            target.text,
-            target.source,
-            true,
-            LineBars::Source(bars),
-        );
+        return write_source_line(target, target.text, target.source, &bars);
     }
     let all: Vec<WrittenBar> = rhythm_bars(section, target.track.name())?;
     let meters: Vec<TimeSignature> = meters_of(section, target.first_bar, target.bar_count);
@@ -646,14 +724,7 @@ fn write_harmony(target: &Target<'_>, harmony: &[BarHarmony]) -> Result<String, 
         standard,
     )
     .map_err(|error| error.to_string())?;
-    let bars: Vec<WrittenBar> = splice_bars(all, target.first_bar, applied.bars);
-    write_line(
-        target,
-        target.text,
-        target.source,
-        false,
-        LineBars::Rhythm(bars),
-    )
+    write_rhythm_line(target, splice_bars(all, target.first_bar, applied.bars))
 }
 
 /// A library progression over the selected bars of the track, keeping the
@@ -702,14 +773,7 @@ pub fn apply_rhythm(target: &Target<'_>, rhythm: &RhythmBars) -> Result<String, 
         )
         .map_err(|error| error.to_string())?;
         let all: Vec<WrittenBar> = uncoupled(rhythm_bars(section, target.track.name())?);
-        let bars: Vec<WrittenBar> = splice_bars(all, target.first_bar, applied.bars);
-        return write_line(
-            target,
-            target.text,
-            target.source,
-            false,
-            LineBars::Rhythm(bars),
-        );
+        return write_rhythm_line(target, splice_bars(all, target.first_bar, applied.bars));
     }
     let apply_target: ApplyTarget = target_for(target)?;
     // The line's own chords or notes play the new rhythm (Song Notation,
@@ -744,13 +808,7 @@ pub fn apply_rhythm(target: &Target<'_>, rhythm: &RhythmBars) -> Result<String, 
         target.first_bar,
         applied.bars,
     );
-    write_line(
-        target,
-        target.text,
-        target.source,
-        false,
-        LineBars::Rhythm(bars),
-    )
+    write_rhythm_line(target, bars)
 }
 
 /// The selected bars of a mono track play the roots of the lead's chords,
@@ -796,14 +854,7 @@ pub fn bass_from_roots(target: &Target<'_>) -> Result<String, String> {
         target.song.numeral_standard(),
     )
     .map_err(|error| error.to_string())?;
-    let bars: Vec<WrittenBar> = splice_bars(all, target.first_bar, applied.bars);
-    write_line(
-        target,
-        target.text,
-        target.source,
-        false,
-        LineBars::Rhythm(bars),
-    )
+    write_rhythm_line(target, splice_bars(all, target.first_bar, applied.bars))
 }
 
 /// Contents moved by an interval in `key`. A chord moved an octave keeps
@@ -920,13 +971,7 @@ pub fn move_to_chord_tones(
             "nothing selected plays notes or a chord to move through the lead's chord tones",
         ));
     }
-    write_line(
-        target,
-        target.text,
-        target.source,
-        false,
-        LineBars::Rhythm(bars),
-    )
+    write_rhythm_line(target, bars)
 }
 
 /// `contents` moved `steps` tones of the lead's chord in effect at
@@ -1076,13 +1121,7 @@ pub fn move_contents(
                 }
             })
             .collect::<Result<Vec<Vec<ElementContents>>, String>>()?;
-        return write_line(
-            target,
-            target.text,
-            target.source,
-            true,
-            LineBars::Source(moved_bars),
-        );
+        return write_source_line(target, target.text, target.source, &moved_bars);
     }
     let Some(line) = line_of(section, target.track.name(), FIRST_LAYER) else {
         return Err(format!(
@@ -1109,13 +1148,7 @@ pub fn move_contents(
             }
         }
     }
-    write_line(
-        target,
-        target.text,
-        target.source,
-        false,
-        LineBars::Rhythm(bars),
-    )
+    write_rhythm_line(target, bars)
 }
 
 /// The selected element turns from a rest into a sound of the same length,
@@ -1202,14 +1235,7 @@ pub fn toggle_rest(target: &Target<'_>, element: usize) -> Result<(String, bool)
             elements[index].tied_to_next = false;
         }
     }
-    write_line(
-        target,
-        target.text,
-        target.source,
-        false,
-        LineBars::Rhythm(bars),
-    )
-    .map(|text: String| (text, now_rest))
+    write_rhythm_line(target, bars).map(|text: String| (text, now_rest))
 }
 
 /// The selected element's accent goes to the next level: none, accent,
@@ -1240,13 +1266,7 @@ pub fn cycle_accent(target: &Target<'_>, element: usize) -> Result<String, Strin
         AccentLevel::Marcato => AccentLevel::Normal,
     };
     written.marks = ElementMarks::new(next, marks.staccato(), marks.legato());
-    write_line(
-        target,
-        target.text,
-        target.source,
-        false,
-        LineBars::Rhythm(bars),
-    )
+    write_rhythm_line(target, bars)
 }
 
 /// A new section after the entry `after_entry_index`, from a progression:

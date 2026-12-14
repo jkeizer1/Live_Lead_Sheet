@@ -1,5 +1,7 @@
 # Dec 14 beginning of day — restart notes for the next session
 
+Revision 4 — 14 Dec 2026 (end of day: inventory updated and the order agreed; B R and the other whole-line edits keep repeat signs; a repeat plays at least twice; gap 5, the one-bar repeat sign, done; next: the dynamics row depth; new item: lead chords shifted by more than one octave)
+
 Revision 3 — 14 Dec 2026 (end of day: gap 4, the dynamics line, accepted by Jim; next session updates the inventory and sets priorities)
 
 Revision 2 — 14 Dec 2026 (gap 3 finished: keys and dialogs for tempo marks, the section's tempo and key in F3; beats/s dropped; the dynamics placement decided)
@@ -13,51 +15,88 @@ this file. Do not read any `docs/` file whole: find the heading with
 
 ## 0. Next session (from the end of Dec 14)
 
-Jim's instruction: **update the inventory, then prioritize with him.**
+Jim's instruction: **start with the next item of the agreed order, the
+dynamics row depth.** Bring him the plan first, and build only after his
+yes.
 
-- Gaps 3 (tempo marks) and 4 (the dynamics line, B Y) are done and
-  accepted by Jim. Gap 5 (the one-bar repeat sign `| % |` and B %, end to
-  end) is the last gap of the audit.
-- The inventory is `docs/Architecture/Dec 12 Inventory.csv`. Update its
-  states from this file and the work since Dec 12 (read it in parts; it
-  is a table, so `git grep -n` a keyword first), add what is new, and
-  bring Jim a short list of what is left, with a proposed order. Agree the
-  order with him before building anything.
-- Known open items to put on that list: gap 5; Ins and Delete for lines;
-  Q42 for F2 (K, F and T there, maybe redundant); a render test for the
-  hairpin and dynamics placement; the dynamics row's fixed depth under a
-  single staff (it does not measure the lowest ledger line); removing
-  decision history from the specifications (offered, deferred by Jim).
-- Housekeeping Jim may not have done: `git rm` of
-  `songs_canonical/song_file/tempo_before_meter_and_per_second.song` and
-  `songs_canonical/song_file/fractional_tempo_per_second.song` (replaced;
-  no test reads them); rebuilding the glyph atlas for the dynamics glyphs.
-- How Jim wants to work now: approve a feature's plan once, then Claude
-  builds all of it in one step and comes back for him to try it; no lists
-  of the `.rs` files changed. Documents: Jim decides case by case how much
-  to review; screen and UI statements belong in the EFS, never in Song
-  Notation; the Editor Keys Cheat Sheet holds keys, not screen positions.
+**Done on Dec 14, after the inventory was updated** (all tested; Jim
+tried the one-bar repeat sign in F3 and it works):
+
+- B R kept the bar it changed but rewrote the whole bass line from the
+  bars as played, dropping its repeat signs. B R, a library progression
+  or rhythm, converting a line between coupled and sampled, and the
+  edits outside F3 (interval and chord-tone moves, R, accents) now write
+  back in place: repeat signs, tempo marks, octave annotations and the
+  other bars stay as written. A sample source written anew takes the
+  rhythm line's repeat signs.
+- A repeat plays at least twice. B − stops at twice and writes the plain
+  `|%`; the song reader refuses `|%0` and `|%1`, naming the bar; F3's
+  bracket still spans every repeat but shows the plays only from `×3`.
+- Gap 5, the one-bar repeat sign: `| % |` plays the bar before it again
+  (the reader writes it out as a copy of that bar, and refuses it in a
+  line's first bar and in the first bar inside or after repeat signs);
+  F3 draws SMuFL `repeat1Bar` (U+E500) in its place; B / writes it on the
+  selected bars of the selected line, R writes it out, note edits on it
+  are refused until R; no chord symbol over a lead bar written `%`. The
+  atlas is rebuilt with the glyph.
+- Documents: Editor Keys Cheat Sheet Revisions 42 and 43 (the repeats row
+  cut to its task and keys; "or" in place of "/" throughout), Song
+  Notation Revision 56, EFS Revisions 36 and 37, the inventory
+  `docs/Architecture/Dec 12 Inventory.csv` Revision 9.
+
+**The agreed order of what is left:**
+
+1. The dynamics row's fixed depth under a single staff (it does not
+   measure the lowest ledger line, so a low note's ledger lines can meet a
+   dynamic mark), with a render test for where hairpins and dynamics go.
+2. The 8va, 8vb and loco signs, drawn wrong today (inventory step 6).
+3. The time signature where the meter changes (inventory step 7).
+4. Ins and Delete for lines.
+5. Larger work, its order to be set later: cues, functions shown as
+   their text, the sampled line, voice layers and the grand staff (the
+   grand staff waits on its open question in the Editor Draft).
+6. Documents: Q42 for F2 (K, F and T there, maybe redundant); removing
+   decision history from the specifications (offered, deferred by Jim).
+
+**New item, from Jim at the end of Dec 14: octave shifts on the chords in
+the lead.** Some lead chords start too low, and the 8va sign only adds
+one octave. Today Alt+↑ or Alt+↓ writes a chord's octave shift in its
+brackets (`vi[+P8]`) and refuses a move of more than one octave from the
+clef's place. Not yet in the inventory or the order: ask Jim where it
+goes, and check how standard notation and lead sheets place such chords
+before proposing anything.
+
+**How Jim wants to work now:**
+
+- Approve a feature's plan once, then Claude builds all of it in one step
+  and comes back for him to try it; no lists of the `.rs` files changed.
+- Documents: Jim decides case by case how much to review; screen and UI
+  statements belong in the EFS, never in Song Notation.
+- The Editor Keys Cheat Sheet says only what a key does, in a few plain
+  words ("Increase or decrease the number of repeats played | B + or
+  B −"): no rendering detail, limits or messages, which go to the EFS.
+  Write "or", never "/", between keys or tasks.
 
 ## 1. How to restart
 
 1. Read `CLAUDE.md` and this file (section 0 first).
-2. Run `git status` and `git diff --stat` to see the work in progress.
-   Nothing since commit `0528a84` may be committed yet; ask Jim.
+2. Run `git status` and `git log -3` to see where the branch stands. The
+   work listed in section 0 was not committed when this was written; ask
+   Jim whether he has committed it.
 3. Run `cargo build --workspace --all-targets`, then
    `cargo test --workspace`. Both passed at the end of Dec 14, and
    `cargo clippy --workspace --all-targets` was clean.
-4. Ask Jim whether he has rebuilt the glyph atlas
-   (`cargo run --release -p atlas_tool`). The sandbox cannot write
-   `assets/`. Until he does, F3 stops with "glyph atlas has no … glyph"
-   for the dynamics letters.
+4. The glyph atlas is current, with `repeat1Bar`. If a later change adds a
+   glyph, Jim rebuilds it (`cargo run --release -p atlas_tool`); the
+   sandbox cannot write `assets/`.
 
 ## 2. Where the work stands: the musical-terms audit
 
 Jim asked for a scan of every musical term against standard use, after
 the fermata mistake, so that no term is built in a technically wrong way
 again. The scan's corrections are all done and carried into the
-documents. It left five **gaps**, things the documents promise that are
-not built:
+documents. It left five **gaps**, things the documents promised that were
+not built. All five are now done:
 
 | Gap | What | State |
 |---|---|---|
@@ -65,8 +104,8 @@ not built:
 | — | E (edit an element's text) fills a short bar with rests or holds an over-full one, and shows its refusal under the field | Done |
 | 2 | Common time C and cut time ¢ (`meter C`, `meter CC`) | Done |
 | 3 | Tempo marks: metronome marks, `accel.` and `rit.`, and B T to compose them | Done; Jim has seen it run |
-| 4 | The dynamics line drawn on the staff, and B Y to compose it | Built and tested; Jim has not yet seen it run, and must rebuild the atlas (6 dynamics glyphs) |
-| 5 | The one-bar repeat sign `| % |` and the B % key, end to end | Pending |
+| 4 | The dynamics line drawn on the staff, and B Y to compose it | Built and tested; done. |
+| 5 | The one-bar repeat sign `| % |` and the B / key, end to end | Done; Jim has seen it run |
 
 Also not built, and not part of the gaps: Ins and Delete for lines.
 Offered and deferred by Jim: removing decision history from the
@@ -123,7 +162,7 @@ in F3:
 - In "Ramp", ♩ = 120 rit. with a dashed line to ♩ = 60.
 - Any 6/8 song shows a dotted quarter.
 
-## 4. Next: gap 4, the dynamics line
+## 4. Gap 4, the dynamics line: how it was planned (done)
 
 **What the documents say.** Song Notation, section 5, under "Dynamics, in
 rhythm notation":

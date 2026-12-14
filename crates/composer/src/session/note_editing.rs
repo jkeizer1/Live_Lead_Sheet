@@ -10,6 +10,7 @@
 //! bar fits again. Each held step is one step for Ctrl+Z too.
 
 use super::{Command, Mode, Session, step_round};
+use crate::bar_again_edit::bars_written_out_text;
 use crate::line_edit::WorkLine;
 use crate::note_edits::{
     NoteRange, change_length, delete, fit_bar, insert_copy, length_words, mark_words, toggle_mark,
@@ -251,6 +252,40 @@ impl Session {
                 String::from("Notes and bars are edited in F3 Section Editor."),
             );
             return;
+        }
+        if let Some(bar_index) = self.selected_bar_again() {
+            match command {
+                // R writes the bar out, so its notes can be edited.
+                Command::ToggleRest => {
+                    let first: usize = self.selection.first_bar;
+                    let last: usize = self.selection.last_bar;
+                    self.bars_text_edit("Bar written out", |target| {
+                        bars_written_out_text(target, first, last)
+                    });
+                    return;
+                }
+                Command::Length(_)
+                | Command::InsertNote { .. }
+                | Command::DeleteNotes { .. }
+                | Command::Mark(_)
+                | Command::Move(_)
+                | Command::ChordTone(_)
+                | Command::OctaveAnnotation
+                | Command::CutNotes
+                | Command::PasteNotes
+                | Command::WrapFunction
+                | Command::EditAsText => {
+                    self.say(
+                        MessageKind::Problem,
+                        format!(
+                            "Bar {} plays the bar before. Press R to write it out.",
+                            bar_index + 1
+                        ),
+                    );
+                    return;
+                }
+                _ => {}
+            }
         }
         match command {
             Command::Length(key) => self.edit_notes(

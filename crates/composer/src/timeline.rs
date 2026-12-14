@@ -5,6 +5,7 @@
 
 use note_spelling::note_value::NoteValue;
 use player::voicing::sounding_chord;
+use song_text::line_places::bar_layout;
 use vocabulary::bar_meters::BarMeters;
 use vocabulary::dynamics::DynamicMark;
 use vocabulary::interval::Interval;
@@ -24,7 +25,7 @@ use vocabulary::time_signature::{MeterSign, TimeSignature};
 use crate::chord_symbol::{chord_symbol, note_name_text, numeral_text, voiced_chord_symbol};
 use crate::composed_bars::{BarsAsComposed, ComposedBars, bars_as_composed};
 use crate::line_bars::{BarHarmony, harmony_of_line};
-use crate::line_edit::{WorkElement, WorkLine};
+use crate::line_edit::{WorkElement, WorkLine, bars_texts, line_source, parts_of};
 use crate::line_text::{WrittenElement, WrittenSound};
 use crate::song_source::{EntryKeyChoice, EntrySource, SongSource};
 
@@ -91,6 +92,8 @@ pub struct SourceView {
 }
 
 /// One track in one bar.
+// Each flag is a separate fact about the track's bar as written.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct TrackBarView {
     /// Whether the section has a line for the track; without one it rests.
@@ -102,6 +105,9 @@ pub struct TrackBarView {
     pub elements: Vec<ElementView>,
     /// The sample source's chords, for an uncoupled line.
     pub source: Vec<SourceView>,
+    /// Whether the bar is written `%`, the one-bar repeat sign: it plays the
+    /// bar before again, and the staff draws the sign in place of its notes.
+    pub bar_again: bool,
     /// Whether the section has a dynamics line for the track.
     pub has_dynamics: bool,
     /// The dynamics line's levels and hairpins that start in the bar
@@ -321,6 +327,7 @@ impl Timeline {
                 start_ticks,
                 composed_bars_of(song, source, text, section),
             );
+            mark_bars_again(&mut entry, &tracks, source, text);
             if written.repeat_count == 0 {
                 entry.muted = true;
                 entry.repeat_count = 0;
@@ -360,6 +367,7 @@ impl Timeline {
             0,
             composed_bars_of(song, source, text, section),
         );
+        mark_bars_again(&mut entry, &tracks, source, text);
         entry.section_tempo_words = source
             .section(section_name)
             .and_then(|written_section| written_section.tempo_words.clone());
@@ -521,6 +529,38 @@ fn voice_tracks(song: &Song) -> Vec<(&Track, TrackView)> {
             _ => None,
         })
         .collect()
+}
+
+/// Marks the bars where each voice track's line is written `%`, read from
+/// the song `text`. A lead bar written `%` shows no chord symbol, as print
+/// does: the sign already says the same chords play again.
+fn mark_bars_again(
+    entry: &mut EntryView,
+    tracks: &[(&Track, TrackView)],
+    source: &SongSource,
+    text: &str,
+) {
+    for (track_index, (track, view)) in tracks.iter().enumerate() {
+        let Some(written) = line_source(source, &entry.section_name, track.name()) else {
+            continue;
+        };
+        // A song that loads always has its bars readable; where they are
+        // not, `bars_as_composed` already says why, and nothing is marked.
+        let Ok(layout) = bar_layout(&bars_texts(&parts_of(text, written))) else {
+            continue;
+        };
+        for (bar_index, bar) in entry.bars.iter_mut().enumerate() {
+            if !layout.is_bar_again(bar_index) {
+                continue;
+            }
+            if let Some(track_bar) = bar.tracks.get_mut(track_index) {
+                track_bar.bar_again = true;
+            }
+            if view.lead {
+                bar.chords.clear();
+            }
+        }
+    }
 }
 
 /// The bars of `section` as composed in the song `text`.
@@ -937,6 +977,27 @@ mod tests {
     const DEMO: &str = include_str!("../../../songs_canonical/composer/composer_demo.song");
     const TEMPO_MARKS: &str =
         include_str!("../../../songs_canonical/timeline/tempo_mark_views.song");
+
+    #[test]
+    fn bars_written_again_carry_the_sign() {
+        const BAR_AGAIN: &str =
+            include_str!("../../../songs_canonical/timeline/bar_again_views.song");
+        let song: Song = read_song("bar_again_views.song", BAR_AGAIN).unwrap();
+        let timeline: Timeline = Timeline::build(&song, &SongSource::read(BAR_AGAIN), BAR_AGAIN);
+        let bars: &[BarView] = &timeline.entries[0].bars;
+        let marked = |track: usize| -> Vec<bool> {
+            bars.iter()
+                .map(|bar: &BarView| bar.tracks[track].bar_again)
+                .collect()
+        };
+        assert_eq!(marked(0), vec![false, true, false, true]);
+        assert_eq!(marked(1), vec![false, false, true, true]);
+        // The bars still play their notes: bar 2 of the keys plays I.
+        assert_eq!(bars[1].tracks[0].elements.len(), 1);
+        // No chord symbol over a lead bar written `%`.
+        let chord_counts: Vec<usize> = bars.iter().map(|bar: &BarView| bar.chords.len()).collect();
+        assert_eq!(chord_counts, vec![1, 0, 2, 0]);
+    }
 
     #[test]
     fn bars_carry_their_tempo_marks() {

@@ -10,7 +10,7 @@
 use std::ops::Range;
 
 use note_spelling::note_value::NoteValue;
-use song_text::line_places::{ElementPlace, LinePlaces, line_places};
+use song_text::line_places::{BarPlace, ElementPlace, LinePlaces, line_places};
 use song_text::rhythm_bar::ElementForm;
 use song_text::song_line::BarsText;
 use song_text::text_line::without_comment;
@@ -21,7 +21,8 @@ use vocabulary::time_signature::TimeSignature;
 use crate::bar_fill::rests_in_bar;
 use crate::line_bars::written_bars_of_line;
 use crate::line_text::{
-    NoteSpelling, WrittenBar, WrittenElement, WrittenSound, contents_text, marks_text, value_text,
+    BarRepeatSigns, NoteSpelling, RepeatOpening, WrittenBar, WrittenElement, WrittenSound,
+    contents_text, marks_text, value_text,
 };
 use crate::song_source::{LineSource, SongSource};
 
@@ -543,9 +544,18 @@ struct Original<'a> {
     elements: Vec<&'a WrittenElement>,
     /// The first element of each bar, and one past the last.
     bar_starts: Vec<usize>,
+    /// For each bar as played, the written bar whose text it plays: its
+    /// own, or for a bar written `%` the bar it plays again, so a change to
+    /// either is written once, where the notes are written.
+    text_bars: Vec<usize>,
 }
 
 impl Original<'_> {
+    /// The written bar whose text played bar `bar_index` plays.
+    fn text_bar(&self, bar_index: usize) -> usize {
+        self.text_bars[bar_index]
+    }
+
     fn place(&self, index: usize) -> &ElementPlace {
         &self.in_text.places.elements[index]
     }
@@ -606,6 +616,10 @@ pub fn write_work_line(
     for bar in &original_work.bars {
         bar_starts.push(bar_starts.last().copied().unwrap_or(0) + bar.len());
     }
+    let text_bars: Vec<usize> = (0..in_text.places.played_bars.len())
+        .map(|played: usize| in_text.places.text_bar(played))
+        .collect::<Option<Vec<usize>>>()
+        .ok_or_else(|| String::from("internal error: a bar as played is not written"))?;
     let original: Original = Original {
         in_text,
         elements: original_work
@@ -615,8 +629,9 @@ pub fn write_work_line(
             .map(|element: &WorkElement| &element.written)
             .collect(),
         bar_starts,
+        text_bars,
     };
-    let played_bars: &[usize] = &in_text.places.played_bars;
+    let played_bars: &[usize] = &original.text_bars;
     // Each written bar is written from one of the times it is played: the
     // one that changed. Two that changed differently cannot both be written.
     let mut chosen: Vec<Option<usize>> = vec![None; in_text.places.bars.len()];
@@ -625,6 +640,14 @@ pub fn write_work_line(
             continue;
         }
         match chosen[written_bar] {
+            // A bar written `%` is written where the bar it plays is: changed
+            // by itself, it would change that bar too.
+            None if in_text.places.is_bar_again(bar_index) => {
+                return Err(format!(
+                    "bar {} plays the bar before with %. Press R on it to write it out first",
+                    bar_index + 1
+                ));
+            }
             None => chosen[written_bar] = Some(bar_index),
             Some(other) => {
                 let same = |first: usize, second: usize| -> bool {
@@ -634,11 +657,19 @@ pub fn write_work_line(
                         .eq(work.bars[second].iter().map(|element| &element.written))
                 };
                 if !same(other, bar_index) {
-                    return Err(format!(
-                        "bar {} is played again by repeat signs, and the times through would \
-                         differ. Take the repeat signs off first (%)",
-                        bar_index + 1
-                    ));
+                    return Err(if in_text.places.is_bar_again(bar_index) {
+                        format!(
+                            "bar {} plays the bar before with %. Press R on it to write it out \
+                             first",
+                            bar_index + 1
+                        )
+                    } else {
+                        format!(
+                            "bar {} is played again by repeat signs, and the times through \
+                             would differ. Take the repeat signs off first (B %)",
+                            bar_index + 1
+                        )
+                    });
                 }
             }
         }
@@ -659,6 +690,98 @@ pub fn write_work_line(
         }
     }
     Ok((apply_edits(text, edits)?, expected))
+}
+
+/// The repeat signs of each written bar of a line, as the text writes them.
+#[must_use]
+pub fn repeat_signs_of(in_text: &LineInText) -> Vec<BarRepeatSigns> {
+    let mut signs: Vec<BarRepeatSigns> = vec![BarRepeatSigns::NONE; in_text.places.bars.len()];
+    for group in &in_text.places.groups {
+        // The opening sign's range holds `%` and any number after it.
+        let opening: RepeatOpening = if group.opening.len() > 1 {
+            RepeatOpening::Plays(group.plays)
+        } else {
+            RepeatOpening::Unnumbered
+        };
+        if let Some(first) = signs.get_mut(group.first_bar) {
+            first.opens = Some(opening);
+        }
+        if let Some(last) = signs.get_mut(group.last_bar) {
+            last.closes = true;
+        }
+    }
+    signs
+}
+
+/// The written bars of a line whose bars as played were `before` and are to
+/// be `after`, where `played_bars` gives the written bar of each played
+/// one. Each written bar is taken from a time through that changed, or as
+/// it was when none did.
+///
+/// # Errors
+///
+/// When the counts disagree (a bug), or two times through one written bar
+/// changed differently: the repeat signs could not hold that.
+pub fn written_once<T: Clone + PartialEq>(
+    before: &[T],
+    after: &[T],
+    played_bars: &[usize],
+    written_count: usize,
+) -> Result<Vec<T>, String> {
+    if before.len() != played_bars.len() || after.len() != played_bars.len() {
+        return Err(format!(
+            "internal error: {} bars before, {} after and {} as played",
+            before.len(),
+            after.len(),
+            played_bars.len()
+        ));
+    }
+    let mut chosen: Vec<Option<usize>> = vec![None; written_count];
+    let mut first_played: Vec<Option<usize>> = vec![None; written_count];
+    for (bar_index, written_bar) in played_bars.iter().copied().enumerate() {
+        let (Some(first), Some(changed)) = (
+            first_played.get_mut(written_bar),
+            chosen.get_mut(written_bar),
+        ) else {
+            return Err(format!(
+                "internal error: played bar {} is written bar {}, past the {written_count} \
+                 written",
+                bar_index + 1,
+                written_bar + 1
+            ));
+        };
+        first.get_or_insert(bar_index);
+        if before[bar_index] == after[bar_index] {
+            continue;
+        }
+        match *changed {
+            None => *changed = Some(bar_index),
+            Some(other) if after[other] == after[bar_index] => {}
+            Some(_) => {
+                return Err(format!(
+                    "bar {} is played again by repeat signs, and the times through would \
+                     differ. Take the repeat signs off first (B %)",
+                    bar_index + 1
+                ));
+            }
+        }
+    }
+    chosen
+        .iter()
+        .zip(&first_played)
+        .enumerate()
+        .map(|(written_bar, (changed, first))| {
+            changed
+                .or(*first)
+                .map(|bar_index: usize| after[bar_index].clone())
+                .ok_or_else(|| {
+                    format!(
+                        "internal error: written bar {} is never played",
+                        written_bar + 1
+                    )
+                })
+        })
+        .collect()
 }
 
 /// The elements kept in a bar keep their order and come from that bar.
@@ -735,6 +858,12 @@ fn bar_edits(
     let end: usize = original.bar_starts[bar_index + 1];
     let bar_number: usize = bar_index + 1;
     let new_bar: &Vec<WorkElement> = &work.bars[bar_index];
+    if new_bar
+        .iter()
+        .all(|element: &WorkElement| element.origin.is_none())
+    {
+        return whole_bar_edit(original, work, bar_index, spelling, edits);
+    }
     check_order(new_bar, first..end, bar_number)?;
     let survivor = |index: usize| -> Option<&WorkElement> {
         new_bar.iter().find(|element| element.origin == Some(index))
@@ -831,6 +960,67 @@ fn bar_edits(
     insertion_edits(original, work, bar_index, spelling, edits)
 }
 
+/// The edit that writes a bar none of whose elements are kept (a new
+/// rhythm laid over it): its content as the line writer writes a bar, with
+/// `/` for a chord played again and triplets grouped. Its tempo mark and
+/// repeat signs stay. An octave annotation gives back the next bar's octave
+/// when the bar ends in another and the next bar writes none first.
+fn whole_bar_edit(
+    original: &Original<'_>,
+    work: &WorkLine,
+    bar_index: usize,
+    spelling: NoteSpelling,
+    edits: &mut Vec<TextEdit>,
+) -> Result<(), String> {
+    let first: usize = original.bar_starts[bar_index];
+    let end: usize = original.bar_starts[bar_index + 1];
+    let places: &LinePlaces = &original.in_text.places;
+    let bar_place: &BarPlace = &places.bars[original.text_bar(bar_index)];
+    // The octave in force before the bar: the element before's, or the
+    // clef's at the line's start.
+    let before_octaves: i8 = first
+        .checked_sub(1)
+        .and_then(|previous: usize| original.elements.get(previous))
+        .map_or(0, |previous: &&WrittenElement| {
+            previous.octave_shift_octaves
+        });
+    let new_bar: WrittenBar = WrittenBar {
+        elements: work.bars[bar_index]
+            .iter()
+            .map(|element: &WorkElement| element.written.clone())
+            .collect(),
+    };
+    let mut text: String =
+        crate::line_text::bar_text_in_place(bar_index + 1, &new_bar, before_octaves, spelling)
+            .map_err(|error| error.to_string())?;
+    // A rest sounds no octave, so the octave in force after the bar is the
+    // last sounding element's.
+    let after_octaves: i8 = new_bar
+        .elements
+        .iter()
+        .rev()
+        .find(|element: &&WrittenElement| element.sound != WrittenSound::Rest)
+        .map_or(before_octaves, |element: &WrittenElement| {
+            element.octave_shift_octaves
+        });
+    if let Some(next) = original.elements.get(end)
+        && next.octave_shift_octaves != after_octaves
+    {
+        let next_place: &ElementPlace = original.place(end);
+        let next_bars: &str = &original.in_text.parts[next_place.part_index].bars;
+        if annotations_before(next_bars, &next_place.span.token) == next_place.span.token.start {
+            text.push(' ');
+            text.push_str(octave_word(next.octave_shift_octaves)?);
+        }
+    }
+    edits.push(TextEdit {
+        text_index: original.text_index(bar_place.part_index),
+        range: original.in_line(bar_place.part_index, &bar_place.content),
+        text: format!(" {text} "),
+    });
+    Ok(())
+}
+
 /// The edits that write a bar's new elements: each after the element
 /// before it in the bar, or at the bar's start.
 fn insertion_edits(
@@ -842,9 +1032,8 @@ fn insertion_edits(
 ) -> Result<(), String> {
     let new_bar: &Vec<WorkElement> = &work.bars[bar_index];
     let content: &Range<usize> =
-        &original.in_text.places.bars[original.in_text.places.played_bars[bar_index]].content;
-    let bar_part: usize =
-        original.in_text.places.bars[original.in_text.places.played_bars[bar_index]].part_index;
+        &original.in_text.places.bars[original.text_bar(bar_index)].content;
+    let bar_part: usize = original.in_text.places.bars[original.text_bar(bar_index)].part_index;
     let mut anchor: Option<(usize, Range<usize>, i8)> = None;
     let mut pending: Vec<&WorkElement> = Vec::new();
     let flush = |anchor: &Option<(usize, Range<usize>, i8)>,
@@ -947,7 +1136,7 @@ fn pin_carried(
     let unchanged = |element: &WorkElement, index: usize| -> bool {
         element.origin == Some(index) && &element.written == original.elements[index]
     };
-    let played_bars: &[usize] = &original.in_text.places.played_bars;
+    let played_bars: &[usize] = &original.text_bars;
     for (position, element) in new_elements.iter().enumerate() {
         let Some(origin) = element.origin else {
             continue;
