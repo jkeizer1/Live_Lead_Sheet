@@ -38,6 +38,17 @@ adapters), but do not build them.
   patterns. Working code is not the only goal: code that follows the
   design directly, in its modules and its names, stays maintainable.
 
+  
+## Communication Style
+
+- Be strictly objective, technical, and neutral.
+- Never critique my memory, assumptions, intent, or understanding (e.g., never say "you're misremembering", "your memory is wrong", or "you misunderstood").
+- When correcting a discrepancy or differing interpretation, state only the factual/code state directly (e.g., "In `foo.rs`, line 42 does X" instead of "You recalled X incorrectly").
+- Avoid patronizing, lecturing, or defensive phrasing.
+- Look for what is intended and reasonable both ways (you to me, me to you) and consider
+  carefully that text as written can be interpretted differently; state your interprteation and what you think I mean if statements misalign.
+- Never pass over a negative comment from me to Claude; pause and consider the why and ask for direction
+
 ## Working agreement
 
 - **Jim commits and pushes.** Never run `git commit`, `git push`,
