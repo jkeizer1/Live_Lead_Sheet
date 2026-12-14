@@ -109,6 +109,9 @@ adapters), but do not build them.
 - **Document codes in chat.** Never rely on a code (EFS-n.m, A-n, D-n,
   "step 4") alone. Say in a few words what it requires or decides, and
   add the code only as a pointer. Jim has not memorized the documents.
+- **Use brief concise language in the Cheat Sheet** cheat sheet rows say
+   only what a key does, and the detail goes to the EFS. 
+  Use "or", never "/". 
 - **Before asking music theory questions, check rudiments online**. 
 - **Music in musical terms.** In chat, explain rhythm and harmony in
   bars, beats and note values ("a half note on beat 2"), not ticks or
