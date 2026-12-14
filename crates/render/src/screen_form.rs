@@ -16,10 +16,15 @@ use composer::arrangement::{
     ArrangeColumn, ArrangeRow, ChangeRow, EntryRow, Origin, SectionRow, StartRow,
 };
 use composer::chord_symbol::note_name_text;
+use composer::dynamics_edit::DynamicsRamp;
 use composer::key_signature::KeySignature;
-use composer::session::Session;
+use composer::session::{
+    DynamicsDialog, DynamicsRow, DynamicsTarget, MOST_BARS_OVER, SectionTempoRow, Session,
+    TempoMarkDialog, TempoMarkRow, level_choices,
+};
 use composer::text_field::TextField;
 use composer::timeline::{EntryView, Timeline, TimelinePlace};
+use vocabulary::dynamics::DynamicLevel;
 use vocabulary::key::{Key, Mode};
 
 use crate::canvas::{Align, Canvas, HitTarget, rect};
@@ -1440,6 +1445,19 @@ fn dialog_button(
     chosen: bool,
     target: HitTarget,
 ) -> Result<(), RenderError> {
+    draw_button_face(canvas, area, label, unit, chosen)?;
+    canvas.hit(area, target);
+    Ok(())
+}
+
+/// A dialog button as drawn, without taking clicks.
+fn draw_button_face(
+    canvas: &mut Canvas<'_>,
+    area: ScreenRect,
+    label: &str,
+    unit: f32,
+    chosen: bool,
+) -> Result<(), RenderError> {
     if chosen {
         canvas.fill(area, colors::selection_fill());
         canvas.frame(area, 1.0, colors::selection_edge());
@@ -1448,9 +1466,485 @@ fn dialog_button(
         canvas.frame(area, 1.0, colors::border());
     }
     canvas.text_in(label, area, 1.15 * unit, colors::text())?;
-    canvas.hit(area, target);
     Ok(())
 }
+
+// ---- F3's tempo mark dialog --------------------------------------------------
+
+/// The tempo mark dialog (B T in F3) over the staff, in the look of F1's
+/// tempo dialog: the Tempo, Ramp to and Over fields, what the bar plays at
+/// now in lighter grey, why the song refused the last Accept, and the
+/// Accept, Remove mark and Cancel buttons. It is worked by keys only.
+///
+/// # Errors
+///
+/// When the atlas lacks a glyph.
+pub fn draw_tempo_mark_dialog(
+    canvas: &mut Canvas<'_>,
+    area: ScreenRect,
+    unit: f32,
+    session: &Session,
+) -> Result<(), RenderError> {
+    let Some(dialog) = session.tempo_mark_dialog() else {
+        return Ok(());
+    };
+    let (panel, left, inner_width): (ScreenRect, f32, f32) = draw_f3_panel(
+        canvas,
+        area,
+        unit,
+        &dialog.title(),
+        TEMPO_MARK_DIALOG_HEIGHT_UNITS,
+    )?;
+    let row_height: f32 = 2.4 * unit;
+    let row_step: f32 = 2.8 * unit;
+    let body_top: f32 = panel.top_y_pixels + 3.5 * unit;
+    let value_left: f32 = left + ENTRY_KEY_VALUE_UNITS * unit;
+    let fields: [(&str, &TextField, TempoMarkRow, &str); 3] = [
+        ("Tempo:", &dialog.tempo, TempoMarkRow::Tempo, "beats/min"),
+        (
+            "Ramp to:",
+            &dialog.ramp_to,
+            TempoMarkRow::RampTo,
+            "beats/min   (empty: no ramp)",
+        ),
+        ("Over:", &dialog.over_bars, TempoMarkRow::OverBars, "bars"),
+    ];
+    for (index, (label, field, row, unit_words)) in fields.into_iter().enumerate() {
+        let line: ScreenRect = rect(
+            left,
+            body_top + count_as_f32(index) * row_step,
+            inner_width,
+            row_height,
+        );
+        draw_entry_key_label(canvas, line, unit, label, colors::text())?;
+        draw_field(
+            canvas,
+            rect(value_left, line.top_y_pixels, 12.0 * unit, row_height),
+            unit,
+            field,
+            dialog.focus == row,
+        )?;
+        canvas.text(
+            unit_words,
+            value_left + 13.0 * unit,
+            line.top_y_pixels + 1.65 * unit,
+            1.1 * unit,
+            Align::Left,
+            colors::text_soft(),
+        )?;
+    }
+    // The tempo in effect at the selected bar: shown, never edited.
+    let effect_row: ScreenRect = rect(left, body_top + 3.0 * row_step, inner_width, row_height);
+    draw_entry_key_label(canvas, effect_row, unit, "In effect:", colors::text_faint())?;
+    canvas.text_fitted(
+        &dialog.in_effect,
+        value_left + 0.8 * unit,
+        effect_row.top_y_pixels + 1.65 * unit,
+        1.2 * unit,
+        inner_width - (value_left - left) - 0.8 * unit,
+        colors::text_faint(),
+    )?;
+    if let Some(problem) = &dialog.problem {
+        canvas.text_fitted(
+            problem,
+            left,
+            body_top + 4.0 * row_step + 1.65 * unit,
+            1.1 * unit,
+            inner_width,
+            colors::problem(),
+        )?;
+    }
+    let buttons_top: f32 = panel.bottom_y_pixels - 3.2 * unit;
+    draw_tempo_mark_buttons(canvas, dialog, (left, buttons_top, inner_width), unit)
+}
+
+/// The tempo mark dialog's keys hint and its three buttons, the one with
+/// the cursor framed.
+fn draw_tempo_mark_buttons(
+    canvas: &mut Canvas<'_>,
+    dialog: &TempoMarkDialog,
+    place: (f32, f32, f32),
+    unit: f32,
+) -> Result<(), RenderError> {
+    let hint: &str = if matches!(
+        dialog.focus,
+        TempoMarkRow::Tempo | TempoMarkRow::RampTo | TempoMarkRow::OverBars
+    ) {
+        "Type a number   + - by 1   Up/Down move   Esc cancels"
+    } else {
+        "Left/Right choose   Enter does it   Esc cancels"
+    };
+    draw_hint_and_buttons(
+        canvas,
+        hint,
+        &[
+            ("Accept", dialog.focus == TempoMarkRow::Accept),
+            ("Remove mark", dialog.focus == TempoMarkRow::RemoveMark),
+            ("Cancel", dialog.focus == TempoMarkRow::Cancel),
+        ],
+        place,
+        unit,
+        &[],
+    )
+}
+
+/// An F3 dialog's keys hint and, below it, its buttons in a row, the
+/// first the main one, the one with the cursor framed. They are worked by
+/// keys only, so they take no clicks.
+fn draw_hint_and_buttons(
+    canvas: &mut Canvas<'_>,
+    hint: &str,
+    buttons: &[(&str, bool)],
+    (left, buttons_top, inner_width): (f32, f32, f32),
+    unit: f32,
+    targets: &[HitTarget],
+) -> Result<(), RenderError> {
+    canvas.text_fitted(
+        hint,
+        left,
+        buttons_top - 0.8 * unit,
+        1.0 * unit,
+        inner_width,
+        colors::text_soft(),
+    )?;
+    let mut button_left: f32 = left;
+    for (index, (label, focused)) in buttons.iter().enumerate() {
+        let width: f32 = (canvas.text_width(label, 1.15 * unit) + 3.0 * unit).max(10.0 * unit);
+        let button: ScreenRect = rect(button_left, buttons_top, width, 2.4 * unit);
+        draw_button_face(canvas, button, label, unit, index == 0)?;
+        if *focused {
+            canvas.frame(button, 2.0, colors::focus_edge());
+        }
+        // A button takes clicks where its dialog gives it a target.
+        if let Some(target) = targets.get(index) {
+            canvas.hit(button, *target);
+        }
+        button_left += width + unit;
+    }
+    Ok(())
+}
+
+/// An F3 dialog's raised panel over the staff, with its title. Returns the
+/// panel, and the left edge and width of what goes inside it.
+fn draw_f3_panel(
+    canvas: &mut Canvas<'_>,
+    area: ScreenRect,
+    unit: f32,
+    title: &str,
+    height_units: f32,
+) -> Result<(ScreenRect, f32, f32), RenderError> {
+    let width: f32 = (64.0 * unit).min(area.right_x_pixels - area.left_x_pixels - 2.0 * unit);
+    let panel: ScreenRect = rect(
+        f32::midpoint(area.left_x_pixels, area.right_x_pixels) - width / 2.0,
+        area.top_y_pixels + 3.0 * unit,
+        width,
+        height_units * unit,
+    );
+    canvas.fill(panel, colors::panel_raised());
+    canvas.frame(panel, 2.0, colors::focus_edge());
+    let left: f32 = panel.left_x_pixels + 1.5 * unit;
+    canvas.text(
+        title,
+        left,
+        panel.top_y_pixels + 2.2 * unit,
+        1.35 * unit,
+        Align::Left,
+        colors::text(),
+    )?;
+    Ok((panel, left, width - 3.0 * unit))
+}
+
+/// F3's section tempo dialog (T) over the staff: the section's own tempo,
+/// typed in place, what the selected entry plays in lighter grey, why the
+/// song refused the last Accept, and the Accept and Cancel buttons.
+///
+/// # Errors
+///
+/// When the atlas lacks a glyph.
+pub fn draw_section_tempo_dialog(
+    canvas: &mut Canvas<'_>,
+    area: ScreenRect,
+    unit: f32,
+    session: &Session,
+) -> Result<(), RenderError> {
+    let Some(dialog) = session.section_tempo_dialog() else {
+        return Ok(());
+    };
+    let (panel, left, inner_width): (ScreenRect, f32, f32) = draw_f3_panel(
+        canvas,
+        area,
+        unit,
+        &dialog.title(),
+        SECTION_TEMPO_DIALOG_HEIGHT_UNITS,
+    )?;
+    let row_height: f32 = 2.4 * unit;
+    let body_top: f32 = panel.top_y_pixels + 3.5 * unit;
+    let value_left: f32 = left + ENTRY_KEY_VALUE_UNITS * unit;
+    let line: ScreenRect = rect(left, body_top, inner_width, row_height);
+    draw_entry_key_label(canvas, line, unit, "Section Tempo:", colors::text())?;
+    draw_field(
+        canvas,
+        rect(value_left, body_top, 12.0 * unit, row_height),
+        unit,
+        &dialog.tempo,
+        dialog.focus == SectionTempoRow::Tempo,
+    )?;
+    canvas.text(
+        "beats/min   (empty: none)",
+        value_left + 13.0 * unit,
+        body_top + 1.65 * unit,
+        1.1 * unit,
+        Align::Left,
+        colors::text_soft(),
+    )?;
+    canvas.text_fitted(
+        &dialog.entry_note,
+        left + 0.6 * unit,
+        body_top + 2.8 * unit + 1.65 * unit,
+        1.1 * unit,
+        inner_width - 0.6 * unit,
+        colors::text_faint(),
+    )?;
+    if let Some(problem) = &dialog.problem {
+        canvas.text_fitted(
+            problem,
+            left,
+            body_top + 5.6 * unit + 1.65 * unit,
+            1.1 * unit,
+            inner_width,
+            colors::problem(),
+        )?;
+    }
+    let hint: &str = if dialog.focus == SectionTempoRow::Tempo {
+        "Type a tempo   + - by 1   Empty: none   Down: buttons   Esc cancels"
+    } else {
+        "Left/Right choose   Enter does it   Esc cancels"
+    };
+    draw_hint_and_buttons(
+        canvas,
+        hint,
+        &[
+            ("Accept", dialog.focus == SectionTempoRow::Accept),
+            ("Cancel", dialog.focus == SectionTempoRow::Cancel),
+        ],
+        (left, panel.bottom_y_pixels - 3.2 * unit, inner_width),
+        unit,
+        &[],
+    )
+}
+
+/// Title, the tempo, the grey line, a problem line, the keys hint and the
+/// buttons, with clear space between them.
+const SECTION_TEMPO_DIALOG_HEIGHT_UNITS: f32 = 17.5;
+
+/// F3's dynamics dialog (B Y) over the staff: the level at the bar's
+/// start, holding or a crescendo or diminuendo through the bar, the level
+/// at its end, each a row of choices to pick with ← → or a click; the bar
+/// as written when the choices cannot show it; what is in force where the
+/// bar starts, in lighter grey; why the song refused the last Accept; and
+/// the Accept, Remove and Cancel buttons, which take clicks too.
+///
+/// # Errors
+///
+/// When the atlas lacks a glyph.
+pub fn draw_dynamics_dialog(
+    canvas: &mut Canvas<'_>,
+    area: ScreenRect,
+    unit: f32,
+    session: &Session,
+) -> Result<(), RenderError> {
+    let Some(dialog) = session.dynamics_dialog() else {
+        return Ok(());
+    };
+    let (panel, left, inner_width): (ScreenRect, f32, f32) = draw_f3_panel(
+        canvas,
+        area,
+        unit,
+        &dialog.title(),
+        DYNAMICS_DIALOG_HEIGHT_UNITS,
+    )?;
+    let row_step: f32 = 2.8 * unit;
+    let body_top: f32 = panel.top_y_pixels + 3.5 * unit;
+    let level_words =
+        |level: Option<DynamicLevel>| -> &'static str { level.map_or("none", DynamicLevel::text) };
+    let start: Vec<Choice> = level_choices()
+        .into_iter()
+        .map(|level| Choice {
+            words: level_words(level),
+            chosen: level == dialog.choice.start,
+            target: DynamicsTarget::Start(level),
+        })
+        .collect();
+    let through: Vec<Choice> = DynamicsRamp::ALL
+        .into_iter()
+        .map(|ramp| Choice {
+            words: ramp.word(),
+            chosen: ramp == dialog.choice.ramp,
+            target: DynamicsTarget::Through(ramp),
+        })
+        .collect();
+    let end: Vec<Choice> = level_choices()
+        .into_iter()
+        .map(|level| Choice {
+            words: level_words(level),
+            chosen: level == dialog.choice.end,
+            target: DynamicsTarget::End(level),
+        })
+        .collect();
+    let over: Vec<Choice> = (1..=dialog.most_bars_over())
+        .zip(BAR_COUNT_WORDS)
+        .map(|(bars, words)| Choice {
+            words,
+            chosen: bars == dialog.choice.over_bars,
+            target: DynamicsTarget::Over(bars),
+        })
+        .collect();
+    // Only a crescendo or diminuendo reaches a level at the end, over one
+    // bar or more.
+    let ramps: bool = dialog.choice.ramp != DynamicsRamp::Hold;
+    let rows: [(&str, DynamicsRow, Vec<Choice>, bool); 4] = [
+        ("At the start:", DynamicsRow::Start, start, true),
+        ("Through the bar:", DynamicsRow::Through, through, true),
+        ("At the end:", DynamicsRow::End, end, ramps),
+        ("Over, in bars:", DynamicsRow::Over, over, ramps),
+    ];
+    for (index, (label, row, choices, open)) in rows.into_iter().enumerate() {
+        draw_choice_row(
+            canvas,
+            (left, body_top + count_as_f32(index) * row_step, inner_width),
+            unit,
+            (label, &choices, open, dialog.focus == row),
+        )?;
+    }
+    draw_dynamics_notes(
+        canvas,
+        dialog,
+        (left, body_top + 4.0 * row_step + 1.65 * unit, inner_width),
+        unit,
+    )?;
+    let hint: &str = if dialog.focus.is_button() {
+        "Left/Right choose   Enter does it   Esc cancels"
+    } else {
+        "Up/Down row   Left/Right or click choose   Esc cancels"
+    };
+    draw_hint_and_buttons(
+        canvas,
+        hint,
+        &[
+            ("Accept", dialog.focus == DynamicsRow::Accept),
+            ("Remove", dialog.focus == DynamicsRow::Remove),
+            ("Cancel", dialog.focus == DynamicsRow::Cancel),
+        ],
+        (left, panel.bottom_y_pixels - 3.2 * unit, inner_width),
+        unit,
+        &[
+            HitTarget::Dynamics(DynamicsTarget::Button(DynamicsRow::Accept)),
+            HitTarget::Dynamics(DynamicsTarget::Button(DynamicsRow::Remove)),
+            HitTarget::Dynamics(DynamicsTarget::Button(DynamicsRow::Cancel)),
+        ],
+    )
+}
+
+/// Title, four rows of choices, the written bar, the grey line, a problem
+/// line, the keys hint and the buttons.
+const DYNAMICS_DIALOG_HEIGHT_UNITS: f32 = 29.0;
+
+/// The Over row's choices, as many as the dialog's most bars offers.
+const BAR_COUNT_WORDS: [&str; MOST_BARS_OVER] = ["1", "2", "3", "4", "5", "6", "7", "8"];
+
+/// Under the dynamics dialog's choices, from the baseline `first_y`: the
+/// bar as written when the choices cannot show it, then what is in force,
+/// then why the song refused the last Accept.
+fn draw_dynamics_notes(
+    canvas: &mut Canvas<'_>,
+    dialog: &DynamicsDialog,
+    (left, first_y, inner_width): (f32, f32, f32),
+    unit: f32,
+) -> Result<(), RenderError> {
+    let row_step: f32 = 2.8 * unit;
+    let mut note_y: f32 = first_y;
+    if let Some(written) = &dialog.written {
+        canvas.text_fitted(
+            &format!("Written now: {written}   (Accept replaces it)"),
+            left + 0.6 * unit,
+            note_y,
+            1.1 * unit,
+            inner_width - 0.6 * unit,
+            colors::text_soft(),
+        )?;
+        note_y += row_step;
+    }
+    canvas.text_fitted(
+        &format!("In effect: {}", dialog.in_effect),
+        left + 0.6 * unit,
+        note_y,
+        1.1 * unit,
+        inner_width - 0.6 * unit,
+        colors::text_faint(),
+    )?;
+    if let Some(problem) = &dialog.problem {
+        canvas.text_fitted(
+            problem,
+            left,
+            note_y + row_step,
+            1.1 * unit,
+            inner_width,
+            colors::problem(),
+        )?;
+    }
+    Ok(())
+}
+
+/// One choice of a row of the dynamics dialog.
+struct Choice {
+    words: &'static str,
+    chosen: bool,
+    target: DynamicsTarget,
+}
+
+/// A row of choices: its label, then each choice as a chip that takes a
+/// click, the chosen one filled and, while the row has the cursor, framed.
+/// A row that does not apply (`open` false) is faint.
+fn draw_choice_row(
+    canvas: &mut Canvas<'_>,
+    (left, top, inner_width): (f32, f32, f32),
+    unit: f32,
+    (label, choices, open, focused): (&str, &[Choice], bool, bool),
+) -> Result<(), RenderError> {
+    let row_height: f32 = 2.4 * unit;
+    let color: [f32; 4] = if open {
+        colors::text()
+    } else {
+        colors::text_faint()
+    };
+    draw_entry_key_label(
+        canvas,
+        rect(left, top, inner_width, row_height),
+        unit,
+        label,
+        color,
+    )?;
+    let mut chip_left: f32 = left + ENTRY_KEY_VALUE_UNITS * unit;
+    for choice in choices {
+        let width: f32 = canvas.text_width(choice.words, 1.15 * unit) + 1.6 * unit;
+        let chip: ScreenRect = rect(chip_left, top, width, row_height);
+        if choice.chosen {
+            canvas.fill(chip, colors::selection_fill());
+            canvas.frame(chip, 1.0, colors::selection_edge());
+            if focused {
+                canvas.frame(chip, 2.0, colors::focus_edge());
+            }
+        }
+        canvas.text_in(choice.words, chip, 1.15 * unit, color)?;
+        canvas.hit(chip, HitTarget::Dynamics(choice.target));
+        chip_left += width + 0.5 * unit;
+    }
+    Ok(())
+}
+
+/// Title, three fields, the line in grey, a problem line, the keys hint
+/// and the buttons, with clear space between them.
+const TEMPO_MARK_DIALOG_HEIGHT_UNITS: f32 = 23.0;
 
 /// A text field, with its cursor when it has the keyboard.
 fn draw_field(
@@ -1604,24 +2098,30 @@ fn draw_meter_choice(
     )?;
     let presets_top: f32 = top + figures_height + 0.4 * unit;
     let preset_width: f32 = (width / count_as_f32(METER_PRESETS.len())).min(6.0 * unit);
-    for (index, (upper, lower)) in METER_PRESETS.iter().enumerate() {
+    for (index, (upper, lower, sign)) in METER_PRESETS.iter().enumerate() {
         let chip: ScreenRect = rect(
             left + count_as_f32(index) * preset_width,
             presets_top,
             preset_width - 0.3 * unit,
             2.2 * unit,
         );
-        let chosen: bool =
-            choice.pulses_per_bar == *upper && choice.pulses_per_whole_note == *lower;
+        let chosen: bool = choice.pulses_per_bar == *upper
+            && choice.pulses_per_whole_note == *lower
+            && choice.sign == *sign;
+        // C and CC as the song writes them; the others as two numbers.
+        let label: String = sign
+            .word()
+            .map_or_else(|| format!("{upper}/{lower}"), str::to_string);
         dialog_button(
             canvas,
             chip,
-            &format!("{upper}/{lower}"),
+            &label,
             unit,
             chosen,
             HitTarget::Arrange(ArrangeTarget::MeterPreset {
                 pulses_per_bar: *upper,
                 pulses_per_whole_note: *lower,
+                sign: *sign,
             }),
         )?;
     }

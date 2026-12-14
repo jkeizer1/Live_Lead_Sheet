@@ -7,7 +7,7 @@ use vocabulary::tempo::{Tempo, TempoError};
 use vocabulary::tempo_mark::TempoMark;
 
 use crate::rhythm_bar::split_at_barlines;
-use crate::song_file::parse_milli_beats;
+use crate::song_file::{beats_per_second_refused, parse_milli_beats};
 
 const EXAMPLES: &str = "write tempo 130 beats/min, or tempo 110 ramp_to 130 beats/min 2_bars";
 
@@ -83,7 +83,7 @@ fn read_mark(
         let (second_number, rest): (&str, &str) = next_word(rest);
         let end_milli_beats: u64 = number_of(second_number, bar_number)?;
         let (unit, rest): (&str, &str) = next_word(rest);
-        let unit: TempoUnit = unit_of(unit, bar_number)?;
+        check_unit(unit, second_number, end_milli_beats, bar_number)?;
         let (length, rest): (&str, &str) = next_word(rest);
         let Some(bars_text) = length.strip_suffix("_bars") else {
             return Err(format!(
@@ -91,20 +91,8 @@ fn read_mark(
             ));
         };
         let ramp_bars: u32 = bars_text.parse::<u32>().map_err(|_| wrong())?;
-        let start: Tempo = tempo_of(
-            first_number,
-            start_milli_beats,
-            unit,
-            beat_length,
-            bar_number,
-        )?;
-        let end: Tempo = tempo_of(
-            second_number,
-            end_milli_beats,
-            unit,
-            beat_length,
-            bar_number,
-        )?;
+        let start: Tempo = tempo_of(first_number, start_milli_beats, beat_length, bar_number)?;
+        let end: Tempo = tempo_of(second_number, end_milli_beats, beat_length, bar_number)?;
         let Some(mark) = TempoMark::ramp(bar_index, start, end, ramp_bars) else {
             return Err(format!(
                 "bar {bar_number}: a ramp over 0 bars never moves. Write 1_bars or more"
@@ -112,31 +100,24 @@ fn read_mark(
         };
         Ok((mark, rest))
     } else {
-        let unit: TempoUnit = unit_of(word, bar_number)?;
-        let tempo: Tempo = tempo_of(
-            first_number,
-            start_milli_beats,
-            unit,
-            beat_length,
-            bar_number,
-        )?;
+        check_unit(word, first_number, start_milli_beats, bar_number)?;
+        let tempo: Tempo = tempo_of(first_number, start_milli_beats, beat_length, bar_number)?;
         Ok((TempoMark::step(bar_index, tempo), rest))
     }
 }
 
-/// The unit a tempo mark is written in, as for a section's `tempo`.
-#[derive(Clone, Copy)]
-enum TempoUnit {
-    BeatsPerMinute,
-    BeatsPerSecond,
-}
-
-fn unit_of(unit: &str, bar_number: usize) -> Result<TempoUnit, String> {
+/// The unit a tempo mark is written in, beats/min, as for a section's
+/// `tempo`. `number` and `milli_beats` are the number before it, to say
+/// what to write in place of beats/s.
+fn check_unit(unit: &str, number: &str, milli_beats: u64, bar_number: usize) -> Result<(), String> {
     match unit {
-        "beats/min" => Ok(TempoUnit::BeatsPerMinute),
-        "beats/s" => Ok(TempoUnit::BeatsPerSecond),
+        "beats/min" => Ok(()),
+        "beats/s" => Err(format!(
+            "bar {bar_number}: {}",
+            beats_per_second_refused(number, milli_beats)
+        )),
         _ => Err(format!(
-            "bar {bar_number}: the tempo mark needs its unit, beats/min or beats/s. {EXAMPLES}"
+            "bar {bar_number}: the tempo mark needs its unit, beats/min. {EXAMPLES}"
         )),
     }
 }
@@ -150,19 +131,16 @@ fn number_of(text: &str, bar_number: usize) -> Result<u64, String> {
     })
 }
 
-/// The tempo of a written number of beats per minute or second, in the
-/// section's beat. `milli_beats` is the number times 1000.
+/// The tempo of a written number of beats per minute, in the section's
+/// beat. `milli_beats` is the number times 1000.
 fn tempo_of(
     text: &str,
     milli_beats: u64,
-    unit: TempoUnit,
     beat_length: ScoreLength,
     bar_number: usize,
 ) -> Result<Tempo, String> {
-    let tempo: Result<Tempo, TempoError> = match unit {
-        TempoUnit::BeatsPerMinute => Tempo::from_milli_beats_per_minute(milli_beats, beat_length),
-        TempoUnit::BeatsPerSecond => Tempo::from_milli_beats_per_second(milli_beats, beat_length),
-    };
+    let tempo: Result<Tempo, TempoError> =
+        Tempo::from_milli_beats_per_minute(milli_beats, beat_length);
     tempo.map_err(|error| match error {
         TempoError::Zero => {
             format!("bar {bar_number}: a tempo of {text} never plays. Use more than 0")

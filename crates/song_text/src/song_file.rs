@@ -19,14 +19,16 @@ use vocabulary::song::{
 };
 use vocabulary::tempo::{Tempo, TempoError};
 use vocabulary::ticks::TICKS_PER_QUARTER_NOTE;
-use vocabulary::time_signature::TimeSignature;
+use vocabulary::time_signature::{MeterSign, TimeSignature};
 use vocabulary::transposition::Transposition;
 
 use crate::contents_text::{NoteReading, parse_key};
 use crate::meter_pattern::parse_meter_pattern;
 use crate::parse_error::ParseError;
 use crate::song_line::{BarsText, build_line};
-use crate::text_line::{Word, keyword_rest, parse_meter, quoted_prefix, without_comment, words};
+use crate::text_line::{
+    Word, keyword_rest, parse_meter_with_sign, quoted_prefix, without_comment, words,
+};
 
 /// A track block while it is being read.
 struct OpenTrack {
@@ -90,6 +92,8 @@ struct OpenSection {
     /// anywhere else.
     section_defaults: SectionDefaults,
     time_signature: Option<TimeSignature>,
+    /// `meter C` or `meter CC`: the meter drawn as C or ¢.
+    meter_sign: MeterSign,
     /// `grouping 2+2+3` written after the meter, as written: the pulses of
     /// each group.
     beat_grouping: Option<Vec<u8>>,
@@ -112,6 +116,7 @@ impl OpenSection {
             key: None,
             section_defaults: SectionDefaults::default(),
             time_signature: None,
+            meter_sign: MeterSign::Numbers,
             beat_grouping: None,
             tempo: None,
             lines: Vec::new(),
@@ -202,7 +207,6 @@ struct EntryOverrides {
 #[derive(Debug, Clone)]
 enum WrittenTempo {
     BeatsPerMinute(MilliBeats),
-    BeatsPerSecond(MilliBeats),
 }
 
 /// The number of a written tempo: whole milli-beats (1000 mbeats = 1 beat)
@@ -221,16 +225,12 @@ impl WrittenTempo {
                 Tempo::from_milli_beats_per_minute(number.milli_beats, beat_length),
                 format!("{} beats/min", number.text),
             ),
-            WrittenTempo::BeatsPerSecond(number) => (
-                Tempo::from_milli_beats_per_second(number.milli_beats, beat_length),
-                format!("{} beats/s", number.text),
-            ),
         };
         result.map_err(|error| match error {
             TempoError::Zero => format!("a tempo of {written} never plays. Use more than 0"),
-            TempoError::TooFast { .. }
-            | TempoError::BeatsTooFast { .. }
-            | TempoError::BeatsPerSecondTooFast { .. } => format!("{written} is too fast"),
+            TempoError::TooFast { .. } | TempoError::BeatsTooFast { .. } => {
+                format!("{written} is too fast")
+            }
             TempoError::BeatNotWholeMilliQuarters { .. } => {
                 format!(
                     "{written} in {}/{}: {error}",
@@ -877,7 +877,11 @@ impl SongReader<'_> {
             Some(group_pulses) => section.with_beat_grouping(group_pulses),
             None => Ok(section),
         })
-        .map(|section: Section| section.with_own_key(open.key));
+        .map(|section: Section| {
+            section
+                .with_own_key(open.key)
+                .with_meter_sign(open.meter_sign)
+        });
         match built {
             Ok(section) => Some(section),
             Err(error) => {
@@ -1795,10 +1799,12 @@ fn read_meter<'a>(section: &mut OpenSection, after: &'a [Word]) -> Result<&'a [W
     let Some((meter, mut rest)) = after.split_first() else {
         return Err(String::from("meter needs two numbers, e.g. meter 4/4"));
     };
-    let time_signature: TimeSignature = parse_meter(&meter.text)?;
+    let (time_signature, meter_sign): (TimeSignature, MeterSign) =
+        parse_meter_with_sign(&meter.text)?;
     if section.time_signature.replace(time_signature).is_some() {
         return Err(String::from("meter is written twice in this section"));
     }
+    section.meter_sign = meter_sign;
     // `grouping 2+2+3` belongs to the meter it follows.
     if let Some((word, after_grouping)) = rest.split_first()
         && word.text == "grouping"
@@ -1854,14 +1860,42 @@ pub(crate) fn parse_milli_beats(text: &str) -> Option<u64> {
         .checked_add(milli_part)
 }
 
-/// `tempo 120 beats/min`, `tempo 112.5 beats/min` or `tempo 2 beats/s`: a
-/// number of beats with up to three decimals, the beat being the one the
-/// meter defines.
+/// Why `n beats/s` is refused, with the same tempo in beats per minute to
+/// type instead: milli-beats/s × 60 s/min = milli-beats/min.
+pub(crate) fn beats_per_second_refused(written: &str, milli_beats_per_second: u64) -> String {
+    /// Seconds in a minute, to turn beats per second into beats per minute.
+    const SECONDS_PER_MINUTE: u64 = 60;
+    let instead: String = milli_beats_per_second
+        .checked_mul(SECONDS_PER_MINUTE)
+        .map_or_else(
+            || String::from("its number × 60"),
+            |milli_beats_per_minute: u64| {
+                let whole: u64 = milli_beats_per_minute / 1000;
+                let thousandths: u64 = milli_beats_per_minute % 1000;
+                if thousandths == 0 {
+                    whole.to_string()
+                } else {
+                    format!(
+                        "{whole}.{}",
+                        format!("{thousandths:03}").trim_end_matches('0')
+                    )
+                }
+            },
+        );
+    format!(
+        "{written} beats/s is no longer read. Write the tempo in beats per minute: \
+         {instead} beats/min"
+    )
+}
+
+/// `tempo 120 beats/min` or `tempo 112.5 beats/min`: a number of beats per
+/// minute with up to three decimals, the beat being the one the meter
+/// defines.
 fn read_tempo<'a>(section: &mut OpenSection, after: &'a [Word]) -> Result<&'a [Word], String> {
     let wrong = || {
         String::from(
-            "write the tempo as beats with its unit, e.g. tempo 120 beats/min, \
-             tempo 112.5 beats/min (up to 3 decimals) or tempo 2 beats/s",
+            "write the tempo in beats per minute, e.g. tempo 120 beats/min or \
+             tempo 112.5 beats/min (up to 3 decimals)",
         )
     };
     let [number, unit, rest @ ..] = after else {
@@ -1874,7 +1908,7 @@ fn read_tempo<'a>(section: &mut OpenSection, after: &'a [Word]) -> Result<&'a [W
     };
     let written: WrittenTempo = match unit.text.as_str() {
         "beats/min" => WrittenTempo::BeatsPerMinute(number_written()),
-        "beats/s" => WrittenTempo::BeatsPerSecond(number_written()),
+        "beats/s" => return Err(beats_per_second_refused(&number.text, milli_beats)),
         // The note-value units of earlier song files (q/min, e/min, ...).
         old if old.ends_with("/min") || old.ends_with("/s") => {
             return Err(format!(
@@ -2662,13 +2696,28 @@ mod tests {
     }
 
     #[test]
-    fn a_tempo_may_come_before_its_meter_and_in_beats_per_second() {
-        // 2 beats/s × 60 s/min = 120 dotted quarters/min × 1.5 q = 180 q/min.
+    fn a_tempo_may_come_before_its_meter() {
+        // 120 dotted quarters/min × 1.5 q = 180 q/min.
         assert_eq!(
             tempos_of(include_str!(
-                "../../../songs_canonical/song_file/tempo_before_meter_and_per_second.song"
+                "../../../songs_canonical/song_file/tempo_before_meter.song"
             )),
             vec![120_000, 180_000]
+        );
+    }
+
+    #[test]
+    fn a_tempo_in_beats_per_second_is_refused() {
+        // 0.5 beats/s × 60 s/min = 30 beats/min, the tempo to write instead.
+        let errors: Vec<String> = errors_of(include_str!(
+            "../../../songs_canonical/song_file/tempo_per_second_refused.song"
+        ));
+        assert_eq!(
+            errors,
+            vec![String::from(
+                "test.song line 17: 0.5 beats/s is no longer read. Write the tempo in beats \
+                 per minute: 30 beats/min"
+            )]
         );
     }
 
@@ -2766,10 +2815,6 @@ mod tests {
                 include_str!("../../../songs_canonical/song_file/fractional_tempo_6_8_100_5.song"),
                 150_750,
             ),
-            (
-                include_str!("../../../songs_canonical/song_file/fractional_tempo_per_second.song"),
-                30_000,
-            ),
         ] {
             let song: Song = parse_song("test.song", text).unwrap();
             assert_eq!(
@@ -2800,6 +2845,28 @@ mod tests {
         assert_eq!(errors.len(), 1, "{errors:?}");
         assert!(errors[0].starts_with("test.song line 17:"), "{}", errors[0]);
         assert!(errors[0].contains("15/8 is not read yet"), "{}", errors[0]);
+    }
+
+    #[test]
+    fn common_and_cut_time_are_read_with_their_signs() {
+        let song: Song = parse_song(
+            "test.song",
+            include_str!("../../../songs_canonical/song_file/common_and_cut_time.song"),
+        )
+        .unwrap();
+        let meters: Vec<(String, MeterSign)> = song
+            .sections()
+            .iter()
+            .map(|section: &Section| (section.time_signature().to_string(), section.meter_sign()))
+            .collect();
+        assert_eq!(
+            meters,
+            vec![
+                (String::from("4/4"), MeterSign::Common),
+                (String::from("2/2"), MeterSign::Cut),
+                (String::from("4/4"), MeterSign::Numbers),
+            ]
+        );
     }
 
     #[test]

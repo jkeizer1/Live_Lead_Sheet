@@ -147,6 +147,18 @@ pub fn draw_screen(
     {
         screen_form::draw_dialog(&mut canvas, layout.main, layout.unit_pixels, session)?;
     }
+    if let Content::Song(session) = content
+        && session.zoom == Zoom::Staff
+    {
+        screen_form::draw_tempo_mark_dialog(&mut canvas, layout.main, layout.unit_pixels, session)?;
+        screen_form::draw_section_tempo_dialog(
+            &mut canvas,
+            layout.main,
+            layout.unit_pixels,
+            session,
+        )?;
+        screen_form::draw_dynamics_dialog(&mut canvas, layout.main, layout.unit_pixels, session)?;
+    }
     let session: Option<&Session> = match content {
         Content::Song(session) => Some(session),
         Content::Repair(_) | Content::Empty => None,
@@ -577,6 +589,33 @@ pub fn count_as_f32(count: usize) -> f32 {
     value
 }
 
+/// The chooser or field asked at the bottom of the screen, with its prompt:
+/// the chosen function in brackets, the cursor in a field as |.
+fn entry_text(entry: &TextEntry) -> String {
+    match entry {
+        TextEntry::FunctionChooser { choice } => {
+            let names: Vec<String> = FunctionName::ALL
+                .iter()
+                .enumerate()
+                .map(|(index, function)| {
+                    if index == *choice {
+                        format!("[{}]", function.word())
+                    } else {
+                        function.word().to_string()
+                    }
+                })
+                .collect();
+            format!("{}  {}", entry.prompt(), names.join("  "))
+        }
+        TextEntry::EuclidSteps { field } | TextEntry::ElementText { field, .. } => format!(
+            "{}  {}|{}",
+            entry.prompt(),
+            field.text_before_cursor(),
+            &field.text()[field.text_before_cursor().len()..]
+        ),
+    }
+}
+
 fn draw_footer(
     canvas: &mut Canvas<'_>,
     layout: &ScreenLayout,
@@ -588,37 +627,35 @@ fn draw_footer(
     let width: f32 = layout.footer.right_x_pixels - 2.0 * left;
     if let Some(entry) = session.text_entry() {
         // The chooser or field asked at the bottom of the screen, in place
-        // of the message: the chosen function in brackets, the cursor as |.
-        let shown: String = match entry {
-            TextEntry::FunctionChooser { choice } => {
-                let names: Vec<String> = FunctionName::ALL
-                    .iter()
-                    .enumerate()
-                    .map(|(index, function)| {
-                        if index == *choice {
-                            format!("[{}]", function.word())
-                        } else {
-                            function.word().to_string()
-                        }
-                    })
-                    .collect();
-                format!("{}  {}", entry.prompt(), names.join("  "))
-            }
-            TextEntry::EuclidSteps { field } | TextEntry::ElementText { field, .. } => format!(
-                "{}  {}|{}",
-                entry.prompt(),
-                field.text_before_cursor(),
-                &field.text()[field.text_before_cursor().len()..]
-            ),
-        };
+        // of the message.
         canvas.text_fitted(
-            &shown,
+            &entry_text(entry),
             left,
             layout.footer.top_y_pixels + 1.6 * unit,
             1.2 * unit,
             width,
             colors::text(),
         )?;
+        // Why the text was not taken stands under the field, one line step
+        // (1.5 units) lower, so it can be fixed.
+        if let Some(message) = session
+            .message()
+            .filter(|message| message.kind == MessageKind::Problem)
+        {
+            screen_shell::draw_wrapped(
+                canvas,
+                &message.text,
+                screen_shell::WrappedText {
+                    left_pixels: left,
+                    first_baseline_pixels: layout.footer.top_y_pixels + (1.6 + 1.5) * unit,
+                    line_step_pixels: 1.5 * unit,
+                    em_pixels: 1.2 * unit,
+                    max_width_pixels: width,
+                    max_lines: 1,
+                },
+                colors::problem(),
+            )?;
+        }
     } else {
         // A key (B, S, `"`, B I) waiting for the next one blocks every other
         // key, so its menu stands on the message's first line, bright; a
@@ -695,32 +732,34 @@ fn draw_footer(
 pub fn help_lines(session: &Session) -> (String, String) {
     // While B, S, `"` or B I waits, its menu stands above, in the
     // message's place (`draw_footer`).
+    // Short, so each line fits the footer whole: the main keys only; the
+    // Editor Keys Cheat Sheet has them all.
     let specific: &str = if session.pane == Pane::Library {
-        "Library:  Up/Down browse (shows a preview)   Left/Right Progressions or Rhythms   Enter apply   Esc drop   Space hear the preview   N new section from the progression   Tab back"
+        "Library:  Up/Down browse   Left/Right tab   Enter apply   Esc drop   Space hear   N new section   Tab back"
     } else {
         match session.mode {
             Mode::ArrangeSongSections => {
-                "F1 Arrange Song Sections:  Up/Down row   Left/Right cell   K key   T tempo   S section settings   Enter or click edit   + - plays or tempo   Delete clears an entry's own key or tempo (on the name: removes the row)   Alt+Up/Down move row   N new section   Shift+Del delete section   E add entry   \" copy entry   M leave out"
+                "F1:  Up/Down row   Left/Right cell   Enter edit   K key   T tempo   S settings   + - plays, tempo   Del clear   Alt+Up/Down move   N new section   E add entry   \" copy   M leave out"
             }
             Mode::ComposeSections => {
-                "F2 Compose Sections:  Left/Right bar   Up/Down line   Shift+Up/Down or K/Shift+K section key by semitone   Ctrl+Up/Down or F/Shift+F section key by fifth   T/Shift+T section tempo   C coupled/sampled"
+                "F2:  Left/Right bar   Up/Down line   K key by semitone   F key by fifth   T tempo   (Shift: down)   C coupled/sampled"
             }
             Mode::SectionEditor => {
-                "F3:  Left/Right note   Ctrl+Left/Right bar   Home/End   Shift+Left/Right select   Ctrl+Shift+Left/Right select bars   1 2 4 8 6 3 length   . dots   - = half/double   \" then Left/Right copy   D delete   R rest   > < ' _ ~ marks   O 8va   ( ) function   E text   B bars   S section   Ctrl+C/X/V   Shift/Ctrl/Alt+Up/Down move"
+                "F3:  Left/Right note   Ctrl+Left/Right bar   Shift select   1 2 4 8 6 3 length   . dots   D delete   R rest   > < ' _ ~ marks   E text   B bars   S section   K key   T tempo   Shift/Ctrl/Alt+Up/Down pitch"
             }
             Mode::SongHarmony => {
-                "F4 Song Harmony:  Left/Right bar   Up/Down entry   Shift+Left/Right bar range   Ctrl+Up/Down chords by scale step   Shift+Up/Down chords by semitone   Tab progressions"
+                "F4:  Left/Right bar   Up/Down entry   Shift+Left/Right range   Ctrl+Up/Down chords by step   Shift+Up/Down by semitone   Tab progressions"
             }
             Mode::TrackHarmony => {
-                "F5 Track Harmony:  Left/Right bar   Shift+Left/Right bar range   Up/Down track   Ctrl+Up/Down chords by scale step   Shift+Up/Down by semitone   Alt+Up/Down by octave   Tab progressions"
+                "F5:  Left/Right bar   Up/Down track   Shift+Left/Right range   Ctrl+Up/Down chords by step   Shift+Up/Down by semitone   Alt+Up/Down octave   Tab progressions"
             }
         }
     };
     // In F3 Ctrl+Left/Right step bars, and S then Left/Right the section.
     let always: &str = if session.mode == Mode::SectionEditor {
-        "F1-F5 mode   S Left/Right section   Tab library   Space play/stop from the selected entry   Shift+Space from the start   L loop entry   Ctrl+Z/Ctrl+Y undo/redo   Ctrl+S save   Ctrl+Q quit"
+        "F1-F5 mode   S Left/Right section   Tab library   Space play/stop   Shift+Space from start   L loop   Ctrl+Z/Y undo/redo   Ctrl+S save   Ctrl+Q quit"
     } else {
-        "F1-F5 mode   Ctrl+Left/Right section   Tab library   Space play/stop from the selected entry   Shift+Space from the start   L loop entry   Ctrl+Z/Ctrl+Y undo/redo   Ctrl+S save   Ctrl+Q quit"
+        "F1-F5 mode   Ctrl+Left/Right section   Tab library   Space play/stop   Shift+Space from start   L loop   Ctrl+Z/Y undo/redo   Ctrl+S save   Ctrl+Q quit"
     };
     (specific.to_string(), always.to_string())
 }

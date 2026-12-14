@@ -168,10 +168,10 @@ pub fn write_arrange_edit(
             format!("The song starts in {key}"),
         )),
         ArrangeEdit::StartMeter(meter) => Ok((
-            set_start_setting(text, source, "meter", &meter_words(*meter))?,
+            set_start_setting(text, source, "meter", &meter.words())?,
             format!(
                 "The song's tempo counts the beats of {}",
-                meter_words(*meter)
+                meter_words(meter.meter)
             ),
         )),
         ArrangeEdit::StartTempo(words) => Ok((
@@ -290,7 +290,7 @@ pub fn write_arrange_edit(
             meter,
         } => Ok((
             set_section_meter(text, source, song, section_name, *meter)?,
-            format!("Section \"{section_name}\" is in {}", meter_words(*meter)),
+            format!("Section \"{section_name}\" is in {}", meter.words()),
         )),
         ArrangeEdit::Rename { old_name, new_name } => Ok((
             rename_section(text, source, old_name, new_name)?,

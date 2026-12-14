@@ -537,6 +537,15 @@ impl Session {
     /// Takes `command` first when a held bar is asked about, or would be
     /// left, or a chooser or text entry is open. True when it was taken.
     pub(super) fn held_or_entry_takes(&mut self, command: Command) -> bool {
+        if self.tempo_mark.is_some() {
+            return self.tempo_mark_takes(command);
+        }
+        if self.section_tempo.is_some() {
+            return self.section_tempo_takes(command);
+        }
+        if self.dynamics.is_some() {
+            return self.dynamics_takes(command);
+        }
         if self.entry.is_some() {
             return self.entry_takes(command);
         }

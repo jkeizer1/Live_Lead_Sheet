@@ -580,9 +580,8 @@ fn bar_unchanged(original: &Original<'_>, work: &WorkLine, bar_index: usize) -> 
 ///
 /// # Errors
 ///
-/// When a bar does not fit, when a change reaches into a function, euclid
-/// or a function played again, or when the times through a repeated bar
-/// would differ.
+/// When a bar does not fit, when a change reaches into a function or
+/// euclid, or when the times through a repeated bar would differ.
 pub fn write_work_line(
     text: &str,
     in_text: &LineInText,
@@ -814,10 +813,10 @@ fn bar_edits(
                     });
                 }
             }
-            ElementForm::Euclid | ElementForm::Replayed => {
+            ElementForm::Euclid => {
                 return Err(format!(
-                    "bar {bar_number}: these notes are given by euclid or by a function played \
-                     again, so they are not written one by one. Edit the bar as text (E)"
+                    "bar {bar_number}: these notes are given by euclid, so they are not written \
+                     one by one. Edit the bar as text (E)"
                 ));
             }
         }

@@ -39,12 +39,17 @@ pub struct MusicGlyph {
 
 /// The music glyphs the lead sheet draws: clefs, noteheads (round and
 /// slash), rests, flags, accidentals, the augmentation dot,
-/// time-signature digits, the repeat dots, and the accent, staccato and
-/// marcato marks.
-pub const MUSIC_GLYPHS: [MusicGlyph; 43] = [
+/// time-signature digits, the repeat dots, the accent, staccato and
+/// marcato marks, the metronome notes, and the dynamics levels.
+pub const MUSIC_GLYPHS: [MusicGlyph; 59] = [
     MusicGlyph {
         smufl_name: "gClef",
         codepoint: '\u{E050}',
+    },
+    // The alto and tenor clefs.
+    MusicGlyph {
+        smufl_name: "cClef",
+        codepoint: '\u{E05C}',
     },
     MusicGlyph {
         smufl_name: "fClef",
@@ -99,6 +104,10 @@ pub const MUSIC_GLYPHS: [MusicGlyph; 43] = [
         codepoint: '\u{E4E7}',
     },
     MusicGlyph {
+        smufl_name: "rest32nd",
+        codepoint: '\u{E4E8}',
+    },
+    MusicGlyph {
         smufl_name: "flag8thUp",
         codepoint: '\u{E240}',
     },
@@ -113,6 +122,14 @@ pub const MUSIC_GLYPHS: [MusicGlyph; 43] = [
     MusicGlyph {
         smufl_name: "flag16thDown",
         codepoint: '\u{E243}',
+    },
+    MusicGlyph {
+        smufl_name: "flag32ndUp",
+        codepoint: '\u{E244}',
+    },
+    MusicGlyph {
+        smufl_name: "flag32ndDown",
+        codepoint: '\u{E245}',
     },
     MusicGlyph {
         smufl_name: "accidentalFlat",
@@ -218,6 +235,58 @@ pub const MUSIC_GLYPHS: [MusicGlyph; 43] = [
     MusicGlyph {
         smufl_name: "articMarcatoAbove",
         codepoint: '\u{E4AC}',
+    },
+    // Metronome marks above the staff (Song Notation, section 5): the
+    // beat's note, made to stand in a line of text, and its dot.
+    MusicGlyph {
+        smufl_name: "metNoteWhole",
+        codepoint: '\u{ECA2}',
+    },
+    MusicGlyph {
+        smufl_name: "metNoteHalfUp",
+        codepoint: '\u{ECA3}',
+    },
+    MusicGlyph {
+        smufl_name: "metNoteQuarterUp",
+        codepoint: '\u{ECA5}',
+    },
+    MusicGlyph {
+        smufl_name: "metNote8thUp",
+        codepoint: '\u{ECA7}',
+    },
+    MusicGlyph {
+        smufl_name: "metNote16thUp",
+        codepoint: '\u{ECA9}',
+    },
+    MusicGlyph {
+        smufl_name: "metAugmentationDot",
+        codepoint: '\u{ECB7}',
+    },
+    // The dynamics line's levels, pp to ff (SMuFL, "Dynamics", U+E520 to
+    // U+E54F).
+    MusicGlyph {
+        smufl_name: "dynamicPP",
+        codepoint: '\u{E52B}',
+    },
+    MusicGlyph {
+        smufl_name: "dynamicPiano",
+        codepoint: '\u{E520}',
+    },
+    MusicGlyph {
+        smufl_name: "dynamicMP",
+        codepoint: '\u{E52C}',
+    },
+    MusicGlyph {
+        smufl_name: "dynamicMF",
+        codepoint: '\u{E52D}',
+    },
+    MusicGlyph {
+        smufl_name: "dynamicForte",
+        codepoint: '\u{E522}',
+    },
+    MusicGlyph {
+        smufl_name: "dynamicFF",
+        codepoint: '\u{E52F}',
     },
 ];
 

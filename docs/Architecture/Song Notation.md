@@ -1,5 +1,27 @@
 # Live Lead Sheet — Song Notation
 
+Revision 55 — 14 Dec 2026 (how the song is rendered and edited on screen is left to the Experience Functional Specification: key signatures, meter signs, tempo marks and ramps, cues, the editor's keys)
+
+Revision 54 — 14 Dec 2026 (how the dynamics line is rendered is the Experience Functional Specification's, EFS-5.12)
+
+Revision 53 — 14 Dec 2026 (tempos are written in beats/min only)
+
+Revision 52 — 13 Dec 2026 (the first bar shows the tempo the view plays at; a ramp shows its starting tempo)
+
+Revision 51 — 13 Dec 2026 (`meter C` and `meter CC` for common and cut time)
+
+Revision 50 — 13 Dec 2026 (the thirteenth leaves out the fifth and the eleventh)
+
+Revision 49 — 13 Dec 2026 (marcato described as a strong accent)
+
+Revision 48 — 13 Dec 2026 (beat grouping is for the eye and plays no accent)
+
+Revision 47 — 13 Dec 2026 (the built list brought up to date for the softer marks)
+
+Revision 46 — 13 Dec 2026 (`mf` described as mezzo-forte, moderately loud)
+
+Revision 45 — 13 Dec 2026 (in a minor key the raised 6th and 7th belong to the key and are not marked)
+
 Revision 44 — 13 Dec 2026 (`| % |` plays the bar before it again, drawn as the one-bar repeat sign; not across a repeat sign or a section's start)
 
 Revision 43 — 12 Dec 2026 (a section's lines place their repeat signs alike; where they differ, the editor asks for the bars written out before editing or playing)
@@ -175,7 +197,7 @@ can start from the chords' roots. Its result is written into the song.
   | `i9` | minor ninth | C E♭ G B♭ D |
   | `I7b9` | dominant seventh, flat ninth | C E G B♭ D♭ |
   | `I7#9` | dominant seventh, sharp ninth | C E G B♭ D♯ |
-  | `I13` | dominant thirteenth, fifth left out | C E B♭ D A |
+  | `I13` | dominant thirteenth, the fifth and eleventh left out | C E B♭ D A |
 
   A suspended chord and the power chord have no third, so they are written
   with an upper case numeral only. A ninth or thirteenth is voiced with the
@@ -336,8 +358,8 @@ belongs to the rhythm, so every voice track can use it.
 letter, the dots and `r`), and before a tie.
 They apply to a sounding element. Each
 mark changes only the element it is written after. The spellings are
-decided (Jim, 11 Nov 2026). `>>` is called marcato, the term of standard
-rudiments ("strong" is not a musical term). `<` and `<<` are the same
+decided (Jim, 11 Nov 2026). The mark `>>` is marcato, a strong accent.
+`<` and `<<` are the same
 kind of mark in the other direction: the note is sent at a lower
 velocity, and the staff draws them as `<` and `<<` at the note, as it
 draws accent and marcato.
@@ -449,9 +471,11 @@ sixteenth"), and the order LilyPond and ABC notation write it in.
 gives the spelling: `F#4` and `Gb4` are one key on a piano but different
 places on the staff.
 
-- **Diatonic** means in the scale of the section's key signature (natural
-  minor for a minor key). Every other note of a `notes pitched` line is
-  non-diatonic, and the staff marks it (EFS-1.9a).
+- **Diatonic** means in the section's key: the major scale in a major
+  key; in a minor key, natural minor together with the raised 6th and 7th
+  of harmonic and melodic minor (A♮ and B♮ in C minor). Every other note
+  of a `notes pitched` line is non-diatonic, and the staff marks it
+  (EFS-1.9a).
 - **Under a key override** the notes are transposed while the song is read
   (section 5, "Sections"). The file keeps them as composed.
 
@@ -475,8 +499,7 @@ In C major on a treble staff, `I` is C4 E4 G4, `V` is G4 B4 D5, and
 
 - **One chord an octave up or down** writes the shift in its brackets, in
   the words musicians use: `vi[+P8]:h`, `iii[1stInversion -P8]:q.`. Every
-  note of the chord moves, and the staff shows them moved. In the editor,
-  Alt+↑/↓ writes the shift and removes it.
+  note of the chord moves.
 - **The octave signs** `+8va`, `-8va` and `loco` are not a move of the
   chord. They are the print signs (section 5, "Octave annotations"): the
   written notes stay where they are, and sound an octave away.
@@ -735,7 +758,8 @@ section "Stollen"
   line "Manual"  voice_layer 3  | C4:sx B3:sx C4:e~ C4:sx B3:sx C4:sx G3:sx A3:e G3:e~ G3:sx G3:sx Ab3:sx Eb3:sx | …
 ```
 
-(In C minor, B♮ and A♮ are non-diatonic, and the staff marks them.)
+(In C minor, B♮ and A♮ are the raised 7th and 6th of the minor scale:
+they belong to the key, and the staff does not mark them.)
 
 ((This is the opening of BWV 610, in C minor. The whole piece is
 `songs/LilyPond/bwv610.song`.)
@@ -766,10 +790,6 @@ name is read and checked but never plays. A key change happens at a
 section boundary.
 
 A section's meter may follow a repeating pattern (`meter_control`), and its tempo may change at a bar (tempo marks on the lead line);see the below.
-
- The key
-signature is drawn on the staff the first time, and again everywhere the
-key changes, as standard notation requires.
 
 - **Section length** is the number of bars in its lines. In V1 all lines
   in a section, voice layers included, have the same number of bars, and a track with no line in a
@@ -854,11 +874,6 @@ key changes, as standard notation requires.
       new scale's third is open, Q43 in section 9. The clef places the
       resulting chord in the target key and keeps it in the register it
       moved to (section 4, "Where a chord is placed").
-    - **In the editor:** moving a section's own key across modes (the key
-      dialog's Section Key, or the section settings form) applies the same
-      mapping and rewrites the section's notes and numerals in the file,
-      using the song's `chord_numeral_standard` to spell the new numerals.
-      `K` and `F` in F2 move the Section Key and keep its mode.
   - To change the key or the tempo for everything that follows, write
     `key` and `tempo` on a line of their own between entries (as `key E
     major  tempo 140 beats/min` above). Every entry below that line takes
@@ -917,12 +932,10 @@ key changes, as standard notation requires.
   for `repeat n`: `|%2` is twice and `|%3` three times; with no number
   the bars play twice. A section's lines should place their repeat signs
   alike, repeating the same bars the same number of times. Where one line
-  repeats bars that another writes out, the song still reads and plays as written, but the
-  editor asks for the signs to be replaced with the bars written out (Esc
-  in the Section Editor, F3) before that section is edited or the song is
-  played.
+  repeats bars that another writes out, the song still reads and plays as
+  written; how the section editor settles such a section is EFS-5.12's.
 - **The bar again.** `| % |` is the one-bar repeat sign of standard
-  notation, and is drawn as it: it plays the bar before it again.
+  notation: it plays the bar before it again.
   - It stands alone in its bar. Touching a bar line, as `|%` and `%|`,
     it is a repeat sign.
   - After another `%`, it plays the last bar written out.
@@ -931,8 +944,7 @@ key changes, as standard notation requires.
     or after repeat signs:
     `line "Bass", bar 5: % has no bar before it here. Write the bar out.`
 - **Carrying on.** A section may write a `tempo` of its own; it plays
-  where an entry asks for it with `use_section_tempo_default`, and in the
-  Section Editor (F3), which plays the section as written. Every section
+  where an entry asks for it with `use_section_tempo_default`. Every section
   except the count-in writes its own `key`:
   its notes are composed in that key and its numerals name chords in it.
   A section must write its own
@@ -940,12 +952,10 @@ key changes, as standard notation requires.
   the section played before it, so it can be edited without knowing the
   order of play. A section with no meter is refused.
 - A count-in section writes no key: it takes the song's key, the key
-  `song_composition` starts in, and the Section Editor (F3) renders that
-  key signature. `count-in` is for the first section played only, one or two
+  `song_composition` starts in. `count-in` is for the first section played only, one or two
   bars.
 - **Tempo counts beats**, as the meter defines them (`Musical Time and
-  Clock.md`, sections 2 and 13): `tempo 120 beats/min` or `tempo 2
-  beats/s`. The number may be fractional (`tempo 112.5 beats/min`) and is
+  Clock.md`, sections 2 and 13): `tempo 120 beats/min`. The number may be fractional (`tempo 112.5 beats/min`) and is
   held exactly, with no rounding. No note  value is written. In simple time a
   beat is the lower figure's note; in compound time (6, 9 or 12 on top) it
   is three of them, a dotted note. So `meter 3/8  tempo 30 beats/min` is
@@ -960,15 +970,19 @@ key changes, as standard notation requires.
     note in both, so the notes keep their speed and the bar is three beats
     instead of four. In 6/8 the beat is each group of three eighths, 
     falling on the 1 and the 4.
-- **Meters** are n/d with d = 1, 2, 4, 8 or 16. Compound meters stop at
+- **Meters** are n/d with d = 1, 2, 4, 8 or 16. `meter C` is common time,
+  the sign C, and `meter CC` is cut time, the sign ¢: they play exactly as
+  4/4 and 2/2. Compound meters stop at
   12 on top: 15/8, 18/8 and other multiples of 3 above 12 are refused when
   the song is read, with a message, until their beats are decided
   (`Musical Time and Clock.md`, section 2). Other figures above 12 (13/8)
   are simple time.
 - **Beat grouping.** A meter such as 7/8 or 5/4 may state how its bar is
   grouped: `meter 7/8  grouping 2+2+3`, `meter 5/4  grouping 3+2`. The
-  grouping sets where the accents fall and how the notes are beamed. The
-  beat stays the lower figure's note (the eighth note in 7/8), so the
+  grouping says how the bar is felt: it is for the eye, as in a count
+  that stresses the first pulse of each group (ONE two three FOUR five
+  six for 6 pulses grouped 3+3), and for beaming. It plays nothing by
+  itself; an accent that plays is written with `>`. The beat stays the lower figure's note (the eighth note in 7/8), so the
   tempo and the counter are unchanged. With no grouping written, the beat
   and the pulse are identical. 
 - **Order in the file.** All `track` blocks come before the first
@@ -1090,7 +1104,7 @@ through a half note, and `ff` on the last beat.
 | `pp` | pianissimo |
 | `p` | piano |
 | `mp` | mezzo-piano, between `p` and `mf` |
-| `mf` | mezzo-forte, the normal level: velocity 64, or the track's `velocity mezzo_forte` if the studio gives one |
+| `mf` | mezzo-forte, moderately loud; it plays at the track's normal velocity: 64, or the track's `velocity mezzo_forte` if the studio gives one |
 | `f` | forte |
 | `ff` | fortissimo |
 | `<` | crescendo, growing through its element's length |
@@ -1131,9 +1145,6 @@ through a half note, and `ff` on the last beat.
   from it (section 6).
 - **`<` and `>` have two homes.** On a dynamics line they are the crescendo and the diminuendo.
   After a note in a note line they are the marks for a single note.
-- **On the screen** the line is drawn above the staff, or its highest
-  ledger line, and below the chords. The player shows the letters in
-  italics and the crescendo and diminuendo as elongated symbols.
 - **One play head at first.** The dynamics line moves with the track.
   Like a sample source, it can later have its own play head and tempo,
   for example a crescendo cycle of a different length to the harmony
@@ -1163,7 +1174,7 @@ track "Cues"
 - Messages: `note`, `cc`, `program`, and on this track type `start`,
   `stop`, `continue` (a destination for these needs a port only).
 - A cue whose destination is `track "Keys"` goes to that voice track's own
-  port and channel and is drawn above that track's staff (EFS-4.3, D-10).
+  port and channel (EFS-4.3, D-10).
 
 ### Meter Control and Tempo Control inside a section
 
@@ -1227,10 +1238,8 @@ track "Cues"
 - The beat is the beat of the section's meter, as for `tempo`. Every bar of a
   section has the same beat, so the tempo in beats per minute is the same in
   every bar of a `meter_control` pattern.
-- **On the staff** a tempo mark is drawn above the staff at the bar where it
-  takes effect, as a metronome mark: the beat's note = the tempo (♩ = 130,
-  or ♩. = 90 in 6/8). The section's own tempo is drawn the same way at its
-  first bar.
+- A tempo mark is the metronome mark of standard notation: the beat's
+  note = the tempo (♩ = 130, or ♩. = 90 in 6/8).
 
 **Marks in a repeated group of bars**
 
@@ -1250,9 +1259,8 @@ track "Cues"
   bars is an error, because it needs bar 9. The message names the bar and says
   how many bars are left.
 - A mark in a bar that a ramp covers is an error.
-- **On the staff** a ramp is drawn as `accel.` (or `rit.` when it slows)
-  where it starts, with a dashed line to where it ends, and the metronome
-  mark of the tempo it reaches is drawn there.
+- A ramp is the `accel.` of standard notation, or `rit.` when it slows,
+  from its starting tempo to the tempo it reaches.
 
 
 ### What the song does not say
@@ -1482,9 +1490,8 @@ progression "ii-V"
 - **A rhythm** is as in section 3, with its marks.
 
 **Apply** takes a progression, a rhythm, a bar range and a track, and
-returns the track's line for those bars. In the editor it is a drag; in
-the first tests it is a function run from the terminal. Its rules are
-conveniences, and everything it writes can be changed by hand.
+returns the track's line for those bars. Its rules are conveniences, and
+everything it writes can be changed by hand.
 
 Apply writes a coupled line: each element carries its chord (`IV:e`),
 as before there were sample sources. A coupled line holds its chords
@@ -1578,9 +1585,8 @@ fill what the sections above leave unsaid. The words are musical:
 
 **To confirm before the item is built:**
 
-- The code names for the accent levels of `<` and `<<`: built as `Soft`
-  and `Softer`; proposed to become `Softer` and `StillSofter`, to match
-  the studio words `softer` and `still_softer`.
+- The code names for the accent levels of `<` and `<<`: `Softer` and
+  `StillSofter`, matching the studio words `softer` and `still_softer`.
 - Whether `?:euclid(3,8)` may carry marks like any other element:
   proposed yes.
 
@@ -1629,11 +1635,11 @@ voice layer (`voice_layer 2 sample_source` with the layer 2 rhythm line).
 - Relative velocities and the marks `<` and `<<` (11 Nov 2026): a mark
   on a note moves the level in force 3/8 or 3/4 of the way toward 127 or
   1, rounded to the nearest whole velocity; studio `accent` and
-  `marcato` are absolute overrides; `<` and `<<` draw nothing
-  (`crates/vocabulary/src/midi_values.rs`,
+  `marcato` are absolute overrides; `<` and `<<` are drawn as `<` and
+  `<<` at the note (`crates/vocabulary/src/midi_values.rs`,
   `crates/player/src/studio_configuration.rs`,
   `crates/song_text/src/rhythm_bar.rs`). The velocity range, shares and
-  studio mark velocities of section 6 replace these rules; not yet built.
+  studio mark velocities of section 6 replace these rules, and are built.
 
 
 **Where the code lives.** The vocabulary crate holds the musical types

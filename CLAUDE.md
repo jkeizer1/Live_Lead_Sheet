@@ -65,11 +65,19 @@ adapters), but do not build them.
   `git grep -n --untracked` for file contents, and
   `git ls-files --cached --others --exclude-standard` for file names, so
   untracked files are not missed.
-- **Never `Read` an entire file in `docs/` at once.** First use `Grep` to find 
-  the exact Markdown heading (`##`) or keyword, then use `Read` with `offset` and `limit`
-  to read only that section (50–100 lines). When updating `docs/` or
-  resolving `OPEN_QUESTION` blocks, spawn a subagent (`Agent` tool) to 
-  do the reading and editing so large Markdown files do not accumulate in the main session context.
+- **Reading `docs/`: narrow reads only.** Never `Read` a whole file in
+  `docs/`. Find the heading or keyword with `Grep` (or `git grep -n`),
+  then `Read` only that section with `offset` and `limit` (50–100 lines).
+- **Small document changes in the main session.** A change to one or two
+  sections (a proposed wording, closing one question) is read, proposed
+  and edited directly: the approved wording is already in the
+  conversation, and a subagent would only read it again.
+- **A subagent for broad sweeps only.** Use a subagent (`Agent` tool) when
+  the work means reading across many sections or documents: finding every
+  statement a closed question touches, listing the open questions in
+  several documents, or a large rewrite Jim has approved. Brief it with
+  the files, headings and wording it needs; it reports back locations and
+  proposed wording, not the text it read.
 - **Never use `sudo` or install system packages.** If a package is
   needed, stop and give Jim the exact `apt` command, so he can take a
   Timeshift snapshot first and run it himself.

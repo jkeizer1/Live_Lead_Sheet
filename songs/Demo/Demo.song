@@ -8,7 +8,7 @@ chord_numeral_standard key_dependent
 track "Keys"
   type poly_voice
   notes pitched
-  clef grand
+  clef treble
   lead 
 
 track "Bass"
@@ -50,8 +50,7 @@ section "Count-in"  count-in
 # C – G – Am – F
 section "Verse ONE"
   key C major  meter 4/4  tempo 140 beats/min
-  line "Keys"  sample_source  | ii7 | V7 | i7 | i7 |
-  line "Keys"  | ?:h ?:q ?:q | ?:h> ?:h | ?:q ?:e ?:e ?:q ?:e ?:e | ?:q> ?:q ?:q ?:q |
+  line "Keys"  | ii7:h /:q /:q | V7:h> /:h | i7:q /:e /:e /:q /:e /:e | /:q> /:q /:q /:q |
   line "Bass"  | D3:q.> D3:e r:h | G3:q G3:q B2:q B2:q | E2:q E2:q E2:h | C2:q> C2:q C2:q> C2:e C2:e |
   line "Beat"  | D4:q> D4:q D4:q> D4:q | C4:q E4:q C4:q C4:q | C4:q E4:q A4:q C5:q | C4:q C4:q C4:q C4:q |
 
@@ -63,6 +62,7 @@ section "Verse TWO"
   line "Keys"  sample_source  | V V V V V V V V | vi vi |
   line "Keys"  | ?:q.> ?:e r:h | ?:h>> ?:h |
   line "Bass"  | G2:h  B2:h               | A2:h  A2:h               |
+  line "Bass"  dynamics  | mp:w | mp < ff |
   line "Beat"  | C4:q> C4:q C5:q> C5:q | C4:e> C5:e F5:e C5:e C5:e A4:e F4:e C4:e |
 
 section "Verse THREE"
@@ -73,9 +73,10 @@ section "Verse THREE"
   line "Beat"  | C4:q> C4:q C4:q> C4:q           | C4:q C4:q C4:q C4:q             |
 
 section "Verse CLOSE"
-  key F major  meter 4/4  tempo 140 beats/min
+  key F major  meter 4/4  tempo 145 beats/min
 #                Baug                    Dm                 
-  line "Keys"  | iii:h /:h | I:h ii:h |
+  line "Keys"  | tempo 100 ramp_to 150 beats/min 2_bars iii:h /:h | I:h ii:h |
   line "Bass"  | A2:q.> A2:e r:h | F2:q> F2:q G2:q G2:q |
+  line "Bass"  dynamics  | r:w | p < mp |
   line "Beat"  | E4:q> E4:q E4:q> E4:q | C4:q C4:q C4:q C4:q |
 

@@ -14,16 +14,20 @@
 //! `staff_marks`, ties and slurs by `staff_curves`.
 
 use composer::composed_bars::{BarsAsComposed, ComposedRepeat};
+use composer::composition_edits::beats_per_minute_text;
 use composer::key_signature::KeySignature;
 use composer::session::{Mode, Session};
 use composer::timeline::{
-    BarView, ElementView, EntryView, Timeline, TimelinePlace, TrackBarView, TrackView,
+    BarView, DynamicView, ElementView, EntryView, TempoMarkView, Timeline, TimelinePlace,
+    TrackBarView, TrackView,
 };
 use note_spelling::note_value::{BaseValue, NoteValue};
+use vocabulary::dynamics::{DynamicLevel, DynamicMark};
 use vocabulary::key::Key;
 use vocabulary::pitch::{Accidental, NoteLetter, Pitch};
 use vocabulary::song::Clef;
-use vocabulary::time_signature::TimeSignature;
+use vocabulary::ticks::TICKS_PER_QUARTER_NOTE;
+use vocabulary::time_signature::{MeterSign, TimeSignature};
 
 use crate::bar_spacing::BarSpacing;
 use crate::canvas::{Align, Canvas, HitTarget, rect};
@@ -32,9 +36,11 @@ use crate::screen::{PlayView, count_as_f32, key_label, key_label_of};
 use crate::screen_theme as colors;
 use crate::staff_curves::{PlacedElement, StaffNotes, draw_ties_and_slurs};
 use crate::staff_marks::{MarkAnchor, draw_rhythm_marks, draw_staff_marks};
-use crate::strip_layout::ScreenRect;
+use crate::strip_layout::{ScreenRect, TEXT_CAP_HEIGHT_EMS};
 
 const G_CLEF: char = '\u{E050}';
+/// The C clef: its centre marks middle C (the alto and tenor clefs).
+const C_CLEF: char = '\u{E05C}';
 const F_CLEF: char = '\u{E062}';
 const PERCUSSION_CLEF: char = '\u{E069}';
 const NOTEHEAD_WHOLE: char = '\u{E0A2}';
@@ -48,10 +54,13 @@ const REST_HALF: char = '\u{E4E4}';
 const REST_QUARTER: char = '\u{E4E5}';
 const REST_EIGHTH: char = '\u{E4E6}';
 const REST_SIXTEENTH: char = '\u{E4E7}';
+const REST_THIRTY_SECOND: char = '\u{E4E8}';
 const FLAG_EIGHTH_UP: char = '\u{E240}';
 const FLAG_EIGHTH_DOWN: char = '\u{E241}';
 const FLAG_SIXTEENTH_UP: char = '\u{E242}';
 const FLAG_SIXTEENTH_DOWN: char = '\u{E243}';
+const FLAG_THIRTY_SECOND_UP: char = '\u{E244}';
+const FLAG_THIRTY_SECOND_DOWN: char = '\u{E245}';
 const FLAT: char = '\u{E260}';
 const NATURAL: char = '\u{E261}';
 const SHARP: char = '\u{E262}';
@@ -75,6 +84,10 @@ const NOTEHEAD_SPACES: f32 = 1.18;
 /// The width of Bravura's whole rest (restWhole), in staff spaces.
 const REST_WHOLE_SPACES: f32 = 1.128;
 const STEM_SPACES: f32 = 3.5;
+/// A thirty-second note's stem is a space longer, so its three flags
+/// (Bravura's flag32ndUp reaches 3.248 spaces down the stem) stay clear of
+/// the notehead, as engraving lengthens a stem for each flag past two.
+const THIRTY_SECOND_EXTRA_STEM_SPACES: f32 = 1.0;
 /// Steps from a staff's bottom line: the middle line is 4, the top 8.
 const MIDDLE_LINE_STEP: i32 = 4;
 const TOP_LINE_STEP: i32 = 8;
@@ -104,8 +117,42 @@ const COUPLED_STAFF_TOP_SPACES: f32 = 7.0;
 const STAFF_HEIGHT_SPACES: f32 = 4.0;
 const BELOW_STAFF_SPACES: f32 = 4.5;
 const SECOND_STAFF_SPACES: f32 = 11.0;
+/// The dynamics row under a single staff, below the room for its ledger
+/// lines (`BELOW_STAFF_SPACES`), and where its letters stand in it.
+const DYNAMICS_ROW_SPACES: f32 = 3.0;
+const DYNAMICS_BASELINE_BELOW_STAFF_SPACES: f32 = 5.5;
+/// The dynamics letters' size: a SMuFL em is 4 staff spaces, the size the
+/// font is drawn at on the staff.
+const DYNAMICS_EM_SPACES: f32 = 4.0;
+/// A hairpin's opening, from its lines' meeting point to its wide end.
+const HAIRPIN_OPENING_SPACES: f32 = 1.2;
+const DYNAMIC_PIANISSIMO: char = '\u{E52B}';
+const DYNAMIC_PIANO: char = '\u{E520}';
+const DYNAMIC_MEZZO_PIANO: char = '\u{E52C}';
+const DYNAMIC_MEZZO_FORTE: char = '\u{E52D}';
+const DYNAMIC_FORTE: char = '\u{E522}';
+const DYNAMIC_FORTISSIMO: char = '\u{E52F}';
 
 const TIME_SIGNATURE_DIGIT_ZERO: u32 = 0xE080;
+/// Common time (C) and cut time (¢).
+const TIME_SIGNATURE_COMMON: char = '\u{E08A}';
+const TIME_SIGNATURE_CUT: char = '\u{E08B}';
+/// The notes of a metronome mark, made to stand in a line of text (SMuFL
+/// metronome marks), and the dot of a dotted beat.
+const METRONOME_WHOLE: char = '\u{ECA2}';
+const METRONOME_HALF: char = '\u{ECA3}';
+const METRONOME_QUARTER: char = '\u{ECA5}';
+const METRONOME_EIGHTH: char = '\u{ECA7}';
+const METRONOME_SIXTEENTH: char = '\u{ECA9}';
+const METRONOME_DOT: char = '\u{ECB7}';
+
+/// The row of tempo marks under the section names and repeat brackets, and
+/// the marks' baseline in it, from the top of the names row.
+const TEMPO_ROW_UNITS: f32 = 2.0;
+/// The metronome notes are sized for text: at this em, in units, they
+/// stand about as tall as the text's capitals, not above them.
+const METRONOME_NOTE_EMS: f32 = 1.3;
+const TEMPO_BASELINE_UNITS: f32 = 2.9;
 
 /// One bar of the strip: which entry, which pass, which bar of the section.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -115,9 +162,10 @@ struct StripBar {
     bar: usize,
 }
 
-/// Every bar in the order it plays. In the Section Editor a repeat group's
-/// bars once, as composed, between repeat signs (EFS-5.12); elsewhere
-/// repeats are written out (EFS-1.6).
+/// Every bar in the order it plays. In the Section Editor each entry once,
+/// however many times it plays, and a repeat group's bars once, as
+/// composed, between repeat signs (EFS-5.12); elsewhere repeats are
+/// written out (EFS-1.6).
 fn play_order(timeline: &Timeline, as_composed: bool) -> Vec<StripBar> {
     let mut bars: Vec<StripBar> = Vec::new();
     for (entry_index, entry) in timeline.entries.iter().enumerate() {
@@ -129,7 +177,8 @@ fn play_order(timeline: &Timeline, as_composed: bool) -> Vec<StripBar> {
         } else {
             (0..entry.bar_count()).collect()
         };
-        for pass_number in 1..=entry.repeat_count {
+        let passes_drawn: u32 = if as_composed { 1 } else { entry.repeat_count };
+        for pass_number in 1..=passes_drawn {
             for bar in &entry_bars {
                 bars.push(StripBar {
                     entry: entry_index,
@@ -331,7 +380,8 @@ fn group_pass(timeline: &Timeline, place: TimelinePlace) -> Option<GroupPass> {
     Some(GroupPass {
         opening: StripBar {
             entry: place.entry_index,
-            pass_number: place.pass_number,
+            // Only the Section Editor asks, and it draws each entry once.
+            pass_number: 1,
             bar: composed.first_played_bar(repeat.first_bar)?,
         },
         time_through,
@@ -364,11 +414,16 @@ pub fn draw(
         (true, Some(place)) => group_pass(timeline, place),
         _ => None,
     };
+    // The Section Editor draws each entry once: the playhead goes through
+    // the same bars each time the entry plays, and the time through is
+    // named beside the section's name.
+    let playing_pass: Option<TimelinePlace> = place.filter(|_| as_composed && play.playing);
     let place: Option<TimelinePlace> =
         place.map(
             |place: TimelinePlace| match timeline.entries.get(place.entry_index) {
                 Some(entry) if as_composed => TimelinePlace {
                     bar_index: entry.drawn_bar_of(place.bar_index),
+                    pass_number: 1,
                     ..place
                 },
                 _ => place,
@@ -395,6 +450,12 @@ pub fn draw(
     let fit: usize = crate::screen::whole_count(music_width / bar_least_width).max(2);
     let bars_across: usize = (fit / 2 * 2).clamp(2, 16);
     let half: usize = bars_across / 2;
+    // The Section Editor draws each entry once, as its first pass.
+    let selected_pass: u32 = if as_composed {
+        1
+    } else {
+        session.selection.pass_number
+    };
     let current: usize = match (play.playing, place) {
         (true, Some(place)) => order
             .iter()
@@ -408,7 +469,7 @@ pub fn draw(
             .iter()
             .position(|bar| {
                 bar.entry == session.selection.entry
-                    && bar.pass_number == session.selection.pass_number
+                    && bar.pass_number == selected_pass
                     && bar.bar == session.selection.first_bar
             })
             .unwrap_or(0),
@@ -463,9 +524,23 @@ pub fn draw(
         .collect();
     // Tracks that fit, the selected and the lead first; the rest are named
     // as hidden, never dropped silently (EFS-1.12).
+    // A track with a dynamics line in view gets a row for it below its
+    // staff; a grand staff sets it between its staves, in room it has.
+    let dynamics_in_view = |track_index: usize| -> bool {
+        shown.iter().any(|strip_bar: &StripBar| {
+            timeline
+                .entries
+                .get(strip_bar.entry)
+                .and_then(|entry: &EntryView| entry.bars.get(strip_bar.bar))
+                .and_then(|bar: &BarView| bar.tracks.get(track_index))
+                .is_some_and(|track_bar| track_bar.has_dynamics)
+        })
+    };
     let track_height = |track_index: usize| -> f32 {
         let second: f32 = if timeline.tracks[track_index].clef == Clef::Grand {
             SECOND_STAFF_SPACES
+        } else if dynamics_in_view(track_index) {
+            DYNAMICS_ROW_SPACES
         } else {
             0.0
         };
@@ -486,19 +561,33 @@ pub fn draw(
     } else {
         0.0
     };
+    // Under them, the tempo marks in view, when there are any, each from
+    // the left edge of its bar.
+    let tempo_row: f32 = if shown.iter().any(|strip_bar: &StripBar| {
+        timeline
+            .entries
+            .get(strip_bar.entry)
+            .and_then(|entry: &EntryView| entry.bars.get(strip_bar.bar))
+            .is_some_and(|bar: &BarView| bar.tempo_mark.is_some())
+    }) {
+        TEMPO_ROW_UNITS * unit
+    } else {
+        0.0
+    };
     // The lead's chord symbol, and its numeral below, as Song Harmony shows
-    // them, under the section names and the brackets.
-    let chord_row: f32 = 4.6 * unit + bracket_row;
-    // In the Section Editor, the section's key and the keys its entries
-    // transpose it to, above the staves.
+    // them, under the section names, the brackets and the tempo marks.
+    let chord_row: f32 = 4.6 * unit + bracket_row + tempo_row;
+    // In the Section Editor, the section's key, its tempo and the keys its
+    // entries transpose it to, in the header column beside the rows above
+    // the staves; only lines past those rows push the staves down.
     let keys: Option<SectionKeys> = if session.mode == Mode::SectionEditor {
         section_keys(session)
     } else {
         None
     };
-    let keys_height: f32 = keys
-        .as_ref()
-        .map_or(0.0, |keys: &SectionKeys| keys.height(unit));
+    let keys_height: f32 = keys.as_ref().map_or(0.0, |keys: &SectionKeys| {
+        (keys.height(unit) - (chord_row + 0.5 * unit)).max(0.0)
+    });
     let mut budget: f32 =
         area.bottom_y_pixels - area.top_y_pixels - chord_row - 2.0 * unit - keys_height;
     let selected_track: usize = session.selection.track;
@@ -550,7 +639,24 @@ pub fn draw(
     }
 
     if let Some(keys) = &keys {
-        draw_section_keys(canvas, area, unit, keys)?;
+        // Centred up and down, as seen, in the empty cell left of the rows
+        // above the staves: from the view's top edge to the capitals of the
+        // first track's name (drawn at its track's top + 1.3 units, 1.1
+        // units high).
+        let first_track_top: f32 =
+            area.top_y_pixels + 0.5 * unit + keys_height + chord_row + 0.5 * unit;
+        let cell_bottom: f32 = first_track_top + 1.3 * unit - TEXT_CAP_HEIGHT_EMS * 1.1 * unit;
+        let lines_top: f32 = keys.lines_top(area.top_y_pixels, cell_bottom, unit);
+        draw_section_keys(
+            canvas,
+            (
+                area.left_x_pixels + 0.3 * unit,
+                lines_top,
+                header_width - 0.6 * unit,
+            ),
+            unit,
+            keys,
+        )?;
     }
     let top: f32 = area.top_y_pixels + 0.5 * unit + keys_height;
     // Every bar in view that plays the selected section is tinted, the
@@ -593,46 +699,143 @@ pub fn draw(
             continue;
         };
         let bar_left: f32 = music_left + count_as_f32(column) * bar_width;
-        // Where text on the top row may start in this bar: after the
-        // section's name, at a section's start.
-        let mut row_x: f32 = bar_left + 0.3 * unit;
+        // Where text on the top row may start in this bar: over its first
+        // note, in line with the tempo marks and chord symbols below; after
+        // the section's name, at a section's start.
+        let first_note_x: f32 = element_x(bar_left, bar_width, space, &spacings[column], 0);
+        let mut row_x: f32 = first_note_x;
+        // This pass's bars in view from this bar on.
+        let pass_columns: usize = shown[column..]
+            .iter()
+            .take_while(|other: &&StripBar| {
+                other.entry == strip_bar.entry && other.pass_number == strip_bar.pass_number
+            })
+            .count();
         if strip_bar.bar == 0 {
-            let pass: String = if entry.repeat_count > 1 {
-                format!("  {} of {}", strip_bar.pass_number, entry.repeat_count)
-            } else {
-                String::new()
+            // The times the entry plays: in the Section Editor, which drawn
+            // once, `×3`, or while it plays, the time through, `2 of 3`;
+            // elsewhere each pass is drawn and named.
+            let (count, count_color): (String, [f32; 4]) = match playing_pass {
+                _ if entry.repeat_count <= 1 => (String::new(), colors::text_soft()),
+                Some(playing) if playing.entry_index == strip_bar.entry => (
+                    format!("{} of {}", playing.pass_number, entry.repeat_count),
+                    colors::playhead(),
+                ),
+                _ if as_composed => (format!("×{}", entry.repeat_count), colors::text_soft()),
+                _ => (
+                    format!("{} of {}", strip_bar.pass_number, entry.repeat_count),
+                    colors::text_soft(),
+                ),
             };
-            let label: String = format!("{}{pass}  {}", entry.section_name, key_label(entry));
+            // In the Section Editor the key is in the left column (Entry
+            // Key), so the name stands alone; elsewhere the key follows it.
+            let label: String = if as_composed {
+                entry.section_name.clone()
+            } else {
+                format!("{}  {}", entry.section_name, key_label(entry))
+            };
             // The name has the room of its own bars in view, so it never
             // runs into the next section's name or past the strip.
-            let section_bars_in_view: usize = shown[column..]
-                .iter()
-                .take_while(|other: &&StripBar| {
-                    other.entry == strip_bar.entry && other.pass_number == strip_bar.pass_number
-                })
-                .count();
-            let room: f32 = count_as_f32(section_bars_in_view) * bar_width - 0.6 * unit;
+            let room: f32 =
+                count_as_f32(pass_columns) * bar_width - (first_note_x - bar_left) - 0.6 * unit;
+            let count_width: f32 = if count.is_empty() {
+                0.0
+            } else {
+                canvas.text_width(&count, 1.0 * unit) + 1.0 * unit
+            };
+            let label_room: f32 = (room - count_width).max(0.0);
             canvas.text_fitted(
                 &label,
                 row_x,
                 top + 0.9 * unit,
                 1.0 * unit,
-                room,
+                label_room,
                 colors::text_soft(),
             )?;
-            row_x += canvas.text_width(&label, 1.0 * unit).min(room) + 1.0 * unit;
+            row_x += canvas.text_width(&label, 1.0 * unit).min(label_room) + 1.0 * unit;
+            if !count.is_empty() {
+                canvas.text(
+                    &count,
+                    row_x,
+                    top + 0.9 * unit,
+                    1.0 * unit,
+                    Align::Left,
+                    count_color,
+                )?;
+                row_x += count_width;
+            }
         }
         // Over the opening sign, while the group plays: which time through.
         if let Some(group) = playing_group
             && group.opening == *strip_bar
         {
+            let through: String = format!("{} of {}", group.time_through, group.plays);
             canvas.text(
-                &format!("{} of {}", group.time_through, group.plays),
+                &through,
                 row_x,
                 top + 0.9 * unit,
                 1.0 * unit,
                 Align::Left,
                 colors::playhead(),
+            )?;
+        }
+        // On a row of its own, over the first note of the bar where it
+        // takes effect.
+        if let Some(mark) = bar.tempo_mark {
+            // Where a ramp arrives, in columns from this bar, when that bar
+            // is in view.
+            let arrival_offset: Option<usize> = mark.ramp.and_then(|ramp| {
+                let arrival: StripBar = StripBar {
+                    bar: strip_bar.bar + ramp.bar_count,
+                    ..*strip_bar
+                };
+                shown[column..]
+                    .iter()
+                    .position(|other: &StripBar| *other == arrival)
+            });
+            // The dashed line runs to that bar's left edge, else to the right
+            // edge of this pass's last bar in view.
+            // Where it arrives in view, the mark of the tempo reached stands
+            // over that bar's first note, as this one does (it is drawn
+            // 0.3 units after the line's end).
+            let ramp_end_x: Option<f32> = mark.ramp.map(|_| match arrival_offset {
+                Some(offset) => {
+                    let arrival_column: usize = column + offset;
+                    element_x(
+                        music_left + count_as_f32(arrival_column) * bar_width,
+                        bar_width,
+                        space,
+                        &spacings[arrival_column],
+                        0,
+                    ) - 0.3 * unit
+                }
+                None => bar_left + count_as_f32(pass_columns) * bar_width,
+            });
+            // A ramp may finish with the section's last bar: it reaches its
+            // tempo at the final barline, which is in view when the pass's
+            // last bar is.
+            let arrives_at_section_end: bool = mark.ramp.is_some_and(|ramp| {
+                strip_bar.bar + ramp.bar_count == entry.bars.len()
+                    && strip_bar.bar + pass_columns == entry.bars.len()
+            });
+            let arrival: RampArrival = match (arrival_offset, arrives_at_section_end) {
+                (Some(_), _) => RampArrival::AtBarStart,
+                (None, true) => RampArrival::AtSectionEnd,
+                (None, false) => RampArrival::OutOfView,
+            };
+            draw_tempo_mark(
+                canvas,
+                TempoMarkPlace {
+                    // Over the bar's first note, where the chord symbols
+                    // start too, not at the barline.
+                    x: element_x(bar_left, bar_width, space, &spacings[column], 0),
+                    baseline_y: top + bracket_row + TEMPO_BASELINE_UNITS * unit,
+                    unit,
+                    meter: bar.meter,
+                    ramp_end_x,
+                    arrival,
+                },
+                mark,
             )?;
         }
         for chord in &bar.chords {
@@ -646,7 +849,7 @@ pub fn draw(
             canvas.text(
                 &chord.symbol,
                 x,
-                top + bracket_row + 3.0 * unit,
+                top + bracket_row + tempo_row + 3.0 * unit,
                 1.5 * unit,
                 Align::Left,
                 colors::text(),
@@ -654,7 +857,7 @@ pub fn draw(
             canvas.text(
                 &chord.numeral,
                 x,
-                top + bracket_row + 4.4 * unit,
+                top + bracket_row + tempo_row + 4.4 * unit,
                 1.0 * unit,
                 Align::Left,
                 colors::text_soft(),
@@ -887,23 +1090,76 @@ struct SectionKeys {
     /// Each other key an entry plays it in, once, with the first such
     /// entry of the composition.
     transpositions: Vec<(Key, usize)>,
-    /// The key drawn: the section's own, or the selected entry's.
-    drawn: Option<Key>,
     /// The section is shown as composed, not as an entry plays it.
     as_composed: bool,
     /// The tempo the section writes itself, as written.
     tempo_words: Option<String>,
+    /// The tempo the selected entry plays, in milli-beats/min; `None`
+    /// while the section is shown as composed.
+    entry_tempo: Option<u64>,
+    /// The key the selected entry plays the section in; `None` while the
+    /// section is shown as composed.
+    entry_key: Option<Key>,
 }
 
 /// Height of one line of the key header.
-const KEY_LINE_UNITS: f32 = 2.0;
+const KEY_LINE_UNITS: f32 = 1.6;
+/// The key header's text size, and its baseline from a line's top.
+const KEY_TEXT_EMS: f32 = 0.95;
+const KEY_BASELINE_UNITS: f32 = 1.1;
+
+/// One line of the key header in F3's left column.
+struct KeyHeaderLine {
+    /// `Section Key:` and the like; `None` for a note.
+    label: Option<&'static str>,
+    value: String,
+    /// What a click on the line does.
+    target: Option<HitTarget>,
+    /// A note, in the faintest colour.
+    quiet: bool,
+}
 
 impl SectionKeys {
+    /// Whether the key line has a note: shown as composed, or played by no
+    /// entry in its own key.
+    fn own_note(&self) -> Option<&'static str> {
+        match (self.as_composed, self.own_entry) {
+            (true, _) => Some("as composed"),
+            (false, Some(_)) => None,
+            (false, None) => Some("every entry transposes it"),
+        }
+    }
+
+    /// The key, the section's tempo, the entry's tempo when an entry is
+    /// shown, the note if there is one, and each transposition, one line
+    /// each.
+    fn line_count(&self) -> usize {
+        2 + usize::from(self.entry_tempo.is_some())
+            + usize::from(self.entry_key.is_some())
+            + usize::from(self.own_note().is_some())
+            + self.transpositions.len()
+    }
+
+    /// The room the lines take, with clear space above and below.
     fn height(&self, unit: f32) -> f32 {
-        // One line for the section key, one per transposition, and a gap.
-        (count_as_f32(1 + self.transpositions.len()) * KEY_LINE_UNITS + 0.6) * unit
+        (count_as_f32(self.line_count()) * KEY_LINE_UNITS + KEY_HEADER_GAP_UNITS) * unit
+    }
+
+    /// The first line's top, so the text as seen, from the first line's
+    /// capitals to the last line's baseline, stands halfway between
+    /// `cell_top` and `cell_bottom`.
+    fn lines_top(&self, cell_top: f32, cell_bottom: f32, unit: f32) -> f32 {
+        let cap_height: f32 = TEXT_CAP_HEIGHT_EMS * KEY_TEXT_EMS * unit;
+        let seen_height: f32 =
+            count_as_f32(self.line_count() - 1) * KEY_LINE_UNITS * unit + cap_height;
+        let seen_top: f32 = cell_top + (cell_bottom - cell_top - seen_height) / 2.0;
+        (seen_top - (KEY_BASELINE_UNITS * unit - cap_height)).max(cell_top + 0.3 * unit)
     }
 }
+
+/// Clear space above and below the key header's lines together, so they
+/// keep off the view's frame and the first track.
+const KEY_HEADER_GAP_UNITS: f32 = 1.2;
 
 fn section_keys(session: &Session) -> Option<SectionKeys> {
     let selected: &EntryView = session.timeline().entries.get(session.selection.entry)?;
@@ -928,77 +1184,116 @@ fn section_keys(session: &Session) -> Option<SectionKeys> {
             transpositions.push((key, index));
         }
     }
+    let as_composed: bool = session.composed_section().is_some();
     Some(SectionKeys {
         own,
         own_entry,
         transpositions,
-        drawn: selected.key,
-        as_composed: session.composed_section().is_some(),
+        as_composed,
         tempo_words: selected.section_tempo_words.clone(),
+        entry_tempo: (!as_composed).then_some(selected.milli_beats_per_minute),
+        entry_key: selected.key.filter(|_| !as_composed),
     })
 }
 
-/// `Section Key: C major`, prominent, and below it each transposition; the
-/// one drawn is marked. A click on the Section Key shows the section as
-/// composed; a click on a transposition selects the first entry that plays
-/// it so.
+/// In the header column, beside the section names and tempo marks:
+/// `Section Key: C major`, below it the section's own tempo and the entry's,
+/// then a note when there is one, then each transposition, all plain and
+/// soft: the key signature is where the musician reads the key. A click on
+/// the Section Key shows the section as composed; a click on a
+/// transposition selects the first entry that plays it so.
 fn draw_section_keys(
     canvas: &mut Canvas<'_>,
-    area: ScreenRect,
+    (left, top, width): (f32, f32, f32),
     unit: f32,
     keys: &SectionKeys,
 ) -> Result<(), RenderError> {
-    let left: f32 = area.left_x_pixels + 0.5 * unit;
-    let mut line_top: f32 = area.top_y_pixels + 0.3 * unit;
-    // The section's own tempo beside its key; it plays where an entry asks
-    // for it (Song Notation, section 5).
-    let tempo: String = keys.tempo_words.as_deref().map_or_else(
-        || String::from("Section Tempo: none"),
-        |words: &str| format!("Section Tempo: {words}"),
-    );
-    let own_note: &str = match (keys.as_composed, keys.own_entry) {
-        (true, _) => "   (as composed)",
-        (false, Some(_)) => "",
-        (false, None) => "   (every entry transposes it)",
+    let em: f32 = KEY_TEXT_EMS * unit;
+    // The section's own tempo; it plays where an entry asks for it (Song
+    // Notation, section 5). The number alone: beside "Tempo" its unit,
+    // beats/min, goes without saying.
+    let section_tempo: String = match keys.tempo_words.as_deref() {
+        None => String::from("none"),
+        Some(words) => words
+            .strip_suffix(" beats/min")
+            .unwrap_or(words)
+            .to_string(),
     };
-    let mut lines: Vec<(String, f32, HitTarget, bool)> = vec![(
-        format!(
-            "Section Key: {}{own_note}     {tempo}",
-            key_label_of(keys.own)
-        ),
-        1.35,
-        HitTarget::SectionAsComposed,
-        keys.as_composed || keys.drawn == Some(keys.own),
-    )];
-    for (key, entry) in &keys.transpositions {
-        lines.push((
-            format!("Transposition: {}", key_label_of(*key)),
-            1.15,
-            HitTarget::CompositionEntry(*entry),
-            !keys.as_composed && keys.drawn == Some(*key),
-        ));
+    let mut lines: Vec<KeyHeaderLine> = vec![
+        KeyHeaderLine {
+            label: Some("Section Key:"),
+            value: key_label_of(keys.own),
+            target: Some(HitTarget::SectionAsComposed),
+            quiet: false,
+        },
+        KeyHeaderLine {
+            label: Some("Section Tempo:"),
+            value: section_tempo,
+            target: None,
+            quiet: false,
+        },
+    ];
+    // What the selected entry plays, which may be its own tempo or the
+    // song's, not the section's.
+    if let Some(milli) = keys.entry_tempo {
+        lines.push(KeyHeaderLine {
+            label: Some("Entry Tempo:"),
+            value: beats_per_minute_text(milli),
+            target: None,
+            quiet: false,
+        });
     }
-    for (text, em_units, target, drawn) in lines {
-        let em: f32 = em_units * unit;
-        let width: f32 = canvas.text_width(&text, em) + 1.6 * unit;
-        let line: ScreenRect = rect(left, line_top, width, (KEY_LINE_UNITS - 0.2) * unit);
-        if drawn {
-            canvas.fill(line, colors::selection_fill());
-            canvas.frame(line, 1.0, colors::selection_edge());
-        }
+    // The key the selected entry plays the section in.
+    if let Some(key) = keys.entry_key {
+        lines.push(KeyHeaderLine {
+            label: Some("Entry Key:"),
+            value: key_label_of(key),
+            target: None,
+            quiet: false,
+        });
+    }
+    if let Some(note) = keys.own_note() {
+        lines.push(KeyHeaderLine {
+            label: None,
+            value: format!("({note})"),
+            target: None,
+            quiet: true,
+        });
+    }
+    for (key, entry) in &keys.transpositions {
+        lines.push(KeyHeaderLine {
+            label: Some("Transposition:"),
+            value: key_label_of(*key),
+            target: Some(HitTarget::CompositionEntry(*entry)),
+            quiet: false,
+        });
+    }
+    let text_left: f32 = left + 0.4 * unit;
+    let mut line_top: f32 = top;
+    for line in lines {
+        let area: ScreenRect = rect(left, line_top, width, (KEY_LINE_UNITS - 0.2) * unit);
+        let color: [f32; 4] = if line.quiet {
+            colors::text_faint()
+        } else {
+            colors::text_soft()
+        };
+        // Left justified and never cut short: the words are few enough to
+        // fit the column.
+        let text: String = match line.label {
+            Some(label) => format!("{label} {}", line.value),
+            None => line.value,
+        };
         canvas.text(
             &text,
-            left + 0.8 * unit,
-            line_top + 1.35 * unit,
+            text_left,
+            line_top + KEY_BASELINE_UNITS * unit,
             em,
             Align::Left,
-            if drawn {
-                colors::text()
-            } else {
-                colors::text_soft()
-            },
+            color,
         )?;
-        canvas.hit(line, target);
+        if let Some(target) = line.target {
+            canvas.hit(area, target);
+        }
         line_top += KEY_LINE_UNITS * unit;
     }
     Ok(())
@@ -1095,7 +1390,8 @@ fn draw_track(
         .first()
         .and_then(|bar| timeline.entries.get(bar.entry));
     let first_key: Option<Key> = first_entry.and_then(|entry| entry.key);
-    let first_meter: Option<TimeSignature> = first_entry.and_then(|entry| entry.meter);
+    let first_meter: Option<(TimeSignature, MeterSign)> =
+        first_entry.and_then(|entry| entry.meter.map(|meter| (meter, entry.meter_sign)));
     // The sample source row and the rhythm line, for sampled bars: named
     // in the header (the source's origin and play mode), the rhythm line
     // with its percussion clef. Their lines are drawn bar by bar, only
@@ -1141,10 +1437,15 @@ fn draw_track(
                 colors::staff_line(),
             );
         }
+        // Each clef stands on the line it names: G on the second line, F on
+        // the fourth, C (middle C) on the middle line for alto and the
+        // fourth for tenor.
         let (clef_glyph, clef_step): (char, i32) = match staff.clef {
+            Clef::Treble | Clef::Grand => (G_CLEF, 2),
             Clef::Bass => (F_CLEF, 6),
+            Clef::Alto => (C_CLEF, 4),
+            Clef::Tenor => (C_CLEF, 6),
             Clef::Percussion => (PERCUSSION_CLEF, 4),
-            _ => (G_CLEF, 2),
         };
         canvas.music(
             clef_glyph,
@@ -1159,8 +1460,8 @@ fn draw_track(
             let count: usize = usize::from(KeySignature::of(key).fifths().unsigned_abs());
             time_x += count_as_f32(count) * ACCIDENTAL_STEP_SPACES * space;
         }
-        if let Some(meter) = first_meter {
-            draw_time_signature(canvas, *staff, meter, time_x + 0.6 * space)?;
+        if let Some((meter, sign)) = first_meter {
+            draw_time_signature(canvas, *staff, meter, sign, time_x + 0.6 * space)?;
         }
     }
     let mut previous_key: Option<Key> = first_key;
@@ -1169,6 +1470,8 @@ fn draw_track(
     // playing, else the one it was selected in.
     let selected_pass: u32 = match (play.playing, place) {
         (true, Some(place)) if place.entry_index == session.selection.entry => place.pass_number,
+        // The Section Editor draws each entry once.
+        _ if session.mode == Mode::SectionEditor => 1,
         _ => session.selection.pass_number,
     };
     // Every element as drawn, in strip order, for the ties and slurs.
@@ -1290,6 +1593,7 @@ fn draw_track(
     }
     draw_ties_and_slurs(canvas, &placed, right - 0.5 * space, colors::note());
     draw_octave_lines(canvas, layout, timeline, shown, spacings, track_index)?;
+    draw_dynamics(canvas, layout, timeline, shown, spacings, track_index)?;
     let end_x: f32 = right;
     if let Some(last) = repeats
         .last()
@@ -1382,6 +1686,239 @@ struct OctaveRun {
     start_x: f32,
     /// Where the run's last element ends across the screen.
     end_x: f32,
+}
+
+/// One mark of a dynamics line as placed on the strip.
+#[derive(Debug, Clone, Copy)]
+enum PlacedDynamic {
+    Level {
+        x: f32,
+        glyph: char,
+        column: usize,
+        entry: usize,
+    },
+    /// A crescendo or diminuendo: it runs on to the next level written,
+    /// across the bars between.
+    Hairpin {
+        start_x: f32,
+        crescendo: bool,
+        column: usize,
+        entry: usize,
+        /// It began in a bar before the view: it comes in from the left,
+        /// already open part of the way.
+        continued: bool,
+    },
+}
+
+/// The glyph of a level (SMuFL, "Dynamics").
+fn level_glyph(level: DynamicLevel) -> char {
+    match level {
+        DynamicLevel::Pianissimo => DYNAMIC_PIANISSIMO,
+        DynamicLevel::Piano => DYNAMIC_PIANO,
+        DynamicLevel::MezzoPiano => DYNAMIC_MEZZO_PIANO,
+        DynamicLevel::MezzoForte => DYNAMIC_MEZZO_FORTE,
+        DynamicLevel::Forte => DYNAMIC_FORTE,
+        DynamicLevel::Fortissimo => DYNAMIC_FORTISSIMO,
+    }
+}
+
+/// The dynamics row's baseline for the letters, and the middle line of its
+/// hairpins: below a single staff, under the room for its ledger lines;
+/// halfway between the two staves of a grand staff (EFS-5.12).
+fn dynamics_row_y(layout: &TrackLayout) -> (f32, f32) {
+    let space: f32 = layout.space;
+    let middle_y: f32 = match layout.staves.as_slice() {
+        [upper, lower] => {
+            // The upper staff's bottom line and the lower staff's top line.
+            f32::midpoint(upper.bottom_y, lower.bottom_y - STAFF_HEIGHT_SPACES * space)
+        }
+        staves => staves.last().map_or(layout.top_y, |staff: &Staff| {
+            staff.bottom_y + DYNAMICS_BASELINE_BELOW_STAFF_SPACES * space - 0.6 * space
+        }),
+    };
+    (middle_y + 0.6 * space, middle_y)
+}
+
+/// The track's dynamics line as print engraves it, in the soft colour of
+/// the tempo marks: each level's letters where it stands, and each
+/// crescendo and diminuendo as one hairpin from where it is written to the
+/// next level, across the bars between, as it plays.
+fn draw_dynamics(
+    canvas: &mut Canvas<'_>,
+    layout: &TrackLayout,
+    timeline: &Timeline,
+    shown: &[StripBar],
+    spacings: &[BarSpacing],
+    track_index: usize,
+) -> Result<(), RenderError> {
+    let space: f32 = layout.space;
+    let mut placed: Vec<PlacedDynamic> = Vec::new();
+    let mut previous_entry: Option<usize> = None;
+    for (column, strip_bar) in shown.iter().enumerate() {
+        let Some(entry) = timeline.entries.get(strip_bar.entry) else {
+            continue;
+        };
+        let Some(bar) = entry.bars.get(strip_bar.bar) else {
+            continue;
+        };
+        let Some(track_bar) = bar.tracks.get(track_index).filter(|bar| bar.has_dynamics) else {
+            continue;
+        };
+        let bar_left: f32 = layout.music_left + count_as_f32(column) * layout.bar_width;
+        let x_of = |ticks: u64| -> f32 {
+            element_x(bar_left, layout.bar_width, space, &spacings[column], ticks)
+        };
+        // The first bar of a section in view: a crescendo written in a bar
+        // before it is still going.
+        if previous_entry != Some(strip_bar.entry) {
+            previous_entry = Some(strip_bar.entry);
+            if let Some(mark) = mark_before(entry, strip_bar.bar, track_index)
+                && matches!(mark, DynamicMark::Crescendo | DynamicMark::Diminuendo)
+            {
+                placed.push(PlacedDynamic::Hairpin {
+                    start_x: x_of(0),
+                    crescendo: mark == DynamicMark::Crescendo,
+                    column,
+                    entry: strip_bar.entry,
+                    continued: true,
+                });
+            }
+        }
+        for view in &track_bar.dynamics {
+            placed.push(match view.mark {
+                DynamicMark::Level(level) => PlacedDynamic::Level {
+                    x: x_of(view.offset_ticks),
+                    glyph: level_glyph(level),
+                    column,
+                    entry: strip_bar.entry,
+                },
+                DynamicMark::Crescendo | DynamicMark::Diminuendo => PlacedDynamic::Hairpin {
+                    start_x: x_of(view.offset_ticks),
+                    crescendo: view.mark == DynamicMark::Crescendo,
+                    column,
+                    entry: strip_bar.entry,
+                    continued: false,
+                },
+            });
+        }
+    }
+    // Where each section's last bar in view ends: a hairpin whose level is
+    // past the view runs to there.
+    let section_end_x = |entry: usize| -> f32 {
+        let last_column: usize = shown
+            .iter()
+            .rposition(|strip_bar: &StripBar| strip_bar.entry == entry)
+            .unwrap_or(0);
+        layout.music_left + count_as_f32(last_column + 1) * layout.bar_width - 0.6 * space
+    };
+    draw_placed_dynamics(canvas, layout, &placed, section_end_x)
+}
+
+/// The last mark of the track's dynamics line before bar `bar_index` of
+/// `entry`, if any.
+fn mark_before(entry: &EntryView, bar_index: usize, track_index: usize) -> Option<DynamicMark> {
+    entry
+        .bars
+        .get(..bar_index)?
+        .iter()
+        .rev()
+        .find_map(|bar: &BarView| {
+            bar.tracks
+                .get(track_index)
+                .and_then(|track_bar| track_bar.dynamics.last())
+                .map(|view: &DynamicView| view.mark)
+        })
+}
+
+/// The placed marks drawn: the letters, and each hairpin from just after
+/// the letters before it in its bar to just before the next level of its
+/// section, or to `section_end_x` of its section when that level is past
+/// the view.
+fn draw_placed_dynamics(
+    canvas: &mut Canvas<'_>,
+    layout: &TrackLayout,
+    placed: &[PlacedDynamic],
+    section_end_x: impl Fn(usize) -> f32,
+) -> Result<(), RenderError> {
+    let space: f32 = layout.space;
+    let em: f32 = DYNAMICS_EM_SPACES * space;
+    let (baseline_y, middle_y): (f32, f32) = dynamics_row_y(layout);
+    for (index, item) in placed.iter().enumerate() {
+        match *item {
+            PlacedDynamic::Level { x, glyph, .. } => {
+                canvas.music(glyph, x, baseline_y, em, colors::text_soft())?;
+            }
+            PlacedDynamic::Hairpin {
+                start_x,
+                crescendo,
+                column,
+                entry,
+                continued,
+            } => {
+                let after_letters: Option<f32> = index
+                    .checked_sub(1)
+                    .and_then(|before: usize| placed.get(before))
+                    .and_then(|before: &PlacedDynamic| match *before {
+                        PlacedDynamic::Level {
+                            x,
+                            glyph,
+                            column: level_column,
+                            ..
+                        } if level_column == column => {
+                            Some(x + canvas.music_advance(glyph, em) + 0.3 * space)
+                        }
+                        _ => None,
+                    });
+                let end_x: f32 = placed
+                    .get(index + 1)
+                    .and_then(|next: &PlacedDynamic| match *next {
+                        PlacedDynamic::Level {
+                            x,
+                            entry: level_entry,
+                            ..
+                        } if level_entry == entry => Some(x - 0.3 * space),
+                        _ => None,
+                    })
+                    .unwrap_or_else(|| section_end_x(entry));
+                let start_x: f32 = after_letters.map_or(start_x, |after| start_x.max(after));
+                draw_hairpin(
+                    canvas,
+                    (start_x, end_x, crescendo, continued),
+                    middle_y,
+                    space,
+                );
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A hairpin from `start_x` to `end_x`: a crescendo opens to the right, a
+/// diminuendo closes. One `continued` from before the view is part way
+/// along at its left end: a crescendo already a third open, a diminuendo
+/// already a third closed.
+fn draw_hairpin(
+    canvas: &mut Canvas<'_>,
+    (start_x, end_x, crescendo, continued): (f32, f32, bool, bool),
+    middle_y: f32,
+    space: f32,
+) {
+    let half_opening: f32 = HAIRPIN_OPENING_SPACES * space / 2.0;
+    // Half the gap between the lines at the left end and at the right end.
+    let (left_half, right_half): (f32, f32) = match (crescendo, continued) {
+        (true, false) => (0.0, half_opening),
+        (true, true) => (half_opening / 3.0, half_opening),
+        (false, false) => (half_opening, 0.0),
+        (false, true) => (half_opening * 2.0 / 3.0, 0.0),
+    };
+    for side in [-1.0_f32, 1.0] {
+        canvas.line(
+            (start_x, middle_y + side * left_half),
+            (end_x, middle_y + side * right_half),
+            1.0,
+            colors::text_soft(),
+        );
+    }
 }
 
 /// The octave annotations as print engraves them: `8va` and a dashed line
@@ -1554,14 +2091,25 @@ fn draw_barlines(canvas: &mut Canvas<'_>, layout: &TrackLayout, x: f32, double: 
     }
 }
 
-/// The meter's two numbers, centred on the second and fourth lines.
+/// The meter's two numbers, centred on the second and fourth lines; or,
+/// where the song writes `meter C` or `meter CC`, the sign C or ¢ on the
+/// middle line.
 fn draw_time_signature(
     canvas: &mut Canvas<'_>,
     staff: Staff,
     meter: TimeSignature,
+    sign: MeterSign,
     x: f32,
 ) -> Result<(), RenderError> {
     let em: f32 = 4.0 * staff.space;
+    let sign_glyph: Option<char> = match sign {
+        MeterSign::Numbers => None,
+        MeterSign::Common => Some(TIME_SIGNATURE_COMMON),
+        MeterSign::Cut => Some(TIME_SIGNATURE_CUT),
+    };
+    if let Some(glyph) = sign_glyph {
+        return canvas.music(glyph, x, staff.step_y(MIDDLE_LINE_STEP), em, colors::note());
+    }
     for (number, step) in [
         (meter.pulses_per_bar(), 6),
         (meter.pulses_per_whole_note(), 2),
@@ -1579,11 +2127,202 @@ fn draw_time_signature(
     Ok(())
 }
 
+/// The note a metronome mark shows for the beat of `meter`, and whether it
+/// is dotted: the lower figure's note in simple time (a quarter in 4/4, a
+/// half in 2/2), three of them as a dotted note in compound time (a dotted
+/// quarter in 6/8). `None` for a beat no metronome note names.
+fn metronome_note(meter: TimeSignature) -> Option<(char, bool)> {
+    let beat_ticks: u64 = meter.beat_length().ticks();
+    let dotted: bool = meter.is_compound();
+    // A dotted note is half again its plain note: ticks × 2 ÷ 3.
+    let plain_ticks: u64 = if dotted {
+        beat_ticks * 2 / 3
+    } else {
+        beat_ticks
+    };
+    let glyph: char = match plain_ticks {
+        ticks if ticks == 4 * TICKS_PER_QUARTER_NOTE => METRONOME_WHOLE,
+        ticks if ticks == 2 * TICKS_PER_QUARTER_NOTE => METRONOME_HALF,
+        ticks if ticks == TICKS_PER_QUARTER_NOTE => METRONOME_QUARTER,
+        ticks if ticks == TICKS_PER_QUARTER_NOTE / 2 => METRONOME_EIGHTH,
+        ticks if ticks == TICKS_PER_QUARTER_NOTE / 4 => METRONOME_SIXTEENTH,
+        _ => return None,
+    };
+    Some((glyph, dotted))
+}
+
+/// Where a tempo mark is drawn, and what it needs to know about its bar.
+#[derive(Debug, Clone, Copy)]
+struct TempoMarkPlace {
+    /// Where the mark starts, across.
+    x: f32,
+    /// The text row's baseline.
+    baseline_y: f32,
+    unit: f32,
+    /// The bar's meter, whose beat the metronome note shows.
+    meter: TimeSignature,
+    /// For a ramp: where its dashed line ends.
+    ramp_end_x: Option<f32>,
+    /// For a ramp: where the tempo it reaches is drawn, if it is in view.
+    arrival: RampArrival,
+}
+
+/// Where a ramp's end is, seen from the bar it starts in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RampArrival {
+    /// At the start of a bar in view: the mark of the tempo it reaches
+    /// stands over that bar, after `ramp_end_x`.
+    AtBarStart,
+    /// At the section's final barline, in view: the mark ends at
+    /// `ramp_end_x`, over the end of the last bar, since the next bar is
+    /// another section's.
+    AtSectionEnd,
+    /// Past the bars in view: the line runs to the edge, with no mark.
+    OutOfView,
+}
+
+/// A tempo mark above a bar (Song Notation, section 5): the metronome mark,
+/// the beat's note = the tempo; for a ramp, then `accel.` or `rit.` and a
+/// dashed line to the bar where it arrives, with the tempo it reaches.
+fn draw_tempo_mark(
+    canvas: &mut Canvas<'_>,
+    place: TempoMarkPlace,
+    mark: TempoMarkView,
+) -> Result<(), RenderError> {
+    let unit: f32 = place.unit;
+    let mut x: f32 =
+        draw_metronome_mark(canvas, &place, place.x, mark.milli_beats_per_minute)? + 0.6 * unit;
+    let (Some(ramp), Some(end_x)) = (mark.ramp, place.ramp_end_x) else {
+        return Ok(());
+    };
+    let word: &str = if ramp.end_milli_beats_per_minute >= mark.milli_beats_per_minute {
+        "accel."
+    } else {
+        "rit."
+    };
+    canvas.text(
+        word,
+        x,
+        place.baseline_y,
+        1.0 * unit,
+        Align::Left,
+        colors::text_soft(),
+    )?;
+    x += canvas.text_width(word, 1.0 * unit) + 0.4 * unit;
+    // At the section's end the mark of the tempo reached stands before the
+    // final barline, and the dashes stop short of it.
+    let end_mark_x: Option<f32> = match place.arrival {
+        RampArrival::AtBarStart => Some(end_x + 0.3 * unit),
+        RampArrival::AtSectionEnd => Some(
+            end_x
+                - 0.3 * unit
+                - metronome_mark_width(canvas, &place, ramp.end_milli_beats_per_minute),
+        ),
+        RampArrival::OutOfView => None,
+    };
+    let dashes_end_x: f32 = match (place.arrival, end_mark_x) {
+        (RampArrival::AtSectionEnd, Some(mark_x)) => mark_x - 0.4 * unit,
+        _ => end_x - 0.4 * unit,
+    };
+    // The dashed line runs at about the middle of the text's height.
+    let line_y: f32 = place.baseline_y - 0.35 * unit;
+    while x < dashes_end_x {
+        let dash_end_x: f32 = (x + 0.5 * unit).min(dashes_end_x);
+        canvas.line((x, line_y), (dash_end_x, line_y), 1.0, colors::text_soft());
+        x += 0.9 * unit;
+    }
+    if let Some(mark_x) = end_mark_x {
+        draw_metronome_mark(canvas, &place, mark_x, ramp.end_milli_beats_per_minute)?;
+    }
+    Ok(())
+}
+
+/// How wide `draw_metronome_mark` draws the beat's note = the tempo.
+fn metronome_mark_width(
+    canvas: &Canvas<'_>,
+    place: &TempoMarkPlace,
+    milli_beats_per_minute: u64,
+) -> f32 {
+    let unit: f32 = place.unit;
+    let note_em: f32 = METRONOME_NOTE_EMS * unit;
+    let note_width: f32 = match metronome_note(place.meter) {
+        Some((note, true)) => {
+            canvas.music_advance(note, note_em)
+                + 0.1 * unit
+                + canvas.music_advance(METRONOME_DOT, note_em)
+        }
+        Some((note, false)) => canvas.music_advance(note, note_em),
+        None => 0.0,
+    };
+    let tempo: String = format!(" = {}", beats_per_minute_text(milli_beats_per_minute));
+    note_width + canvas.text_width(&tempo, 1.0 * unit)
+}
+
+/// The beat's note = the tempo, from `x`. Returns where it ends, across.
+fn draw_metronome_mark(
+    canvas: &mut Canvas<'_>,
+    place: &TempoMarkPlace,
+    x: f32,
+    milli_beats_per_minute: u64,
+) -> Result<f32, RenderError> {
+    let unit: f32 = place.unit;
+    let note_em: f32 = METRONOME_NOTE_EMS * unit;
+    // In the soft colour, as `accel.` and `rit.` are: the marks stay quiet
+    // beside the chord symbols.
+    let mut x: f32 = x;
+    if let Some((note, dotted)) = metronome_note(place.meter) {
+        canvas.music(note, x, place.baseline_y, note_em, colors::text_soft())?;
+        x += canvas.music_advance(note, note_em);
+        if dotted {
+            x += 0.1 * unit;
+            canvas.music(
+                METRONOME_DOT,
+                x,
+                place.baseline_y,
+                note_em,
+                colors::text_soft(),
+            )?;
+            x += canvas.music_advance(METRONOME_DOT, note_em);
+        }
+    }
+    let tempo: String = format!(" = {}", beats_per_minute_text(milli_beats_per_minute));
+    canvas.text(
+        &tempo,
+        x,
+        place.baseline_y,
+        1.0 * unit,
+        Align::Left,
+        colors::text_soft(),
+    )?;
+    Ok(x + canvas.text_width(&tempo, 1.0 * unit))
+}
+
 /// Treble-clef places of each sharp and flat in signature order, in steps
-/// from the bottom line (F♯ on the top line, B♭ on the middle line); the
-/// bass clef's are two steps lower.
+/// from the bottom line (F♯ on the top line, B♭ on the middle line).
 const SHARP_STEPS: [i32; 7] = [8, 5, 9, 6, 3, 7, 4];
 const FLAT_STEPS: [i32; 7] = [4, 7, 3, 6, 2, 5, 1];
+/// The tenor clef's sharps, which rise instead of zig-zagging so that none
+/// stands above the staff: F♯ on the second line, then C♯ G♯ D♯ A♯ E♯ B♯.
+const TENOR_SHARP_STEPS: [i32; 7] = [2, 6, 3, 7, 4, 8, 5];
+
+/// The places of a key signature's sharps or flats on a staff of `clef`,
+/// in signature order, in steps from the bottom line. The bass clef's are
+/// the treble's two steps lower and the alto's one step lower; the tenor's
+/// flats are one step higher, and its sharps take their own rising order.
+fn key_signature_steps(clef: Clef, accidental: Accidental) -> [i32; 7] {
+    let flats: bool = accidental == Accidental::Flat;
+    if clef == Clef::Tenor && !flats {
+        return TENOR_SHARP_STEPS;
+    }
+    let treble: [i32; 7] = if flats { FLAT_STEPS } else { SHARP_STEPS };
+    let shift_steps: i32 = match clef {
+        Clef::Treble | Clef::Grand | Clef::Percussion => 0,
+        Clef::Bass => -2,
+        Clef::Alto => -1,
+        Clef::Tenor => 1,
+    };
+    treble.map(|step: i32| step + shift_steps)
+}
 
 /// The sharps or flats of a key, in their standard places on the staff.
 fn draw_key_signature(
@@ -1593,13 +2332,13 @@ fn draw_key_signature(
     x: f32,
 ) -> Result<(), RenderError> {
     let (accidental, letters) = KeySignature::of(key).drawn_accidentals();
-    let clef_shift: i32 = if staff.clef == Clef::Bass { -2 } else { 0 };
-    let (glyph, steps): (char, &[i32; 7]) = match accidental {
-        Accidental::Flat => (FLAT, &FLAT_STEPS),
-        Accidental::Sharp | Accidental::Natural => (SHARP, &SHARP_STEPS),
+    let glyph: char = match accidental {
+        Accidental::Flat => FLAT,
+        Accidental::Sharp | Accidental::Natural => SHARP,
     };
+    let steps: [i32; 7] = key_signature_steps(staff.clef, accidental);
     for (index, _) in letters.iter().enumerate() {
-        let step: i32 = steps[index] + clef_shift;
+        let step: i32 = steps[index];
         canvas.music(
             glyph,
             x + count_as_f32(index) * ACCIDENTAL_STEP_SPACES * staff.space,
@@ -1888,7 +2627,8 @@ fn draw_slash(
         } else {
             1.46
         } * rhythm_space;
-        let stem_top: f32 = line_y - 3.0 * rhythm_space;
+        // The rhythm line's stems are half a space shorter than a staff's.
+        let stem_top: f32 = line_y - (stem_length_spaces(base) - 0.5) * rhythm_space;
         canvas.line(
             (stem_x, line_y - 0.4 * rhythm_space),
             (stem_x, stem_top),
@@ -1929,10 +2669,21 @@ fn draw_rest(
         Some(BaseValue::Whole) => REST_WHOLE,
         Some(BaseValue::Half) => REST_HALF,
         Some(BaseValue::Eighth) => REST_EIGHTH,
-        Some(BaseValue::Sixteenth | BaseValue::ThirtySecond) => REST_SIXTEENTH,
+        Some(BaseValue::Sixteenth) => REST_SIXTEENTH,
+        Some(BaseValue::ThirtySecond) => REST_THIRTY_SECOND,
         Some(BaseValue::Quarter) | None => REST_QUARTER,
     };
     canvas.music(glyph, x, y, em, color)
+}
+
+/// A stem's length in staff spaces, from the notehead's middle: a space
+/// longer for a thirty-second note, whose three flags need the room.
+fn stem_length_spaces(base: Option<BaseValue>) -> f32 {
+    if base == Some(BaseValue::ThirtySecond) {
+        STEM_SPACES + THIRTY_SECOND_EXTRA_STEM_SPACES
+    } else {
+        STEM_SPACES
+    }
 }
 
 fn draw_flag(
@@ -1947,8 +2698,10 @@ fn draw_flag(
     let glyph: Option<char> = match (base, up) {
         (Some(BaseValue::Eighth), true) => Some(FLAG_EIGHTH_UP),
         (Some(BaseValue::Eighth), false) => Some(FLAG_EIGHTH_DOWN),
-        (Some(BaseValue::Sixteenth | BaseValue::ThirtySecond), true) => Some(FLAG_SIXTEENTH_UP),
-        (Some(BaseValue::Sixteenth | BaseValue::ThirtySecond), false) => Some(FLAG_SIXTEENTH_DOWN),
+        (Some(BaseValue::Sixteenth), true) => Some(FLAG_SIXTEENTH_UP),
+        (Some(BaseValue::Sixteenth), false) => Some(FLAG_SIXTEENTH_DOWN),
+        (Some(BaseValue::ThirtySecond), true) => Some(FLAG_THIRTY_SECOND_UP),
+        (Some(BaseValue::ThirtySecond), false) => Some(FLAG_THIRTY_SECOND_DOWN),
         _ => None,
     };
     if let Some(glyph) = glyph {
@@ -2186,18 +2939,19 @@ fn draw_notes(
     let mut low_y: f32 = staff.step_y(lowest) + 0.5 * space;
     let mut stem_up: Option<bool> = None;
     if base != Some(BaseValue::Whole) {
+        let stem_spaces: f32 = stem_length_spaces(base);
         let (stem_x, from_y, to_y): (f32, f32, f32) = if up {
             let x_right: f32 = x + NOTEHEAD_SPACES * space - 0.6;
             (
                 x_right,
                 staff.step_y(lowest),
-                staff.step_y(highest) - STEM_SPACES * space,
+                staff.step_y(highest) - stem_spaces * space,
             )
         } else {
             (
                 x + 0.6,
                 staff.step_y(highest),
-                staff.step_y(lowest) + STEM_SPACES * space,
+                staff.step_y(lowest) + stem_spaces * space,
             )
         };
         canvas.line((stem_x, from_y), (stem_x, to_y), 1.5, color);
@@ -2223,4 +2977,95 @@ fn draw_notes(
         low_y,
         stem_up,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The letter (0 C … 6 B) on `step` of a staff whose bottom line is
+    /// letter `bottom_letter`.
+    fn letter_on(bottom_letter: i32, step: i32) -> i32 {
+        (bottom_letter + step).rem_euclid(7)
+    }
+
+    /// Bottom lines: treble E, bass G, alto F, tenor D.
+    const CLEFS: [(Clef, i32); 4] = [
+        (Clef::Treble, 2),
+        (Clef::Bass, 4),
+        (Clef::Alto, 3),
+        (Clef::Tenor, 1),
+    ];
+    /// F C G D A E B, and B E A D G C F.
+    const SHARP_LETTERS: [i32; 7] = [3, 0, 4, 1, 5, 2, 6];
+    const FLAT_LETTERS: [i32; 7] = [6, 2, 5, 1, 4, 0, 3];
+
+    #[test]
+    fn each_sharp_and_flat_stands_on_its_own_letter_in_every_clef() {
+        for (clef, bottom_letter) in CLEFS {
+            for (accidental, letters) in [
+                (Accidental::Sharp, SHARP_LETTERS),
+                (Accidental::Flat, FLAT_LETTERS),
+            ] {
+                let steps: [i32; 7] = key_signature_steps(clef, accidental);
+                for (step, letter) in steps.iter().zip(letters) {
+                    assert_eq!(
+                        letter_on(bottom_letter, *step),
+                        letter,
+                        "{clef:?} {accidental:?} at step {step}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_metronome_note_is_the_beat_dotted_in_compound_time() {
+        let meter = |upper: u8, lower: u8| TimeSignature::new(upper, lower).unwrap();
+        assert_eq!(
+            metronome_note(meter(4, 4)),
+            Some((METRONOME_QUARTER, false))
+        );
+        assert_eq!(metronome_note(meter(2, 2)), Some((METRONOME_HALF, false)));
+        assert_eq!(metronome_note(meter(3, 8)), Some((METRONOME_EIGHTH, false)));
+        assert_eq!(metronome_note(meter(6, 8)), Some((METRONOME_QUARTER, true)));
+        assert_eq!(
+            metronome_note(meter(12, 8)),
+            Some((METRONOME_QUARTER, true))
+        );
+        assert_eq!(metronome_note(meter(9, 4)), Some((METRONOME_HALF, true)));
+        assert_eq!(
+            metronome_note(meter(12, 16)),
+            Some((METRONOME_EIGHTH, true))
+        );
+    }
+
+    #[test]
+    fn a_thirty_second_notes_stem_is_a_space_longer() {
+        assert!((stem_length_spaces(Some(BaseValue::Sixteenth)) - 3.5).abs() < 1e-6);
+        assert!((stem_length_spaces(Some(BaseValue::ThirtySecond)) - 4.5).abs() < 1e-6);
+    }
+
+    #[test]
+    fn alto_and_tenor_signatures_stay_on_the_staff() {
+        // Steps 0 (bottom line) to 8 (top line).
+        for clef in [Clef::Alto, Clef::Tenor] {
+            for accidental in [Accidental::Sharp, Accidental::Flat] {
+                let steps: [i32; 7] = key_signature_steps(clef, accidental);
+                assert!(
+                    steps.iter().all(|step: &i32| (0..=8).contains(step)),
+                    "{clef:?} {accidental:?}: {steps:?}"
+                );
+            }
+        }
+        // Alto: F♯ in the top space, B♭ in the second space.
+        assert_eq!(key_signature_steps(Clef::Alto, Accidental::Sharp)[0], 7);
+        assert_eq!(key_signature_steps(Clef::Alto, Accidental::Flat)[0], 3);
+        // Tenor: F♯ on the second line, rising; B♭ in the third space.
+        assert_eq!(
+            key_signature_steps(Clef::Tenor, Accidental::Sharp),
+            [2, 6, 3, 7, 4, 8, 5]
+        );
+        assert_eq!(key_signature_steps(Clef::Tenor, Accidental::Flat)[0], 5);
+    }
 }

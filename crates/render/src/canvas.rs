@@ -12,7 +12,7 @@ use crate::strip_layout::{ScreenRect, TEXT_CAP_HEIGHT_EMS};
 use composer::arrange_editor::ArrangeTarget;
 use composer::library::LibraryTab;
 use composer::repair::RepairTarget;
-use composer::session::Mode;
+use composer::session::{DynamicsTarget, Mode};
 use composer::shell::ShellTarget;
 
 /// What a click on a region asks for. The app turns it into a command.
@@ -43,6 +43,8 @@ pub enum HitTarget {
     LibraryRow(usize),
     /// A track's form control: coupled or sampled.
     LineForm(usize),
+    /// A choice or button of F3's dynamics dialog (B Y).
+    Dynamics(DynamicsTarget),
     /// The menu bar, a menu's items, or a dialog.
     Shell(ShellTarget),
     /// The repair screen's list and buttons.

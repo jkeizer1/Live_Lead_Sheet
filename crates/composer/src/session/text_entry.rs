@@ -5,10 +5,11 @@
 
 use super::{Command, Session};
 use crate::function_text::{
-    FunctionName, element_token_text, replace_element_token, wrap_in_function,
+    FunctionName, element_stands_alone, element_token_text, replace_element_token, wrap_in_function,
 };
 use crate::session::MessageKind;
 use crate::text_field::TextField;
+use crate::work_music::put_typed_elements;
 
 /// An editing key for a typed field.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -78,9 +79,12 @@ impl Session {
     /// Whether typed text goes to a field at the bottom of the screen.
     #[must_use]
     pub fn has_text_field(&self) -> bool {
-        self.entry
-            .as_ref()
-            .is_some_and(|entry: &TextEntry| entry.field().is_some())
+        self.tempo_mark.is_some()
+            || self.section_tempo.is_some()
+            || self
+                .entry
+                .as_ref()
+                .is_some_and(|entry: &TextEntry| entry.field().is_some())
     }
 
     pub(super) fn open_entry(&mut self, entry: TextEntry) {
@@ -210,12 +214,26 @@ impl Session {
                 None
             }
             TextEntry::ElementText { field, element } => {
-                let typed: String = field.text().to_string();
+                let typed: String = field.text().trim().to_string();
+                let what: String = format!("Written as typed: {typed}");
                 let before: String = self.document.text().to_string();
-                let result: Result<String, String> =
-                    self.with_target(|target| replace_element_token(target, element, &typed));
-                self.keep_text(result, &format!("Written as typed: {}", typed.trim()));
-                if self.document.text() == before {
+                let held_before: Option<super::note_editing::HeldLine> = self.held.clone();
+                match self.with_target_to_read(|target| element_stands_alone(target, element)) {
+                    // A note by itself: the bar is filled with rests or held
+                    // over full, as for any note edit.
+                    Ok(true) => self.edit_notes(&what, |target, work, _| {
+                        put_typed_elements(target, work, element, &typed)
+                    }),
+                    // Inside a function or euclid: the whole function as
+                    // text, which must still fit the bar.
+                    Ok(false) => {
+                        let result: Result<String, String> = self
+                            .with_target(|target| replace_element_token(target, element, &typed));
+                        self.keep_text(result, &what);
+                    }
+                    Err(why) => self.say(MessageKind::Problem, format!("{what}: not done. {why}.")),
+                }
+                if self.document.text() == before && self.held == held_before {
                     // Not accepted: keep the text to fix.
                     return Some(TextEntry::ElementText { field, element });
                 }

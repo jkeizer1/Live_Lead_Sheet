@@ -127,6 +127,58 @@ fn leaving_a_held_bar_asks_and_x_cuts_the_notes_past_its_end() {
     assert_eq!(session.selection.entry, RESTS);
 }
 
+/// E on element `element` of the LENGTHS bass, the field emptied and
+/// `typed` typed, then Enter.
+fn type_element(session: &mut Session, element: usize, typed: &str) {
+    select(session, LENGTHS, 0, BASS, element);
+    session.handle(Command::EditAsText);
+    session.handle(Command::EntryKey(EntryKey::End));
+    for _ in 0..16 {
+        session.handle(Command::EntryKey(EntryKey::Backspace));
+    }
+    assert!(session.type_into_entry(typed));
+    session.handle(Command::Commit);
+}
+
+#[test]
+fn e_with_a_shorter_note_fills_the_bar_with_rests() {
+    let mut session: Session = session();
+    type_element(&mut session, 0, "C2:tx");
+    expect_done(&session);
+    assert!(session.text_entry().is_none());
+    expect_text(&session, "| C2:tx G2:q E2:q G2:q r:tx r:sx r:e |");
+}
+
+#[test]
+fn e_may_type_several_elements_in_place_of_one() {
+    let mut session: Session = session();
+    type_element(&mut session, 0, "C2:e D2:e");
+    expect_done(&session);
+    expect_text(&session, "| C2:e D2:e G2:q E2:q G2:q |");
+}
+
+#[test]
+fn e_with_a_longer_note_holds_the_bar_over_full() {
+    let mut session: Session = session();
+    type_element(&mut session, 0, "C2:h");
+    // Held: the file is unchanged until the bar fits.
+    assert_eq!(session.document().text(), SONG);
+    assert_eq!(
+        session.held_description().as_deref(),
+        Some("Bar 1 is over by a quarter note")
+    );
+    assert!(session.text_entry().is_none());
+}
+
+#[test]
+fn e_with_text_that_does_not_read_keeps_the_field_and_says_why() {
+    let mut session: Session = session();
+    type_element(&mut session, 0, "C2:zz");
+    assert_eq!(session.document().text(), SONG);
+    assert!(session.text_entry().is_some());
+    assert_eq!(session.message().unwrap().kind, MessageKind::Problem);
+}
+
 #[test]
 fn leaving_a_held_bar_u_undoes_the_changes_to_it() {
     let mut session: Session = session();
@@ -925,4 +977,22 @@ fn a_selection_stops_at_the_repeat_sign() {
     session.handle(Command::ExtendRight);
     assert_eq!(selected(&session), (1, 1, 1));
     assert_eq!(session.message().unwrap().kind, MessageKind::Problem);
+}
+
+#[test]
+fn k_chooses_the_sections_key_in_the_grid_and_moves_its_notes() {
+    use crate::arrange_editor::ArrangeKey;
+    let mut session: Session = session();
+    select(&mut session, LENGTHS, 0, BASS, 0);
+    session.handle(Command::AskSectionKey);
+    assert!(session.arrange_has_dialog(), "{:?}", session.message());
+    // The grid opens on C major; Right is a fifth up, Enter writes it.
+    session.handle(Command::Arrange(ArrangeKey::Right));
+    session.handle(Command::Arrange(ArrangeKey::Enter));
+    expect_done(&session);
+    assert_eq!(session.mode, Mode::SectionEditor);
+    expect_text(&session, "section \"Lengths\"  key G major");
+    // The bass moved with the key.
+    let text: &str = session.document().text();
+    assert!(!text.contains("| C2:q G2:q E2:q G2:q | C2:w |"), "{text}");
 }

@@ -1,4 +1,14 @@
 # Live Lead Sheet — Editor Keys
+Revision 41 — 14 Dec 2026 (B Y: a crescendo or diminuendo over several bars)
+
+Revision 40 — 14 Dec 2026 (F3: B Y the dynamics dialog)
+
+Revision 39 — 14 Dec 2026 (F3: B T the tempo mark dialog; T the section tempo dialog; K the section's key grid)
+
+Revision 38 — 13 Dec 2026 (the meter picker offers C and CC)
+
+Revision 37 — 13 Dec 2026 (E fills a shorter bar with rests and holds a longer one over full)
+
 Revision 36 — 13 Dec 2026 (the `^` key is gone from F3; `>` or A steps through accent, marcato and none)
 
 Revision 35 — 13 Dec 2026 (B I: after bars are added with one arrow, the other arrow takes the last one added back)
@@ -83,7 +93,7 @@ Revision 22 — 7 Dec 2026 (a new key in the section settings form (S) moves the
 | Entry's own key up / down a fifth | Ctrl+↑ / Ctrl+↓ | |
 | Clear an entry's own key, or its use of the section's | Delete on Key | The entry plays the current song key |
 | **Meter** | | |
-| Choose a meter | Enter on Meter | Opens the meter picker; a section's meter changes only while it holds nothing but rests |
+| Choose a meter | Enter on Meter | Opens the meter picker, with C and CC beside the numbers; a section's meter changes only while it holds nothing but rests, but 4/4 and 2/2 may always switch to C and CC, which play the same |
 | **Tempo** | | |
 | Edit tempos | T (or Enter or a click on Beats/min) | On an entry: the entry tempo dialog, below. On the start or a change line: its tempo |
 | Tempo up or down 1 beat/min | + / − on Tempo | |
@@ -282,7 +292,7 @@ Either may be left empty, not both. Nothing is written until Accept.
 | Octave sign: +8va, −8va, loco, none | O | A print sign: the notes after it stay as written and sound an octave away; to move a chord itself, use Alt+↑ / ↓ |
 | **Functions** | | |
 | Wrap the selected notes in a function | ( | Choose trp, fitQ, fitE, fitH, fitW, fitBar or euclid along the bottom |
-| Edit the selected element as text | E | Enter writes it, Esc drops it |
+| Edit the selected element as text | E | One element or several in its place (`C5:tx D5:tx`). Enter writes it: shorter, the bar's end fills with rests; longer, the bar is held over full, as for any edit. On a note inside a function, the whole function, which must fit the bar. Text that does not read stays to fix, the reason under it. Esc drops it |
 | **Bars: B, then a key** | | |
 | Name the selected bars for the next key | B | The keys after B are listed along the bottom while it waits. ← → and + − may be pressed again (B → → → moves three places); Esc, or any other key, ends it, and that key does nothing |
 | Insert a bar of rests before / after the selected bar | B I ← / B I → | In every line. Next to a bar in a repeat, the new bar is in the repeat too. At a repeat's first bar (←) or last bar (→) it asks: % inside the repeat, Enter outside. The arrow may be pressed again (B I → → inserts two bars); the other arrow then takes the last bar added back |
@@ -296,18 +306,21 @@ Either may be left empty, not both. Nothing is written until Accept.
 | Settle a section whose lines' repeat signs differ | Esc | Where one line repeats bars that another writes out, F3 shows each line's own repeat signs in red on its staff, and tints red the bars a line's repeat plays again. Note and bar edits there are refused ("Press Esc first"), and the song is not played. Esc replaces the repeat signs with the bars written out, in every line that has them: each bar on screen is then a bar of the song text, and editing works again. Nothing that plays changes; unsaved until Ctrl+S. Opening the song names such sections in the footer |
 | One play fewer / more of the repeat group | B − / B + | A bracket over the repeat, from its opening to its closing sign, shows the plays: ×2, ×3. While playing, the time through (2 of 3) above the opening sign |
 | The selected bars play the bar before them again | B / | In this line only. Each bar is drawn as the one-bar repeat sign (`%` in the song text), steps as one place under ← →, and follows the bar before it when that bar is edited. Refused on a section's first bar, and on the first bar inside or after repeat signs. R renders its notes again |
+| A tempo mark at the selected bar, a ramp, or none | B T | The tempo mark dialog, below. Written on the lead line, whichever line is selected; on a bar inside a ramp, it edits that ramp |
+| Dynamics in the selected bar of the selected track | B Y | The dynamics dialog, below. A track with no dynamics line gets one |
 | **Copy** | | |
 | Copy / cut / paste | Ctrl+C / Ctrl+X / Ctrl+V | Cut removes; paste goes in after the selected note |
 | **The line and the section** | | |
 | A line coupled or sampled | C, then C again | The first press asks |
 | The selected bars of a mono voice play the lead's chord roots | B R | |
-| Section key a semitone / a fifth up | K / F | Shift: down |
-| Tempo up / down 5 beats/min | T / Shift+T | |
+| Section key | K | F1's key grid, on the section's key: ← → a fifth, ↑ ↓ major or minor; Enter or a click writes it, the notes and chord numerals moving with it; Esc drops it. F3 comes back when it closes |
+| Section key a fifth up | F | Shift: down |
+| Section tempo | T | The section tempo dialog, below |
 | Section settings form | S Enter | Opens F1's form; F3 comes back when it closes |
 | Previous / next section | S ← / S → | As Ctrl+← / → in the other modes; may be pressed again (S → →) |
-| See the section as composed | A click on `Section Key: …` above the staff | Its own key, its notes as written; the line then reads `Section Key: C major   (as composed)` |
+| See the section as composed | A click on `Section Key: …` | Its own key, its notes as written, marked `(as composed)` |
 | See an entry that plays the section in another key | A click on a `Transposition: …` line | Shows the first entry that plays the section in that key |
-| Edit where the entry plays the section in the other mode (a `Transposition:` line under `Section Key:`) | Any edit or copy key | Refused: that view is for looking and listening. To edit, click `Section Key` above the staff, or select the section in F1's sections list |
+| Edit where the entry plays the section in the other mode (a `Transposition:` line) | Any edit or copy key | Refused: that view is for looking and listening. To edit, click `Section Key`, or select the section in F1's sections list |
 | **A bar over full, when leaving it** | | |
 | Cut the notes past the bar's end | X | |
 | Undo the changes to the bar | U | |
@@ -315,6 +328,79 @@ Either may be left empty, not both. Nothing is written until Accept.
 | **Lines** | | |
 | Insert a line in the section | Ins | A short menu lists the line types: a voice layer or a dynamics line for the selected voice track, and a cue or meter control line, named by its track, where this section has none. ↑ ↓, then Enter; Esc cancels. Each line is drawn in its track's place; a new voice layer takes its track's next free number. Nothing is renumbered |
 | Delete the selected line | Delete | Asks first; on the lead line, the question says its tempo marks and chord symbols go with it. Refused on a voice track's only line: "A voice track keeps one line." |
+
+### Key B T: the tempo mark dialog
+
+```
+ Tempo mark at bar 3
+   Tempo:       [ 120  ] beats/min
+   Ramp to:     [      ] beats/min    (empty: no ramp)
+   Over:        [      ] bars
+   In effect:   100 beats/min from the section's start
+   [Accept]  [Remove mark]  [Cancel]
+```
+
+It opens on the mark that covers the selected bar: the bar's own, or the
+ramp the bar is inside. In effect is shown, not edited. A mark the song
+cannot take keeps the dialog open, the reason under the fields.
+
+| Task | Keys | Result |
+|---|---|---|
+| Move between the fields and the buttons | ↑ ↓ | |
+| Move between the buttons | ← → on a button | |
+| Type a tempo, or the bars | Digits, and a point in a tempo | |
+| Up or down 1 beat/min, or 1 bar | + / − | |
+| Edit the typed number | Backspace, Delete, ← → | Empty Ramp to and Over for no ramp |
+| Write the mark and close | Enter on Accept | Ctrl+Z undoes it |
+| Take the mark off | Enter on Remove mark | |
+| Close without writing | Enter on Cancel, or Esc | |
+
+### Key T: the section tempo dialog
+
+```
+ Tempo of section "Verse"
+   Section Tempo:  [ 140  ] beats/min   (empty: none)
+   Entry 1 plays its own tempo, 145 beats/min; this does not change it
+   [Accept]  [Cancel]
+```
+
+It edits the section's own tempo, from an entry or with the section shown
+as composed. The grey line says what the selected entry plays.
+
+| Task | Keys | Result |
+|---|---|---|
+| Move between the tempo and the buttons | ↑ ↓ | |
+| Move between Accept and Cancel | ← → on a button | |
+| Type the tempo | Digits and a point | Empty it for none |
+| Up or down 1 beat/min | + / − | |
+| Write it and close | Enter on Accept | Ctrl+Z undoes it |
+| Close without writing | Enter on Cancel, or Esc | |
+
+### Key B Y: the dynamics dialog
+
+```
+ Dynamics for "Keys", bar 3
+   At the start:     pp  p  mp [mf] f  ff  none
+   Through the bar:  [hold]  crescendo  diminuendo
+   At the end:       pp  p  mp  mf [f] ff  none
+   Over, in bars:    [1]  2  3  4
+   In effect: p from bar 1
+   [Accept]  [Remove]  [Cancel]
+```
+
+At the end and Over apply to a crescendo or diminuendo only. Over 2 or
+more writes it in this bar, stretches in the bars after, and the end level
+on the last bar's last beat. With no end level, it reaches the next level
+written. A bar the choices cannot show opens with its text shown, and
+Accept replaces it.
+
+| Task | Keys | Result |
+|---|---|---|
+| Move between the rows and the buttons | ↑ ↓ | |
+| Choose in a row, or between the buttons | ← →, or a click | |
+| Write the bar and close | Enter on Accept, or a click on it | Ctrl+Z undoes it |
+| Make the bar a stretch with no change | Enter on Remove | |
+| Close without writing | Enter on Cancel, or Esc | |
 
 ## F4 Song Harmony
 

@@ -8,11 +8,11 @@
 use song_text::contents_text::parse_key;
 use vocabulary::key::{Key, Mode};
 use vocabulary::pitch::{Accidental, NoteLetter, NoteName};
-use vocabulary::time_signature::TimeSignature;
+use vocabulary::time_signature::{MeterSign, TimeSignature};
 
 use crate::arrangement::{ArrangeColumn, ArrangeRow, EntryRow, Origin, SectionRow};
 use crate::composition_edits::{
-    NewSection, beats_per_minute_text, meter_words, milli_beats_per_minute_of,
+    NewSection, WrittenMeter, beats_per_minute_text, milli_beats_per_minute_of,
     tempo_words_from_typed,
 };
 use crate::key_signature::{KeySignature, key_text};
@@ -55,6 +55,9 @@ pub enum ArrangeKey {
     TempoDialog,
     /// The section settings form for the selected entry's section (S).
     SectionSettings,
+    /// The same form with its key grid open, to choose the section's key
+    /// (K in the Section Editor).
+    SectionKey,
     /// Delete the selected entry's section and every entry that plays it,
     /// asking first (Shift+Delete).
     DeleteSection,
@@ -89,6 +92,7 @@ pub enum ArrangeTarget {
     MeterPreset {
         pulses_per_bar: u8,
         pulses_per_whole_note: u8,
+        sign: MeterSign,
     },
     FormField(FormField),
     /// A section in the add-entry list.
@@ -218,20 +222,23 @@ impl KeyChoice {
     }
 }
 
-/// The meters the meter picker offers with one click.
-pub const METER_PRESETS: [(u8, u8); 12] = [
-    (2, 4),
-    (3, 4),
-    (4, 4),
-    (5, 4),
-    (6, 4),
-    (2, 2),
-    (3, 8),
-    (5, 8),
-    (6, 8),
-    (7, 8),
-    (9, 8),
-    (12, 8),
+/// The meters the meter picker offers with one click: the figures, and
+/// whether the meter is drawn as numbers or as C or ¢.
+pub const METER_PRESETS: [(u8, u8, MeterSign); 14] = [
+    (2, 4, MeterSign::Numbers),
+    (3, 4, MeterSign::Numbers),
+    (4, 4, MeterSign::Numbers),
+    (4, 4, MeterSign::Common),
+    (5, 4, MeterSign::Numbers),
+    (6, 4, MeterSign::Numbers),
+    (2, 2, MeterSign::Numbers),
+    (2, 2, MeterSign::Cut),
+    (3, 8, MeterSign::Numbers),
+    (5, 8, MeterSign::Numbers),
+    (6, 8, MeterSign::Numbers),
+    (7, 8, MeterSign::Numbers),
+    (9, 8, MeterSign::Numbers),
+    (12, 8, MeterSign::Numbers),
 ];
 
 /// The lower figures a meter may have (Song Notation, section 5).
@@ -241,41 +248,60 @@ const LOWER_FIGURES: [u8; 5] = [1, 2, 4, 8, 16];
 /// the last word on what it accepts.
 const MOST_PULSES_PER_BAR: u8 = 32;
 
-/// The meter picker's choice: the upper and lower figures.
+/// The meter picker's choice: the upper and lower figures, and whether the
+/// meter is drawn as numbers or as C (4/4) or ¢ (2/2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MeterChoice {
     pub pulses_per_bar: u8,
     pub pulses_per_whole_note: u8,
+    pub sign: MeterSign,
 }
 
 impl MeterChoice {
+    /// 4/4, written as numbers: the picker's choice when nothing is written.
+    pub const FOUR_FOUR: MeterChoice = MeterChoice {
+        pulses_per_bar: 4,
+        pulses_per_whole_note: 4,
+        sign: MeterSign::Numbers,
+    };
+
     #[must_use]
-    pub fn of(meter: TimeSignature) -> MeterChoice {
+    pub fn of(meter: TimeSignature, sign: MeterSign) -> MeterChoice {
         MeterChoice {
             pulses_per_bar: meter.pulses_per_bar(),
             pulses_per_whole_note: meter.pulses_per_whole_note(),
+            sign,
         }
     }
 
     /// # Errors
     ///
     /// When the figures make no meter the notation allows.
-    pub fn meter(self) -> Result<TimeSignature, String> {
-        TimeSignature::new(self.pulses_per_bar, self.pulses_per_whole_note).map_err(|_| {
-            format!(
-                "{}/{} is not a meter the song can write. Choose another",
-                self.pulses_per_bar, self.pulses_per_whole_note
-            )
-        })
+    pub fn meter(self) -> Result<WrittenMeter, String> {
+        TimeSignature::new(self.pulses_per_bar, self.pulses_per_whole_note)
+            .map(|meter: TimeSignature| WrittenMeter {
+                meter,
+                sign: self.sign,
+            })
+            .map_err(|_| {
+                format!(
+                    "{}/{} is not a meter the song can write. Choose another",
+                    self.pulses_per_bar, self.pulses_per_whole_note
+                )
+            })
     }
 
+    /// The upper figure changed: the meter is written as numbers from now.
     fn upper(&mut self, delta: i16) {
+        self.sign = MeterSign::Numbers;
         let next: i16 = i16::from(self.pulses_per_bar) + delta;
         self.pulses_per_bar = u8::try_from(next.clamp(1, i16::from(MOST_PULSES_PER_BAR)))
             .unwrap_or(self.pulses_per_bar);
     }
 
+    /// The lower figure changed: the meter is written as numbers from now.
     fn lower(&mut self, delta: isize) {
+        self.sign = MeterSign::Numbers;
         let place: usize = LOWER_FIGURES
             .iter()
             .position(|figure: &u8| *figure == self.pulses_per_whole_note)
@@ -765,6 +791,9 @@ pub struct NewSectionForm {
     /// The key grid's cursor while a key is chosen; `None` while the grid
     /// is only shown.
     pub grid: Option<KeyChoice>,
+    /// Opened by K in the Section Editor to choose the key alone: Enter in
+    /// the grid writes the key at once, as a key dialog does.
+    pub key_only: bool,
 }
 
 /// An existing section shown in the settings form: its name, and its tempo
@@ -838,7 +867,7 @@ pub enum DeleteButton {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ArrangeEdit {
     StartKey(Key),
-    StartMeter(TimeSignature),
+    StartMeter(WrittenMeter),
     StartTempo(String),
     ChangeKey {
         line_index: usize,
@@ -871,7 +900,7 @@ pub enum ArrangeEdit {
     },
     SectionMeter {
         section_name: String,
-        meter: TimeSignature,
+        meter: WrittenMeter,
     },
     Rename {
         old_name: String,
@@ -1138,9 +1167,12 @@ pub fn key_from_words(words: &str) -> Option<Key> {
     parse_key(tonic, mode).ok()
 }
 
-fn meter_from_words(words: &str) -> Option<TimeSignature> {
-    let (upper, lower): (&str, &str) = words.split_once('/')?;
-    TimeSignature::new(upper.parse().ok()?, lower.parse().ok()?).ok()
+/// The meter as the song writes it (`3/4`, `C`, `CC`), as the picker's
+/// choice.
+fn meter_from_words(words: &str) -> Option<MeterChoice> {
+    song_text::text_line::parse_meter_with_sign(words)
+        .ok()
+        .map(|(meter, sign): (TimeSignature, MeterSign)| MeterChoice::of(meter, sign))
 }
 
 /// Which row and cell are selected, and the dialog open on them.
@@ -1209,6 +1241,7 @@ impl ArrangeEditor {
             ArrangeKey::MoveRowDown => return self.move_row(1, context),
             ArrangeKey::NewSection => self.open_new_section(context),
             ArrangeKey::SectionSettings => return self.open_section_settings(context),
+            ArrangeKey::SectionKey => return self.open_section_key(context),
             ArrangeKey::KeyDialog | ArrangeKey::TempoDialog => {
                 let wanted: ArrangeColumn = if key == ArrangeKey::KeyDialog {
                     ArrangeColumn::Key
@@ -1328,6 +1361,20 @@ impl ArrangeEditor {
         self.open_section_settings_at(context, FormField::Name)
     }
 
+    /// The settings form on Key with the key grid open, on the section's
+    /// own key (or the key in force there, for a section with none). A new
+    /// key moves the section's notes and chord numerals with it, as the
+    /// form always does.
+    fn open_section_key(&mut self, context: &ArrangeContext<'_>) -> Option<ArrangeRequest> {
+        let request: Option<ArrangeRequest> =
+            self.open_section_settings_at(context, FormField::Key);
+        if let Some(ArrangeDialog::NewSection(form)) = self.dialog.as_mut() {
+            form.grid = form.key.or(form.key_there.map(KeyChoice::of));
+            form.key_only = true;
+        }
+        request
+    }
+
     /// The section settings form on `field`, for the selected entry's
     /// section or the selected row of the sections list.
     fn open_section_settings_at(
@@ -1345,7 +1392,7 @@ impl ArrangeEditor {
         else {
             return say_problem(&format!("The song has no section \"{name}\"."));
         };
-        let Some(meter) = section.meter_words.as_deref().and_then(meter_from_words) else {
+        let Some(meter_choice) = section.meter_words.as_deref().and_then(meter_from_words) else {
             return say_problem(&format!(
                 "\"{name}\" takes its meters from a meter_control line. Change them in the \
                  Section Editor."
@@ -1363,10 +1410,7 @@ impl ArrangeEditor {
             });
         self.dialog = Some(ArrangeDialog::NewSection(NewSectionForm {
             name: TextField::new(&name),
-            meter: MeterChoice {
-                pulses_per_bar: meter.pulses_per_bar(),
-                pulses_per_whole_note: meter.pulses_per_whole_note(),
-            },
+            meter: meter_choice,
             key: section
                 .key_words
                 .as_deref()
@@ -1384,6 +1428,7 @@ impl ArrangeEditor {
                 tempo_text,
             }),
             grid: None,
+            key_only: false,
         }));
         None
     }
@@ -1391,10 +1436,7 @@ impl ArrangeEditor {
     fn open_new_section(&mut self, context: &ArrangeContext<'_>) {
         self.dialog = Some(ArrangeDialog::NewSection(NewSectionForm {
             name: TextField::new(""),
-            meter: MeterChoice {
-                pulses_per_bar: 4,
-                pulses_per_whole_note: 4,
-            },
+            meter: MeterChoice::FOUR_FOUR,
             // Every section but the count-in writes a key of its own: the
             // form shows the one it will write, the key in force there.
             key: context.key_at(self.row).map(KeyChoice::of),
@@ -1407,6 +1449,7 @@ impl ArrangeEditor {
             key_there: context.key_at(self.row),
             editing: None,
             grid: None,
+            key_only: false,
         }));
     }
 
@@ -1492,7 +1535,7 @@ impl ArrangeEditor {
                 None
             }
             (ArrangeRow::Start(start), ArrangeColumn::Meter) => {
-                let meter: Option<TimeSignature> =
+                let meter: Option<MeterChoice> =
                     start.meter_words.as_deref().and_then(meter_from_words);
                 self.open_meter(place, meter);
                 None
@@ -1504,9 +1547,11 @@ impl ArrangeEditor {
                         entry.section_name
                     ));
                 }
-                let meter: Option<TimeSignature> = context
-                    .entry_view(entry.entry_index)
-                    .and_then(|view| view.meter);
+                let meter: Option<MeterChoice> =
+                    context.entry_view(entry.entry_index).and_then(|view| {
+                        view.meter
+                            .map(|meter| MeterChoice::of(meter, view.meter_sign))
+                    });
                 self.open_meter(place, meter);
                 None
             }
@@ -1529,16 +1574,10 @@ impl ArrangeEditor {
         }
     }
 
-    fn open_meter(&mut self, place: DialogPlace, meter: Option<TimeSignature>) {
+    fn open_meter(&mut self, place: DialogPlace, meter: Option<MeterChoice>) {
         self.dialog = Some(ArrangeDialog::Meter {
             place,
-            choice: meter.map_or(
-                MeterChoice {
-                    pulses_per_bar: 4,
-                    pulses_per_whole_note: 4,
-                },
-                MeterChoice::of,
-            ),
+            choice: meter.unwrap_or(MeterChoice::FOUR_FOUR),
         });
     }
 
@@ -2127,7 +2166,7 @@ impl ArrangeEditor {
     /// Enter in the section form: a new section, or an existing one's
     /// settings.
     fn confirm_section_form(&mut self, form: NewSectionForm) -> Option<ArrangeRequest> {
-        let meter: Result<TimeSignature, String> = form.meter.meter();
+        let meter: Result<WrittenMeter, String> = form.meter.meter();
         let tempo: Result<Option<String>, String> = match &form.editing {
             // Left as it opened: the tempo as written.
             Some(edited) if form.tempo.text() == edited.tempo_text => {
@@ -2417,6 +2456,11 @@ impl ArrangeEditor {
             ArrangeDialog::NewSection(form) => {
                 form.key = Some(choice);
                 form.field = FormField::Key;
+                // Opened to choose the key alone: the click writes it.
+                if form.key_only {
+                    form.grid = None;
+                    return self.confirm(context);
+                }
                 None
             }
             _ => None,
@@ -2485,10 +2529,12 @@ impl ArrangeEditor {
             ArrangeTarget::MeterPreset {
                 pulses_per_bar,
                 pulses_per_whole_note,
+                sign,
             } => {
                 let choice: MeterChoice = MeterChoice {
                     pulses_per_bar,
                     pulses_per_whole_note,
+                    sign,
                 };
                 match self.dialog.as_mut()? {
                     ArrangeDialog::Meter { choice: chosen, .. } => {
@@ -2570,7 +2616,7 @@ enum EntryKeyOutcome {
 enum CellValue {
     Key(Option<Key>),
     Tempo(Option<String>),
-    Meter(TimeSignature),
+    Meter(WrittenMeter),
 }
 
 fn start_choice(key_there: Option<Key>) -> KeyChoice {
@@ -2689,10 +2735,16 @@ fn form_enter_or_grid(form: &mut NewSectionForm, key: ArrangeKey) -> Option<Form
             ArrangeKey::Right => choice.step_in_mode(1),
             ArrangeKey::Up => choice.move_to_mode(Mode::Major),
             ArrangeKey::Down => choice.move_to_mode(Mode::Minor),
+            // Opened to choose the key alone, Esc closes the form and
+            // Enter writes the key.
+            ArrangeKey::Escape if form.key_only => return Some(FormOutcome::Close),
             ArrangeKey::Escape => form.grid = None,
             ArrangeKey::Enter => {
                 form.key = Some(*choice);
                 form.grid = None;
+                if form.key_only {
+                    return Some(FormOutcome::Accept);
+                }
             }
             _ => {}
         }
@@ -2716,7 +2768,7 @@ fn form_enter_or_grid(form: &mut NewSectionForm, key: ArrangeKey) -> Option<Form
 pub fn meter_text(choice: MeterChoice) -> String {
     choice.meter().map_or_else(
         |_| format!("{}/{}", choice.pulses_per_bar, choice.pulses_per_whole_note),
-        meter_words,
+        WrittenMeter::words,
     )
 }
 

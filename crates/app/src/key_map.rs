@@ -62,6 +62,12 @@ pub fn action_for(code: KeyCode, modifiers: ModifiersState, session: &Session) -
     if let Some(entry) = session.text_entry() {
         return entry_key(code, entry).map(Action::Session);
     }
+    // The tempo mark dialog (B T), the section tempo dialog (T) and the
+    // dynamics dialog (B Y) take the keys; a key with no action types into
+    // the field, where there is one.
+    if session.section_editor_dialog_open() {
+        return tempo_mark_key(code).map(Action::Session);
+    }
     // A held bar is being left: X cuts, U undoes the changes to the bar,
     // Esc keeps editing.
     if session.leave_question_open() {
@@ -207,6 +213,8 @@ fn operator_key(operator: Operator, code: KeyCode, shift: bool) -> Option<Comman
             KeyCode::Quote if shift => Some(Command::DuplicateBars),
             KeyCode::Digit5 if shift => Some(Command::RepeatSigns),
             KeyCode::KeyR => Some(Command::BassFromRoots),
+            KeyCode::KeyT => Some(Command::OpenTempoMark),
+            KeyCode::KeyY => Some(Command::OpenDynamics),
             // + with or without Shift, as F1's plays.
             KeyCode::Equal | KeyCode::NumpadAdd => Some(Command::RepeatGroupPlays(1)),
             KeyCode::Minus | KeyCode::NumpadSubtract => Some(Command::RepeatGroupPlays(-1)),
@@ -292,6 +300,10 @@ fn section_editor_key(code: KeyCode, shift: bool, control: bool, alt: bool) -> O
             KeyCode::Digit9 => Some(Command::WrapFunction),
             // `"`: the arrow after it says where the copy goes.
             KeyCode::Quote => Some(Command::StartOperator(Operator::CopyNote)),
+            // T and Shift+T both open the section's tempo dialog, K and
+            // Shift+K its key.
+            KeyCode::KeyT => Some(Command::OpenSectionTempo),
+            KeyCode::KeyK => Some(Command::AskSectionKey),
             _ => None,
         };
     }
@@ -321,6 +333,8 @@ fn section_editor_key(code: KeyCode, shift: bool, control: bool, alt: bool) -> O
         }),
         KeyCode::KeyO => Some(Command::OctaveAnnotation),
         KeyCode::KeyE => Some(Command::EditAsText),
+        KeyCode::KeyT => Some(Command::OpenSectionTempo),
+        KeyCode::KeyK => Some(Command::AskSectionKey),
         _ => None,
     }
 }
@@ -336,6 +350,26 @@ fn entry_key(code: KeyCode, entry: &TextEntry) -> Option<Command> {
         KeyCode::ArrowRight if !field => Some(Command::Right),
         KeyCode::ArrowLeft => Some(Command::EntryKey(EntryKey::Left)),
         KeyCode::ArrowRight => Some(Command::EntryKey(EntryKey::Right)),
+        KeyCode::Backspace => Some(Command::EntryKey(EntryKey::Backspace)),
+        KeyCode::Delete => Some(Command::EntryKey(EntryKey::Delete)),
+        KeyCode::Home => Some(Command::EntryKey(EntryKey::Home)),
+        KeyCode::End => Some(Command::EntryKey(EntryKey::End)),
+        _ => None,
+    }
+}
+
+/// The keys of F3's tempo mark and section tempo dialogs, as F1's tempo
+/// dialog has them: ↑ ↓ through the fields and onto the buttons, ← → in a
+/// field or between the buttons, Enter on a button, Esc to drop it. `None`
+/// for a key that types text.
+fn tempo_mark_key(code: KeyCode) -> Option<Command> {
+    match code {
+        KeyCode::Enter | KeyCode::NumpadEnter => Some(Command::Commit),
+        KeyCode::Escape => Some(Command::Cancel),
+        KeyCode::ArrowUp => Some(Command::Up),
+        KeyCode::ArrowDown => Some(Command::Down),
+        KeyCode::ArrowLeft => Some(Command::Left),
+        KeyCode::ArrowRight => Some(Command::Right),
         KeyCode::Backspace => Some(Command::EntryKey(EntryKey::Backspace)),
         KeyCode::Delete => Some(Command::EntryKey(EntryKey::Delete)),
         KeyCode::Home => Some(Command::EntryKey(EntryKey::Home)),
@@ -698,5 +732,84 @@ mod tests {
         let f4: Session = session_in(Mode::SongHarmony);
         assert_eq!(command_for(&f4, KeyCode::KeyB, SHIFT), None);
         assert_eq!(command_for(&f4, KeyCode::KeyB, NONE), None);
+    }
+
+    #[test]
+    fn t_in_f3_opens_the_section_tempo_dialog_and_steps_elsewhere() {
+        let f3: Session = session_in(Mode::SectionEditor);
+        assert_eq!(
+            command_for(&f3, KeyCode::KeyT, NONE),
+            Some(Command::OpenSectionTempo)
+        );
+        assert_eq!(
+            command_for(&f3, KeyCode::KeyT, SHIFT),
+            Some(Command::OpenSectionTempo)
+        );
+        let f2: Session = session_in(Mode::ComposeSections);
+        assert_eq!(
+            command_for(&f2, KeyCode::KeyT, NONE),
+            Some(Command::Tempo(5))
+        );
+    }
+
+    #[test]
+    fn k_in_f3_opens_the_section_key_grid_and_comes_back() {
+        let mut session: Session = session_in(Mode::SectionEditor);
+        assert_eq!(
+            press(&mut session, KeyCode::KeyK, NONE),
+            Some(Command::AskSectionKey)
+        );
+        // F1's form, its key grid open; Esc closes the grid, Esc again the
+        // form, and F3 comes back.
+        assert_eq!(session.mode, Mode::ArrangeSongSections);
+        assert!(session.arrange_has_dialog(), "{:?}", session.message());
+        press(&mut session, KeyCode::Escape, NONE);
+        press(&mut session, KeyCode::Escape, NONE);
+        assert_eq!(session.mode, Mode::SectionEditor);
+    }
+
+    #[test]
+    fn b_y_opens_the_dynamics_dialog_which_takes_the_arrows() {
+        let mut session: Session = session_in(Mode::SectionEditor);
+        press(&mut session, KeyCode::KeyB, NONE);
+        assert_eq!(
+            press(&mut session, KeyCode::KeyY, NONE),
+            Some(Command::OpenDynamics)
+        );
+        assert!(
+            session.dynamics_dialog().is_some(),
+            "{:?}",
+            session.message()
+        );
+        assert_eq!(
+            command_for(&session, KeyCode::ArrowRight, NONE),
+            Some(Command::Right)
+        );
+        press(&mut session, KeyCode::Escape, NONE);
+        assert!(session.dynamics_dialog().is_none());
+    }
+
+    #[test]
+    fn b_t_opens_the_tempo_mark_dialog_which_takes_the_keys() {
+        let mut session: Session = session_in(Mode::SectionEditor);
+        press(&mut session, KeyCode::KeyB, NONE);
+        assert_eq!(
+            press(&mut session, KeyCode::KeyT, NONE),
+            Some(Command::OpenTempoMark)
+        );
+        assert!(
+            session.tempo_mark_dialog().is_some(),
+            "{:?}",
+            session.message()
+        );
+        // Digits type into the field; B no longer waits for a bar key.
+        assert_eq!(command_for(&session, KeyCode::Digit1, NONE), None);
+        assert_eq!(command_for(&session, KeyCode::KeyB, NONE), None);
+        assert_eq!(
+            command_for(&session, KeyCode::ArrowDown, NONE),
+            Some(Command::Down)
+        );
+        press(&mut session, KeyCode::Escape, NONE);
+        assert!(session.tempo_mark_dialog().is_none());
     }
 }

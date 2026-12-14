@@ -1,5 +1,11 @@
 # Live Lead Sheet — Editor, first draft
 
+Revision 22 — 14 Dec 2026 (F3: the dynamics line drawn, B Y)
+
+Revision 21 — 14 Dec 2026 (F3: the key and tempo in the left column, an entry played several times drawn once, tempo marks over the first note, B T, T and K dialogs)
+
+Revision 20 — 14 Dec 2026 (tempos are written in beats/min only)
+
 Revision 19 — 13 Dec 2026 (built: B R, B %, B I with its question at a repeat's edge, B I Home / End, B D, B `"`, `"` ← / →, D, U, F1's `"`; still to build: B / and the one-bar repeat sign, Ins / Delete for lines)
 
 Revision 18 — 13 Dec 2026 (keys in line with Editor Keys Cheat Sheet Revision 34, not yet built; the one-bar repeat sign `| % |`)
@@ -95,20 +101,53 @@ moving by scale steps over time), and some of them are known only as the
 entry plays. So the editors edit the section as composed, and show an entry
 as it plays.
 
-**The section's key and tempo in F3.** The Section Editor's header states
-the key in words, prominently, and the staves carry its key signature:
-`Section Key: C major`. Beside it stands the section's own tempo,
-`Section Tempo: 140 beats/min`, or `Section Tempo: none` when it writes
-none; S opens the section settings form (name, meter, key, tempo,
-count-in) there, as in F1. F2, F3 and F4 show either the section as
-composed or one entry as it plays, as F1's cursor says: a row of F1's
-sections list shows that section as composed, in its own key; an entry row
-shows that entry, in its key and tempo. A click on `Section Key:` shows the
-section as composed, and the line then reads
-`Section Key: C major   (as composed)`. Below it stands one line for each
-other key the composition's entries play the section in
-(`Transposition: E minor`); a click on one shows the first entry that plays
-the section in that key. An edit is always written into the section as
+**The section's key and tempo in F3.** The staves carry the key signature,
+which is where the musician reads the key. The left column, beside the rows
+above the staves, states the rest in small, plain text, centred up and down
+in that space and left justified: `Section Key: C major`,
+`Section Tempo: 140` (or `none`), and for the entry shown,
+`Entry Tempo: 145` and `Entry Key: C major`; tempos there are plain numbers
+of beats/min. The section's name on the staff stands alone, without its
+key, over the first note of its first bar, in line with the tempo marks and
+chord symbols. K opens F1's key grid for the section's own key (a key
+chosen moves its notes and chord numerals), T the section tempo dialog, and
+S Enter the section settings form (name, meter, key, tempo, count-in), as
+in F1. F2, F3 and F4 show either the section as composed or one entry as it
+plays, as F1's cursor says: a row of F1's sections list shows that section
+as composed, in its own key; an entry row shows that entry, in its key and
+tempo. A click on `Section Key:` shows the section as composed, and
+`(as composed)` stands under it. Below stands one line for each other key
+the composition's entries play the section in (`Transposition: E minor`); a
+click on one shows the first entry that plays the section in that key. An
+entry that plays its section several times is drawn once, `×3` after the
+section's name; while it plays, the playhead goes through the same bars
+each time and the mark reads `2 of 3`.
+
+**Tempo marks in F3.** A tempo mark stands on a row of its own under the
+section names and repeat brackets, over the first note of its bar, in the
+soft colour of `accel.` and `rit.`, so it does not compete with the chord
+symbols. B T opens the tempo mark dialog for the selected bar; on a bar
+inside a ramp it edits that ramp. A ramp that ends with the section's last
+bar shows the tempo it reaches just before the final barline.
+
+**Dynamics in F3.** A track's dynamics line is drawn below its staff, and
+between the two staves of a grand staff (EFS-5.12), in the soft colour:
+each level as its italic letters (SMuFL `dynamicPP` to `dynamicFF`) over
+its place in the bar, each crescendo and diminuendo as one hairpin from
+where it is written to the next level, across the bars between, as it
+plays; past the view it runs to the section's last bar in view, and one
+begun before the view comes in from the left, already part open. A track
+gets the row only when it has a dynamics line in view. B Y opens the
+dynamics dialog for the selected bar of the selected track: a level at
+the bar's start, holding or a crescendo or diminuendo, a level at the end,
+and the bars it covers, picked with ← → or a click. It writes `mf:w`,
+`p < f`, `< f` and the like between the bar's barlines; over several bars,
+`p <` in the first, stretches after, and the end level on the last bar's
+last beat (`r:h r:q f:q`), which it shows again so when reopened;
+Remove writes a stretch with no change (`r`). A track with no dynamics
+line gets one with the bars and repeat signs of its first line. A bar the
+choices cannot show (a level in the middle of the bar) opens with its text
+shown, and Accept replaces it. An edit is always written into the section as
 composed, and is heard in every entry that plays it. In an entry's view the
 edit is taken back through the entry's modifiers, and refused where a
 modifier cannot take it back exactly: today, a key of the other mode (in a
@@ -280,8 +319,7 @@ written by hand in the song file):
 - A section's lines other than each voice track's own: voice layers above
   1, dynamics lines, cue placement lines and the meter control pattern;
   the meter of a section that has music; beat grouping.
-- An entry's section, changed in place (remove the entry and add another);
-  a tempo in beats/s (tempos are composed in beats/min).
+- An entry's section, changed in place (remove the entry and add another).
 
 ## Open questions
 

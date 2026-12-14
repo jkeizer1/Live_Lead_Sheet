@@ -2,7 +2,7 @@
 //! the groups `trp` and `fit` (Song Notation, section 3), in either of its
 //! two spellings: a rhythm library's, note value first (`q. e hr`), or a
 //! song line's, what it plays first (`C4:q. D4:e r:h`, Song Notation,
-//! section 4), where a length left off is the one before it in the line.
+//! section 4), where every element writes its length.
 //!
 //! Positions are worked out in subticks, eighths of a tick, so that a
 //! thirty-second note with two dots (1102.5 ticks) adds up exactly and a
@@ -71,17 +71,17 @@ struct WrittenLength {
     dots: u32,
 }
 
-/// What a song line carries forward from one element and bar to the next:
-/// the last length written, dots included, across barlines and the text lines
-/// a line goes on over (in a group it is the written value, before the group
-/// squeezes it, so the element after `trp (C4:q D4 E4)` is a plain quarter,
-/// Song Notation, section 4); and the octave annotation in force.
+/// What a song line carries from one element and bar to the next: the
+/// octave annotation in force, and the function the last element wrote.
+/// Every element writes its length (Song Notation, section 4), so no length
+/// is carried; `written` only holds the quarter note that stands for each
+/// part while a `fit` group with no lengths is read as equal parts.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LineCarry {
     written: Option<WrittenLength>,
     /// The function (`trp(q q q)`) the last element wrote in place of a
-    /// length, as written. An element that writes no length plays it again
-    /// (Song Notation, section 3, "Repeating"); a length written clears it.
+    /// length, as written, so an element after it that writes no length is
+    /// told to write the function again; a length written clears it.
     function_text: Option<String>,
     /// How many lengths elements have written; a group reads it to tell
     /// whether it holds any length of its own.
@@ -94,6 +94,16 @@ pub struct LineCarry {
 }
 
 impl LineCarry {
+    /// Nothing written yet, with the octave annotation in force where a
+    /// typed element goes: `+8va` 1, `-8va` -1, none or `loco` 0.
+    #[must_use]
+    pub fn with_octave_shift(octave_shift_octaves: i8) -> LineCarry {
+        LineCarry {
+            octave_shift_octaves,
+            ..LineCarry::start_of_line()
+        }
+    }
+
     /// Nothing written yet, and the octave is the clef's.
     #[must_use]
     pub fn start_of_line() -> LineCarry {
@@ -161,16 +171,13 @@ impl WrittenAt {
 /// How an element stands in the text of its bar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ElementForm {
-    /// One element, written by itself: `P5:q>`.
+    /// One element, written by itself: `G4:q>`.
     Single,
     /// One of the elements written inside a group or function:
-    /// `trp(P1:q M3 P5)`, `P1:fitQ(e e e)`.
+    /// `trp(C4:q E4:q G4:q)`, `C4:fitQ(e e e)`.
     InGroup,
     /// One of the elements `euclid` spreads over its bar.
     Euclid,
-    /// One of the elements of a function played again by an element that
-    /// writes no length (`/`, `P5`): its notes are not written here.
-    Replayed,
 }
 
 /// Where a placed element is written in its bar's text: byte ranges in the
@@ -181,12 +188,12 @@ pub struct ElementSpan {
     /// belongs to.
     pub token: std::ops::Range<usize>,
     /// The element's own text inside a group; the same as `token` for a
-    /// single element; `None` when it has no text of its own (euclid, or a
-    /// function played again).
+    /// single element; `None` when it has no text of its own (euclid).
     pub own: Option<std::ops::Range<usize>>,
     pub form: ElementForm,
-    /// Whether its own text writes its length; one that does not takes the
-    /// length written before it.
+    /// Whether its own text writes its length; one that does not is a part
+    /// of a `fit` group with no lengths, which shares the group's time
+    /// equally.
     pub writes_length: bool,
     /// Whether it plays what the sounding element before it played (`/`).
     pub plays_same: bool,
@@ -246,6 +253,39 @@ pub fn parse_bar_spans(
             "internal error: a dynamics bar is read as a whole, with no element spans",
         ));
     }
+    parse_spans(bar_text, bar_number, bar_meter, notation, carry, true)
+}
+
+/// The elements typed for part of a song line's bar (E in the Section
+/// Editor): one or more, read as a song line reads them, but not checked
+/// against the bar's length, which the editor fills with rests or holds
+/// over full. `bar_meter` sizes `fitBar` and `euclid`.
+///
+/// # Errors
+///
+/// When the text is not elements of a song line, or holds none.
+pub fn parse_song_fragment(
+    text: &str,
+    bar_meter: TimeSignature,
+    carry: &mut LineCarry,
+) -> Result<Vec<BarElement>, String> {
+    parse_spans(text, 1, bar_meter, BarNotation::SongLine, carry, false).map(
+        |spanned: Vec<(BarElement, ElementSpan)>| {
+            spanned.into_iter().map(|(element, _)| element).collect()
+        },
+    )
+}
+
+/// [`parse_bar_spans`] for a rhythm or song line (never a dynamics line),
+/// checking that the elements fill the bar exactly only when `whole_bar`.
+fn parse_spans(
+    bar_text: &str,
+    bar_number: usize,
+    bar_meter: TimeSignature,
+    notation: BarNotation,
+    carry: &mut LineCarry,
+    whole_bar: bool,
+) -> Result<Vec<(BarElement, ElementSpan)>, String> {
     let bar_length_ticks: u64 = bar_meter.bar_length().ticks();
     let mut cursor: Cursor = Cursor::new(bar_text);
     // The byte where each character starts, and the end: spans leave this
@@ -341,8 +381,22 @@ pub fn parse_bar_spans(
         }
     }
 
-    check_bar_is_full(&placed, position_subticks, bar_number, bar_meter, notation)?;
+    if whole_bar {
+        check_bar_is_full(&placed, position_subticks, bar_number, bar_meter, notation)?;
+    } else {
+        check_something_typed(&placed)?;
+    }
     Ok(placed.into_iter().zip(spans).collect())
+}
+
+/// A typed part of a bar holds at least one element.
+fn check_something_typed(placed: &[BarElement]) -> Result<(), String> {
+    if placed.is_empty() {
+        return Err(String::from(
+            "nothing is typed. Type a note or a rest, e.g. C4:q",
+        ));
+    }
+    Ok(())
 }
 
 /// The elements `euclid` gives, each spanning the whole function: none has
@@ -1608,7 +1662,7 @@ fn parse_song_element(
             format!(
                 "\"{element_text}\" has no length, and nothing before it in this line \
                  gives one. Write it, e.g. {}:q",
-                element_text.trim_end_matches(['>', '\'', '_', '^', '~', ':'])
+                element_text.trim_end_matches(['>', '\'', '_', '~', ':'])
             )
         })?,
     };

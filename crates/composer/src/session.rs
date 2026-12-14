@@ -40,13 +40,27 @@ use crate::song_source::{EntryKeyChoice, SongSource};
 use crate::timeline::{EntryView, Timeline};
 
 mod bar_editing;
+mod dynamics_dialog;
+#[cfg(test)]
+mod dynamics_tests;
 #[cfg(test)]
 mod edit_tests;
 mod note_editing;
+mod section_tempo_dialog;
+#[cfg(test)]
+mod section_tempo_tests;
+mod tempo_mark_dialog;
+#[cfg(test)]
+mod tempo_mark_tests;
 mod text_entry;
 
 pub use bar_editing::Clip;
+pub use dynamics_dialog::{
+    DynamicsDialog, DynamicsRow, DynamicsTarget, MOST_BARS_OVER, level_choices,
+};
 pub use note_editing::HeldLine;
+pub use section_tempo_dialog::{SectionTempoDialog, SectionTempoRow};
+pub use tempo_mark_dialog::{TempoMarkDialog, TempoMarkRow};
 pub use text_entry::{EntryKey, TextEntry};
 
 /// What the musician works on, in the order of the song's hierarchy: the
@@ -284,6 +298,15 @@ pub enum Command {
     /// One play fewer (-1) or more (1) of the repeat group the selection is
     /// in (B -, B +).
     RepeatGroupPlays(i8),
+    /// The tempo mark dialog for the selected bar (B T).
+    OpenTempoMark,
+    /// The section tempo dialog for the selected section (T in F3).
+    OpenSectionTempo,
+    /// The dynamics dialog for the selected bar of the selected track
+    /// (B Y).
+    OpenDynamics,
+    /// A click on a choice or button of the dynamics dialog.
+    DynamicsClick(DynamicsTarget),
     /// The answer to "bar 3 is over full" when leaving it: cut the notes
     /// past its end (X), or undo the changes to the bar (U).
     HeldCut,
@@ -316,6 +339,9 @@ pub enum Command {
     /// S then Enter in the Section Editor (F3): F1's section settings form for the
     /// selected entry's section; F3 again when the form closes.
     AskSectionSettings,
+    /// K in the Section Editor: the same form with its key grid open, to
+    /// choose the section's key; F3 again when the form closes.
+    AskSectionKey,
     CycleAccent,
     /// The selected rest becomes a note (or a note a rest), same length.
     ToggleRest,
@@ -420,6 +446,12 @@ pub struct Session {
     /// The bars B I has added since it was pressed, so the other arrow can
     /// take them back one by one.
     bar_insert_run: Option<bar_editing::BarInsertRun>,
+    /// The tempo mark dialog (B T), while it is open.
+    tempo_mark: Option<TempoMarkDialog>,
+    /// The section tempo dialog (T in F3), while it is open.
+    section_tempo: Option<SectionTempoDialog>,
+    /// The dynamics dialog (B Y), while it is open.
+    dynamics: Option<DynamicsDialog>,
 }
 
 /// A key in the Section Editor that names what the next key acts on, as
@@ -458,7 +490,7 @@ impl Operator {
     pub fn keys_text(self) -> &'static str {
         match self {
             Operator::Bars => {
-                "B:   <- -> move   I insert   D delete   \" duplicate   % repeat   + - plays   R roots   Esc cancel"
+                "B:   <- -> move   I insert   D delete   \" duplicate   % repeat   + - plays   R roots   T tempo   Y dynamics   Esc cancel"
             }
             Operator::Section => "S:   <- -> section   Enter settings   Esc cancel",
             Operator::InsertBar => "B I:   <- before   -> after   Home start   End end   Esc done",
@@ -546,6 +578,9 @@ impl Session {
             entry: None,
             operator: None,
             bar_insert_run: None,
+            tempo_mark: None,
+            section_tempo: None,
+            dynamics: None,
         };
         session.cursors[0] = session.first_item_row(LibraryTab::Progressions);
         session.cursors[1] = session.first_item_row(LibraryTab::Rhythms);
@@ -1056,7 +1091,9 @@ impl Session {
             Command::SelectLibraryRow(row) => self.select_library_row(row),
             Command::Arrange(_) | Command::ArrangeClick { .. } => self.arrange_command(command),
             Command::AskDeleteSection => self.ask_delete_section(),
-            Command::AskSectionSettings => self.ask_section_settings(),
+            Command::AskSectionSettings => self.ask_section_settings(ArrangeKey::SectionSettings),
+            Command::AskSectionKey => self.ask_section_settings(ArrangeKey::SectionKey),
+            Command::OpenSectionTempo => self.open_section_tempo(),
             Command::StepSection(delta) => {
                 self.drop_preview();
                 if self.composed_section.is_some() {
@@ -1075,8 +1112,9 @@ impl Session {
                 }
             }
             Command::SelectCompositionEntry(entry) => self.show_entry(entry),
-            // Only an open field takes these; it is asked before this.
-            Command::EntryKey(_) => {}
+            // Only an open field or dynamics dialog takes these; it is asked
+            // before this.
+            Command::EntryKey(_) | Command::DynamicsClick(_) => {}
             musical => self.musical(musical),
         }
     }
@@ -1103,6 +1141,8 @@ impl Session {
             | Command::EditAsText
             | Command::RepeatSigns
             | Command::RepeatGroupPlays(_)
+            | Command::OpenTempoMark
+            | Command::OpenDynamics
             | Command::HeldCut
             | Command::HeldUndo => Some(command),
             Command::CycleAccent if in_section_editor => Some(Command::Mark(MarkKey::Accent)),
@@ -1185,13 +1225,13 @@ impl Session {
 
     /// S in F3: the section settings form is F1's, on the selected entry;
     /// when it closes, written or cancelled, F3 comes back.
-    fn ask_section_settings(&mut self) {
+    fn ask_section_settings(&mut self, key: ArrangeKey) {
         let before: Mode = self.mode;
         if before != Mode::ArrangeSongSections {
             self.set_mode(Mode::ArrangeSongSections);
             self.mode_before_settings = Some(before);
         }
-        self.arrange_command(Command::Arrange(ArrangeKey::SectionSettings));
+        self.arrange_command(Command::Arrange(key));
     }
 
     /// A key or click in F1, handed to its editor; what it asks is written.
@@ -1261,7 +1301,10 @@ impl Session {
     /// Text typed while an F1 dialog, or a field at the bottom of the
     /// screen, is open.
     pub fn type_text(&mut self, typed: &str) {
-        if self.type_into_entry(typed) {
+        if self.type_into_tempo_mark(typed)
+            || self.type_into_section_tempo(typed)
+            || self.type_into_entry(typed)
+        {
             return;
         }
         if self.arrange_has_dialog() {
@@ -1694,18 +1737,20 @@ impl Session {
             .entries
             .get(self.selection.entry)
             .map_or(1, |entry: &EntryView| entry.repeat_count.max(1));
+        // F5's staff writes a repeated entry out, so there the selection goes
+        // through each time it plays before leaving it. F3 draws each entry
+        // once (EFS-5.12), so there it leaves at the section's end.
+        let passes_drawn: bool = self.zoom == Zoom::Staff && self.mode != Mode::SectionEditor;
         match self.selection.first_bar.checked_add_signed(delta) {
             Some(bar) if bar < bars => {
                 self.select(self.selection.entry, bar, None, None);
                 self.selection.pass_number = pass_number;
             }
-            // The staff writes repeats out, so there the selection goes
-            // through each time a repeated entry plays before leaving it.
-            _ if self.zoom == Zoom::Staff && delta > 0 && pass_number < repeat_count => {
+            _ if passes_drawn && delta > 0 && pass_number < repeat_count => {
                 self.select(self.selection.entry, 0, None, None);
                 self.selection.pass_number = pass_number + 1;
             }
-            _ if self.zoom == Zoom::Staff && delta < 0 && pass_number > 1 => {
+            _ if passes_drawn && delta < 0 && pass_number > 1 => {
                 self.select(self.selection.entry, bars.saturating_sub(1), None, None);
                 self.selection.pass_number = pass_number - 1;
             }
@@ -1726,8 +1771,8 @@ impl Session {
                     0
                 };
                 self.select(entry, bar, None, None);
-                // Back into a repeated entry on the staff: its last time.
-                if self.zoom == Zoom::Staff && delta < 0 {
+                // Back into a repeated entry on F5's staff: its last time.
+                if passes_drawn && delta < 0 {
                     self.selection.pass_number = self.timeline.entries[entry].repeat_count.max(1);
                 }
             }
@@ -2240,9 +2285,22 @@ impl Session {
             .entries
             .get(self.selection.entry)
             .ok_or_else(|| String::from("no entry is selected"))?;
+        // What changes: the entry's tempo in F1, else the section's own.
+        // An entry may play another tempo than its section's (its own, or
+        // the song's), so the section's step starts from the section's own
+        // tempo where it writes one, never from what the entry plays.
+        let now_milli_beats_per_minute: u64 = if self.zoom == Zoom::Form {
+            entry.milli_beats_per_minute
+        } else {
+            entry
+                .section_tempo_words
+                .as_deref()
+                .and_then(crate::composition_edits::milli_beats_per_minute_of)
+                .unwrap_or(entry.milli_beats_per_minute)
+        };
         // milli-beats/min ÷ 1000 → beats/min, then the change.
         let beats_per_minute: i64 =
-            i64::try_from(entry.milli_beats_per_minute / 1000).unwrap_or(0) + i64::from(delta);
+            i64::try_from(now_milli_beats_per_minute / 1000).unwrap_or(0) + i64::from(delta);
         if beats_per_minute < 1 {
             return Err(String::from("the tempo cannot go below 1 beat/min"));
         }
@@ -3742,14 +3800,39 @@ mod arrange_tests {
                 .message()
                 .is_some_and(|message| message.kind == MessageKind::Problem)
         };
-        // The Riff has music, so F1 does not change its meter.
+        // The Riff has music in 4/4: the picker opens, since 4/4 may be
+        // drawn as C, but another meter is refused.
         session.handle(Command::Arrange(Down));
         for _ in 0..3 {
             session.handle(Command::Arrange(Right));
         }
         session.handle(Command::Arrange(Enter));
+        assert!(session.arrange_has_dialog());
+        session.handle(Command::Arrange(ArrangeKey::Up));
+        session.handle(Command::Arrange(Enter));
         assert!(problem(&session));
-        assert!(!session.arrange_has_dialog());
+        assert_eq!(session.document().text(), ARRANGE);
+        if session.arrange_has_dialog() {
+            session.handle(Command::Arrange(ArrangeKey::Escape));
+        }
+        // C, drawn as a sign, plays the same 4/4: it is written.
+        session.handle(Command::Arrange(Enter));
+        session.handle(Command::ArrangeClick {
+            target: crate::arrange_editor::ArrangeTarget::MeterPreset {
+                pulses_per_bar: 4,
+                pulses_per_whole_note: 4,
+                sign: vocabulary::time_signature::MeterSign::Common,
+            },
+            double: false,
+        });
+        assert!(
+            session.document().text().contains("meter C\n")
+                || session.document().text().contains("meter C "),
+            "{}",
+            session.document().text()
+        );
+        session.handle(Command::Undo);
+        assert_eq!(session.document().text(), ARRANGE);
         // The Intro writes no key of its own, so there is none to clear.
         session.handle(Command::Arrange(ArrangeKey::Up));
         session.handle(Command::Arrange(ArrangeKey::Left));

@@ -1,6 +1,7 @@
-//! An interval from a tonic, as a `notes pitched` line writes each note
-//! (Song Notation, section 4, "Intervals"): a quality and a number, above
-//! the tonic or, with a minus sign, below it. `P5`, `m3`, `A4`, `M9`, `-P4`.
+//! An interval from a tonic: a quality and a number, above the tonic or,
+//! with a minus sign, below it (`P5`, `m3`, `A4`, `M9`, `-P4`). The program
+//! uses it to move notes with a key change and to tell whether a note is in
+//! the key.
 //!
 //! The name carries the spelling: above C, `A1` is C♯ and `m2` is D♭. So an
 //! interval is counted in staff steps (its number) and in semitones (its
@@ -13,6 +14,10 @@ use crate::pitch::{Accidental, NoteLetter, NoteName, Pitch};
 
 const STEPS_PER_OCTAVE: i16 = 7;
 const SEMITONES_PER_OCTAVE: i16 = 12;
+/// The 6th and 7th of a scale, counted in staff steps above the tonic
+/// within an octave (the tonic is 0).
+const SIXTH_STEP_IN_OCTAVE: usize = 5;
+const SEVENTH_STEP_IN_OCTAVE: usize = 6;
 
 /// Semitones of the major or perfect interval on each staff step above the
 /// tonic within an octave: unison 0, second 2, third 4, fourth 5, fifth 7,
@@ -194,16 +199,30 @@ impl Interval {
         Interval::from_size(steps, scale_step(to) + alteration)
     }
 
-    /// Whether the interval is a note of the key's scale: in major P1 M2 M3
-    /// P4 P5 M6 M7, in natural minor P1 M2 m3 P4 P5 m6 m7, and their
-    /// octaves above and below (Song Notation, section 4).
+    /// Whether the interval is a note of the key: in major P1 M2 M3 P4 P5
+    /// M6 M7; in minor P1 M2 m3 P4 P5 m6 m7 and also M6 and M7, the raised
+    /// 6th and 7th of harmonic and melodic minor (the leading tone); and
+    /// their octaves above and below (Song Notation, section 4).
     #[must_use]
     pub fn is_diatonic(self, mode: Mode) -> bool {
         // Below the tonic, the note's place in the scale is counted up from
         // the tonic an octave lower: −m3 is the M6 of the octave below.
         let semitones_in_octave: i16 = self.signed_semitones().rem_euclid(SEMITONES_PER_OCTAVE);
-        let steps_in_octave: i16 = self.signed_steps().rem_euclid(STEPS_PER_OCTAVE);
-        scale_of(mode)[usize::from(steps_in_octave.unsigned_abs())] == semitones_in_octave
+        let step_in_octave: usize = usize::from(
+            self.signed_steps()
+                .rem_euclid(STEPS_PER_OCTAVE)
+                .unsigned_abs(),
+        );
+        if scale_of(mode)[step_in_octave] == semitones_in_octave {
+            return true;
+        }
+        // The raised 6th and 7th of minor: the major scale's 6th and 7th.
+        mode == Mode::Minor
+            && matches!(
+                step_in_octave,
+                SIXTH_STEP_IN_OCTAVE | SEVENTH_STEP_IN_OCTAVE
+            )
+            && scale_of(Mode::Major)[step_in_octave] == semitones_in_octave
     }
 
     /// The pitch this interval names from `tonic`: its letter is `number −
@@ -503,11 +522,17 @@ mod tests {
     }
 
     #[test]
-    fn diatonic_follows_the_key_signature() {
+    fn diatonic_follows_the_key_with_the_raised_sixth_and_seventh_in_minor() {
         assert!(up(IntervalQuality::Major, 3).is_diatonic(Mode::Major));
+        // E♮ in C minor (the Picardy third) is chromatic.
         assert!(!up(IntervalQuality::Major, 3).is_diatonic(Mode::Minor));
         assert!(up(IntervalQuality::Minor, 7).is_diatonic(Mode::Minor));
-        assert!(!up(IntervalQuality::Major, 7).is_diatonic(Mode::Minor));
+        // B♮ and A♮ in C minor: the leading tone and the raised 6th.
+        assert!(up(IntervalQuality::Major, 7).is_diatonic(Mode::Minor));
+        assert!(up(IntervalQuality::Major, 6).is_diatonic(Mode::Minor));
+        assert!(down(IntervalQuality::Minor, 2).is_diatonic(Mode::Minor));
+        // B♭ in C major is still chromatic.
+        assert!(!up(IntervalQuality::Minor, 7).is_diatonic(Mode::Major));
         assert!(!up(IntervalQuality::Augmented, 4).is_diatonic(Mode::Major));
         // A minor third below the tonic is the major sixth of the octave below.
         assert!(down(IntervalQuality::Minor, 3).is_diatonic(Mode::Major));

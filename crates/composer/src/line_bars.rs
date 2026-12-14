@@ -27,7 +27,10 @@ pub fn written_bars_of_line(line: &Line, bar_meters: &BarMeters) -> Vec<WrittenB
     bars
 }
 
-fn written_element(line_element: &LineElement) -> WrittenElement {
+/// One element as the editor writes it: what it plays, its length, marks,
+/// tie and octave annotation.
+#[must_use]
+pub fn written_element(line_element: &LineElement) -> WrittenElement {
     let sound: WrittenSound = match (line_element.element().kind(), line_element.contents()) {
         (ElementKind::Rest, _) => WrittenSound::Rest,
         (ElementKind::Sounding, None) => WrittenSound::FromSource,

@@ -1,5 +1,9 @@
 # Live Lead Sheet — Editor Cheat Sheet
 
+Revision 23 — 14 Dec 2026 (F3: B Y the dynamics dialog)
+
+Revision 22 — 14 Dec 2026 (F3: B T the tempo mark dialog, T the section tempo dialog, K the section's key grid)
+
 Revision 21 — 13 Dec 2026 (the `^` key is gone from F3)
 
 Revision 20 — 13 Dec 2026 (B I: the other arrow takes back the last bar added)
@@ -129,15 +133,17 @@ One note at a time (F3):
 | R | Rest to note (the lead's chord root there, placed by the clef; the chord on a chord track; the section's tonic, placed the same way, where the lead has no chord), or note to rest; same length |
 | A | Accent, marcato, none |
 | B R | The selected bars of a mono voice play the lead's chord roots (F3 only) |
+| B T | A tempo mark at the selected bar: a tempo, a ramp to another tempo over some bars, or none; on a bar inside a ramp, that ramp (F3 only) |
+| B Y | The selected track's dynamics in the selected bar: a level at its start, then holding or a crescendo or diminuendo to a level at its end; the track's dynamics line is made when it has none (F3 only) |
 
 Sections and lines:
 
 | Key | Does |
 |---|---|
 | C, then C again | Change the track's line in this section between coupled and sampled; the first press only asks. Every note sounds as before. |
-| K / Shift+K | Section key up / down a semitone, keeping major or minor; its pitched notes are transposed with it (F1: K opens the key dialog on an entry, the section settings form on a section row, see below; see Q42) |
-| F / Shift+F | The same, round the circle of fifths |
-| T / Shift+T | Tempo up / down 5 beats/min (F1: T opens the tempo dialog, see below; see Q42) |
+| K / Shift+K | F2: section key up / down a semitone, keeping major or minor; its pitched notes are transposed with it. F3: F1's key grid for the section's own key; the key chosen moves its notes and chord numerals (F1: K opens the key dialog on an entry, the section settings form on a section row, see below; see Q42) |
+| F / Shift+F | Section key up / down round the circle of fifths, its notes with it |
+| T / Shift+T | F2: section tempo up / down 5 beats/min. F3: the section tempo dialog, for the section's own tempo however the section was reached (F1: T opens the tempo dialog, see below; see Q42) |
 | Shift+Delete | Any mode: go to F1 on the selected entry and ask whether to delete its section and its entries; Esc goes back to the mode it was asked from. Delete alone does nothing outside F1 and F3 |
 | Ins | F3: Insert a line in the section. A short menu lists the line types: a voice layer or a dynamics line for the selected voice track, and a cue or meter control line, named by its track, where this section has none. Up / Down, then Enter; Esc cancels. Each line is drawn in its track's place; a new voice layer takes its track's next free number. Nothing is renumbered |
 | Delete | F3: Delete the selected line. Asks first; on the lead line, the question says its tempo marks and chord symbols go with it. Refused on a voice track's only line: "A voice track keeps one line." |
@@ -383,7 +389,7 @@ a chord itself an octave, use Alt+Up / Down.
 | Key | Does |
 |---|---|
 | `(` | Wrap the selected notes in a function, chosen along the bottom of the screen: `trp`, `fitQ`, `fitE`, `fitH`, `fitW`, `fitBar`, `euclid` (asks hits and steps). The notes keep their pitches; the function fits their lengths. Like a note, the function takes time from the rests at the end of the bar, and overfills the bar when they run out |
-| E | Edit the selected element as text, in the song's notation (`G4:q.>`, `trp(C4:q E4:q G4:q)`); on a note inside a function, the whole function. Enter writes it if the reader accepts it, Esc drops it |
+| E | Edit the selected element as text, in the song's notation (`G4:q.>`, `trp(C4:q E4:q G4:q)`), one element or several in its place. Enter writes it: shorter, the bar's end fills with rests; longer, the bar is held over full. On a note inside a function, the whole function, which must fit the bar. Text that does not read stays to fix, with the reason under it. Esc drops it |
 
 Left and Right step into a function and through its notes, as through any
 other notes. The staff renders the function as its text (Editor Draft, Q5).
@@ -434,8 +440,8 @@ Entry repeats are not changed from F3.
 
 ### Colour, in the same round
 
-- Non-diatonic notes (outside the key signature's scale; natural minor for
-  minor keys) are drawn in a soft violet on the staff, accidentals included
+- Non-diatonic notes (outside the key; in a minor key, natural minor with
+  its raised 6th and 7th) are drawn in a soft violet on the staff, accidentals included
   (EFS-1.9a). Notes of a `notes midi_note` track never are.
 - Many colours did not show as chosen (Jim, 1 Dec 2026). A likely cause is
   found and fixed; see Q19.
@@ -1069,4 +1075,11 @@ of a section be set in F2 and F3?
 - To decide: the look of those dialogs, how the view says which of the
   two it is showing, and what becomes of K/F/T's present steps.
 - Raised: Jim, 5 Dec 2026.
+- Decided for F3 (Jim, 14 Dec 2026): T opens a dialog for the section's
+  own tempo, however the section was reached (from an entry with a tempo
+  of its own too); the dialog says what the selected entry plays. K opens
+  F1's key grid for the section's own key, and the key chosen moves the
+  section's notes and chord numerals. Stepping by 5 beats/min and by a
+  semitone is gone from F3; F still steps a fifth. Built 14 Dec 2026.
+- Still open: F2's K, F and T.
 

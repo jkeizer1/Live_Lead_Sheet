@@ -89,8 +89,8 @@ pub enum ChordKind {
     MinorMajorSeventh,
     /// Root and fifth only, the power chord (`I5`); upper case only.
     PowerChord,
-    /// Root, third, minor seventh, ninth and thirteenth, with the fifth left
-    /// out as players do (`I13`).
+    /// Root, third, minor seventh, ninth and thirteenth, with the fifth and
+    /// the eleventh left out, as players voice it (`I13`).
     DominantThirteenth,
 }
 

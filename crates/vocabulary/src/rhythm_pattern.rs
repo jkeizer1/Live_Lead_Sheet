@@ -21,7 +21,7 @@ pub enum AccentLevel {
     Normal,
     /// `>`
     Accent,
-    /// `^`, marcato.
+    /// `>>`, marcato.
     Marcato,
     /// `<`, a softer note: a lower velocity and nothing else (Song
     /// Notation, section 3). The studio's word for its velocity is `softer`.

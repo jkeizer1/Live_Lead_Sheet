@@ -1,7 +1,7 @@
 //! Tempo (B): quarter notes per minute, held as a whole number of
 //! milli-quarters per minute (mq/min), so slider settings such as
 //! 112.44 q/min (112440 mq/min) stay whole numbers. A song writes its tempo
-//! in beats per minute or per second; the meter says how long a beat is.
+//! in beats per minute; the meter says how long a beat is.
 //! See docs/Architecture/Musical Time and Clock.md, sections 0, 2 and 13.
 
 use std::fmt;
@@ -11,8 +11,6 @@ use crate::ticks::TICKS_PER_QUARTER_NOTE;
 
 /// 1 q = 1000 mq.
 pub const MILLI_QUARTERS_PER_QUARTER_NOTE: u64 = 1000;
-
-const SECONDS_PER_MINUTE: u64 = 60;
 
 /// The conversion rate between score positions and instants.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -89,26 +87,6 @@ impl Tempo {
         )
     }
 
-    /// `mbeats/s × 60 s/min` → mbeats/min, then as
-    /// `from_milli_beats_per_minute`.
-    ///
-    /// # Errors
-    ///
-    /// As `from_milli_beats_per_minute`.
-    pub fn from_milli_beats_per_second(
-        milli_beats_per_second: u64,
-        beat_length: ScoreLength,
-    ) -> Result<Tempo, TempoError> {
-        let Some(milli_beats_per_minute): Option<u64> =
-            milli_beats_per_second.checked_mul(SECONDS_PER_MINUTE)
-        else {
-            return Err(TempoError::BeatsPerSecondTooFast {
-                milli_beats_per_second,
-            });
-        };
-        Tempo::from_milli_beats_per_minute(milli_beats_per_minute, beat_length)
-    }
-
     #[must_use]
     pub const fn milli_quarters_per_minute(self) -> u64 {
         self.milli_quarters_per_minute
@@ -120,7 +98,6 @@ pub enum TempoError {
     Zero,
     TooFast { quarter_notes_per_minute: u64 },
     BeatsTooFast { milli_beats_per_minute: u64 },
-    BeatsPerSecondTooFast { milli_beats_per_second: u64 },
     BeatNotWholeMilliQuarters { beat_length_ticks: u64 },
 }
 
@@ -139,12 +116,6 @@ impl fmt::Display for TempoError {
             } => write!(
                 f,
                 "a tempo of {milli_beats_per_minute} mbeats/min is too large to count in mq/min"
-            ),
-            TempoError::BeatsPerSecondTooFast {
-                milli_beats_per_second,
-            } => write!(
-                f,
-                "a tempo of {milli_beats_per_second} mbeats/s is too large to count in mq/min"
             ),
             TempoError::BeatNotWholeMilliQuarters { beat_length_ticks } => write!(
                 f,
@@ -243,16 +214,6 @@ mod tests {
     }
 
     #[test]
-    fn beats_per_second_are_sixty_times_beats_per_minute() {
-        assert_eq!(
-            Tempo::from_milli_beats_per_second(2000, beat(DOTTED_QUARTER_TICKS))
-                .unwrap()
-                .milli_quarters_per_minute(),
-            180_000
-        );
-    }
-
-    #[test]
     fn beat_tempos_that_cannot_be_counted_are_refused() {
         assert_eq!(
             Tempo::from_milli_beats_per_minute(0, beat(QUARTER_TICKS)),
@@ -262,12 +223,6 @@ mod tests {
             Tempo::from_milli_beats_per_minute(u64::MAX, beat(QUARTER_TICKS)),
             Err(TempoError::BeatsTooFast {
                 milli_beats_per_minute: u64::MAX
-            })
-        );
-        assert_eq!(
-            Tempo::from_milli_beats_per_second(u64::MAX, beat(QUARTER_TICKS)),
-            Err(TempoError::BeatsPerSecondTooFast {
-                milli_beats_per_second: u64::MAX
             })
         );
         // 1 tick: 1000 mbeats/min × 1 tick ÷ 5040 ticks/q is not whole.

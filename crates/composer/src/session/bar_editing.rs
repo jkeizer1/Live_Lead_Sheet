@@ -120,6 +120,8 @@ impl Session {
             Command::OctaveAnnotation => self.octave_annotation(),
             Command::WrapFunction => self.open_entry(TextEntry::function_chooser()),
             Command::EditAsText => self.edit_as_text(),
+            Command::OpenTempoMark => self.open_tempo_mark(),
+            Command::OpenDynamics => self.open_dynamics(),
             _ => {}
         }
     }

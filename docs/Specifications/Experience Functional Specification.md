@@ -1,5 +1,17 @@
 # Live Lead Sheet — Experience Functional Specification
 
+Revision 35 — 14 Dec 2026 (a hairpin runs to the level it reaches)
+
+Revision 34 — 14 Dec 2026 (rendering moved here from Song Notation: the one-bar repeat sign, tempo marks and ramps, a cue over its voice track's staff; a section's key moved to the other mode)
+
+Revision 33 — 14 Dec 2026 (the dynamics line below the staff, between the staves of a grand staff)
+
+Revision 32 — 14 Dec 2026 (the section editor renders an entry played several times once)
+
+Revision 31 — 13 Dec 2026 (C and ¢ only where the song writes common or cut time)
+
+Revision 30 — 13 Dec 2026 (no fermata; in a minor key the raised 6th and 7th are not marked)
+
 Revision 29 — 12 Dec 2026 (a section whose lines place their repeat signs differently is rendered in red and settled with Esc)
 
 Revision 28 — 12 Dec 2026 (each voice track has a velocity range and a normal velocity; softer and still softer marks; a studio mark velocity applies at normal loudness)
@@ -51,7 +63,7 @@ in the order set in the song. Each area has, top to bottom:
   barline. The line always shows the rhythm as written; a chord change
   never alters it (EFS-3.4);
 - a **pitch staff** with clef, key signature and time signature (C and ¢
-  for common and cut time), showing each voicing as stacked noteheads,
+  where the song writes common or cut time), showing each voicing as stacked noteheads,
   only at change points.
 
 Chord symbols and voicings have one size throughout the scaled rendering, the
@@ -117,8 +129,8 @@ effect, and the cautionary key signature at the end of the bar before.
 The cues panel lists it (EFS-1.11).
 
 **EFS-1.9a Non-diatonic notes.** On a pitched track, a note outside the
-scale of the key signature (natural minor for a minor key) has its note
-head drawn in a soft amber, so chromatic notes stand out. Notes of a MIDI
+key (in a minor key, natural minor with its raised 6th and 7th) has its
+note head drawn in a soft violet, so chromatic notes stand out. Notes of a MIDI
 note track (EFS-2.6) are never marked.
 
 **EFS-1.10** CANCELLED (Jim, 9 Nov 2026). The number stays so that other
@@ -342,7 +354,8 @@ line, like any other track: the cue sits on the element where it fires, so
 the musician counts note values and not bar numbers across repeats.
 
 **EFS-4.2** A cue is shown above the strip at its position and listed in
-the cues panel (EFS-1.11).
+the cues panel (EFS-1.11). A cue aimed at a voice track is shown above
+that track's staff.
 
 **EFS-4.3** In V1 a cue sends one plain MIDI message: a note (number,
 velocity and length — a short note is a trigger, a held one a gate), a
@@ -397,6 +410,10 @@ authoring view adds it.
 signature, as in standard notation. Chords that use the raised sixth or
 seventh degree (*e.g.* E7 in A minor) are written with accidentals,
 named by their actual notes. A section never has to choose a minor form.
+Moving a section's own key to the other mode, major to minor or back,
+rewrites its notes and chord numerals step for step (Song Notation,
+section 5), the numerals spelled as the song's `chord_numeral_standard`
+counts.
 
 **EFS-5.2b The song's composition.** A song has exactly one composition, a
 block that lists the sections in the order they play. It gives the key,
@@ -476,6 +493,10 @@ what is composed:
 - A repeated passage is rendered once, with its repeat signs, not written
   out bar after bar. While playing, the playhead returns to the start of
   the repeat, and the staff shows which pass is playing (`2 of 4`).
+- An entry of the composition that plays its section several times is
+  rendered once, marked with the number of plays (`×3`). While it plays,
+  the playhead goes through the same bars each time, and the mark shows
+  which time through is playing (`2 of 3`).
 - A section whose lines place their repeat signs differently, so that
   one line repeats bars another line writes out in full, cannot be
   rendered once as composed. On opening or reloading the song, the
@@ -493,6 +514,20 @@ what is composed:
   bar on the staff is then a bar of the song file, and editing and
   playing work again. Esc is an ordinary edit: unsaved until Save, and
   undo brings the signs back.
+- A bar written `| % |` is rendered as the one-bar repeat sign.
+- Tempo marks stand on a row of their own above the staves, each over the
+  first note of the bar where it takes effect, in a soft colour that does
+  not compete with the chord symbols. The first bar shows the tempo the
+  section plays at where it is shown: an entry's tempo when an entry is
+  shown, the section's own when it is shown as composed. A ramp shows,
+  where it starts, the metronome mark of its starting tempo followed by
+  `accel.` or `rit.`, with a dashed line to where it ends and the
+  metronome mark of the tempo it reaches there; a ramp that ends with the
+  section's last bar shows that mark just before the final barline.
+- A track's dynamics line is rendered below its staff, under its lowest
+  ledger line, and on a grand staff between the two staves: the levels in
+  italics, crescendo and diminuendo as hairpins, each running from where
+  it is written to the level it reaches, across the bars between.
 - A function (`trp(...)`, `euclid(...)`, `fitQ(...)` and the others) is
   rendered as its text on the staff, not resolved into the notes it
   plays, which would often need awkward fractional note values. The text

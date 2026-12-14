@@ -1,8 +1,9 @@
 //! Time signature n/d: n pulses per bar, each pulse 1/d of a whole note.
 //! The beat is 1 pulse in simple time and 3 pulses in compound time (upper
 //! figure 6, 9 or 12). See docs/Architecture/Musical Time and Clock.md,
-//! section 2 ("Pulse, beat and bar"). Beat grouping (5/4 as 3+2, 7/8 as 2+2+3) comes later, with the
-//! rhythm line's beaming.
+//! section 2 ("Pulse, beat and bar"). Beat grouping (5/4 as 3+2, 7/8 as
+//! 2+2+3) is the section's (`beat_grouping.rs`); it changes neither the
+//! beat nor the tempo.
 
 use std::fmt;
 
@@ -117,6 +118,33 @@ impl TimeSignature {
     #[must_use]
     pub const fn bar_length(self) -> ScoreLength {
         ScoreLength::from_ticks(self.pulses_per_bar as u64 * self.pulse_length().ticks())
+    }
+}
+
+/// How a meter is written and drawn (Song Notation, section 5, "Meters"):
+/// as two numbers, or as the sign of common time (`meter C`, 4/4) or cut
+/// time (`meter CC`, 2/2). The sign changes nothing played.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum MeterSign {
+    /// `meter 4/4`: drawn as two numbers.
+    #[default]
+    Numbers,
+    /// `meter C`: 4/4, drawn as C.
+    Common,
+    /// `meter CC`: 2/2, drawn as ¢.
+    Cut,
+}
+
+impl MeterSign {
+    /// The word written after `meter` for a sign, with its meter: `C` and
+    /// `CC`; `None` for numbers.
+    #[must_use]
+    pub const fn word(self) -> Option<&'static str> {
+        match self {
+            MeterSign::Numbers => None,
+            MeterSign::Common => Some("C"),
+            MeterSign::Cut => Some("CC"),
+        }
     }
 }
 

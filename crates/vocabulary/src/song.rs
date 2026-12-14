@@ -23,7 +23,7 @@ use crate::rhythm_pattern::{
 use crate::roman_chord::{RomanChord, VoicedChord};
 use crate::tempo::Tempo;
 use crate::tempo_mark::{TempoMark, TempoMarkKind};
-use crate::time_signature::TimeSignature;
+use crate::time_signature::{MeterSign, TimeSignature};
 use crate::transposition::Transposition;
 
 /// A count-in section is one or two bars (EFS-2.7).
@@ -793,6 +793,9 @@ pub struct Section {
     /// How the pulses of an irregular bar are grouped (`grouping 2+2+3`);
     /// `None` when the song writes none. It changes nothing played.
     beat_grouping: Option<BeatGrouping>,
+    /// Whether its meter is drawn as numbers or as C or ¢ (`meter C`,
+    /// `meter CC`). It changes nothing played.
+    meter_sign: MeterSign,
     tempo: Tempo,
     lines: Vec<Line>,
     /// What the entry that plays it changes from the section as composed;
@@ -878,6 +881,7 @@ impl Section {
             own_key: None,
             bar_meters,
             beat_grouping: None,
+            meter_sign: MeterSign::Numbers,
             tempo,
             lines,
             // Built as composed; an entry's modifiers are added by
@@ -987,6 +991,18 @@ impl Section {
     #[must_use]
     pub fn beat_grouping(&self) -> Option<&BeatGrouping> {
         self.beat_grouping.as_ref()
+    }
+
+    /// The section with its meter drawn as `sign`.
+    #[must_use]
+    pub fn with_meter_sign(self, meter_sign: MeterSign) -> Section {
+        Section { meter_sign, ..self }
+    }
+
+    /// Whether its meter is drawn as numbers, or as C or ¢.
+    #[must_use]
+    pub fn meter_sign(&self) -> MeterSign {
+        self.meter_sign
     }
 
     #[must_use]

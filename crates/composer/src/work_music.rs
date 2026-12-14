@@ -41,6 +41,75 @@ pub fn work_line_of(target: &Target<'_>) -> Result<WorkLine, String> {
         })
 }
 
+/// E on a note: the elements typed (one or more) in place of element
+/// `index`. A shorter result leaves the bar's end to rests on the beat and a
+/// longer one leaves the bar over full, held in the editor, as any note edit
+/// does (`fit_bar`). Returns the typed elements, now in the line.
+///
+/// # Errors
+///
+/// When the typed text is not elements of this line, with the reader's
+/// message.
+pub fn put_typed_elements(
+    target: &Target<'_>,
+    work: &mut WorkLine,
+    index: usize,
+    typed: &str,
+) -> Result<NoteRange, String> {
+    let (bar_index, place) = work
+        .locate(index)
+        .ok_or_else(|| String::from("no note is selected"))?;
+    let octave_shift_octaves: i8 = work.bars[bar_index][place].written.octave_shift_octaves;
+    let typed_elements: Vec<WorkElement> = song_text::song_line::fragment_elements(
+        target.track,
+        FIRST_LAYER,
+        typed,
+        work.bar_meters[bar_index],
+        note_reading(target),
+        octave_shift_octaves,
+    )?
+    .iter()
+    .map(|line_element| WorkElement {
+        written: crate::line_bars::written_element(line_element),
+        origin: None,
+    })
+    .collect();
+    let count: usize = typed_elements.len();
+    work.bars[bar_index].splice(place..=place, typed_elements);
+    let last_place: usize = place + count - 1;
+    crate::note_edits::fit_bar(work, bar_index, Some(last_place))?;
+    clear_broken_ties(work);
+    Ok(NoteRange {
+        first: work.index_of(bar_index, place),
+        last: work.index_of(bar_index, last_place),
+    })
+}
+
+/// How typed notes and chords are read on the target's line: by the key
+/// the shown section plays in, moved from the key it is composed in, as the
+/// song file reads its lines; a MIDI note track's, and a section with no
+/// key's, as written.
+fn note_reading(target: &Target<'_>) -> song_text::contents_text::NoteReading {
+    use song_text::contents_text::NoteReading;
+    match (target.track.kind(), target.section.key()) {
+        (
+            TrackKind::Voice {
+                notes: TrackNotes::Pitched,
+                clef,
+                ..
+            },
+            Some(key),
+        ) => {
+            let own_key: Key = target.section.own_key().unwrap_or(key);
+            NoteReading::Pitched {
+                transposition: vocabulary::song::ChordPlace::new(*clef, own_key, key).transposition,
+                numeral_standard: target.song.numeral_standard(),
+            }
+        }
+        _ => NoteReading::MidiNotes,
+    }
+}
+
 /// Ticks from the start of its bar to element `index`.
 fn offset_in_bar(work: &WorkLine, index: usize) -> Option<(usize, u64)> {
     let (bar_index, place) = work.locate(index)?;

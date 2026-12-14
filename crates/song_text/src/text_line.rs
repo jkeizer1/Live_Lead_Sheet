@@ -2,7 +2,7 @@
 //! names, meters and the words of a settings line (Song Notation,
 //! section 2). Shared by the rhythm library, song and studio parsers.
 
-use vocabulary::time_signature::TimeSignature;
+use vocabulary::time_signature::{MeterSign, TimeSignature};
 
 /// A word of a settings line, with whether it was written in quotes.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -11,23 +11,51 @@ pub struct Word {
     pub quoted: bool,
 }
 
-/// `4/4` → a time signature.
+/// `4/4` → a time signature; `C` is 4/4 and `CC` is 2/2, the meters of
+/// common and cut time.
 ///
 /// # Errors
 ///
 /// A message saying how to write the meter.
 pub fn parse_meter(text: &str) -> Result<TimeSignature, String> {
-    let wrong = || String::from("write the meter as two numbers, e.g. meter 4/4 or meter 6/8");
-    let Some((pulses_text, note_text)) = text.trim().split_once('/') else {
-        return Err(wrong());
+    parse_meter_with_sign(text).map(|(meter, _)| meter)
+}
+
+/// [`parse_meter`], with how the meter is to be drawn: as numbers, or as
+/// the sign C (`C`) or ¢ (`CC`).
+///
+/// # Errors
+///
+/// A message saying how to write the meter.
+pub fn parse_meter_with_sign(text: &str) -> Result<(TimeSignature, MeterSign), String> {
+    let wrong = || {
+        String::from(
+            "write the meter as two numbers, e.g. meter 4/4 or meter 6/8, or C or CC for \
+             common and cut time",
+        )
     };
-    let Ok(pulses_per_bar) = pulses_text.trim().parse::<u8>() else {
-        return Err(wrong());
+    let sign: MeterSign = match text.trim() {
+        "C" => MeterSign::Common,
+        "CC" => MeterSign::Cut,
+        _ => MeterSign::Numbers,
     };
-    let Ok(pulses_per_whole_note) = note_text.trim().parse::<u8>() else {
-        return Err(wrong());
+    let (pulses_per_bar, pulses_per_whole_note): (u8, u8) = match sign {
+        MeterSign::Common => (4, 4),
+        MeterSign::Cut => (2, 2),
+        MeterSign::Numbers => parse_figures(text).ok_or_else(wrong)?,
     };
-    TimeSignature::new(pulses_per_bar, pulses_per_whole_note).map_err(|error| error.to_string())
+    TimeSignature::new(pulses_per_bar, pulses_per_whole_note)
+        .map(|meter: TimeSignature| (meter, sign))
+        .map_err(|error| error.to_string())
+}
+
+/// `6/8` → its upper and lower figures.
+fn parse_figures(text: &str) -> Option<(u8, u8)> {
+    let (pulses_text, note_text) = text.trim().split_once('/')?;
+    Some((
+        pulses_text.trim().parse::<u8>().ok()?,
+        note_text.trim().parse::<u8>().ok()?,
+    ))
 }
 
 /// The text after `keyword` and a space, when the line starts with it.

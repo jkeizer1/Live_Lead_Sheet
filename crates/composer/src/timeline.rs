@@ -6,6 +6,7 @@
 use note_spelling::note_value::NoteValue;
 use player::voicing::sounding_chord;
 use vocabulary::bar_meters::BarMeters;
+use vocabulary::dynamics::DynamicMark;
 use vocabulary::interval::Interval;
 use vocabulary::key::Key;
 use vocabulary::numeral_standard::NumeralStandard;
@@ -15,8 +16,10 @@ use vocabulary::song::{
     ChordPlace, Clef, ElementContents, Line, LineElement, LineRole, Section, Song, Track,
     TrackKind, TrackNotes, VoiceKind, VoiceLayerNumber,
 };
+use vocabulary::tempo::Tempo;
+use vocabulary::tempo_mark::TempoMarkKind;
 use vocabulary::ticks::TICKS_PER_QUARTER_NOTE;
-use vocabulary::time_signature::TimeSignature;
+use vocabulary::time_signature::{MeterSign, TimeSignature};
 
 use crate::chord_symbol::{chord_symbol, note_name_text, numeral_text, voiced_chord_symbol};
 use crate::composed_bars::{BarsAsComposed, ComposedBars, bars_as_composed};
@@ -99,6 +102,23 @@ pub struct TrackBarView {
     pub elements: Vec<ElementView>,
     /// The sample source's chords, for an uncoupled line.
     pub source: Vec<SourceView>,
+    /// Whether the section has a dynamics line for the track.
+    pub has_dynamics: bool,
+    /// The dynamics line's levels and hairpins that start in the bar
+    /// (Song Notation, section 5, "Dynamics, in rhythm notation"); its
+    /// stretches with no change (`r`) are left out.
+    pub dynamics: Vec<DynamicView>,
+}
+
+/// A level, crescendo or diminuendo of a dynamics line, where it stands in
+/// its bar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DynamicView {
+    pub offset_ticks: u64,
+    /// How long it lasts: a crescendo or diminuendo runs this far; a level
+    /// is a point or holds.
+    pub length_ticks: u64,
+    pub mark: DynamicMark,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -109,6 +129,30 @@ pub struct BarView {
     pub chords: Vec<ChordView>,
     /// One per track in `Timeline::tracks`.
     pub tracks: Vec<TrackBarView>,
+    /// The tempo mark drawn above the bar, where one starts there: a mark
+    /// of the lead line, or on the first bar the tempo the view plays at
+    /// (Song Notation, section 5, "Tempo marks on the lead line").
+    pub tempo_mark: Option<TempoMarkView>,
+}
+
+/// A metronome mark above a bar: the beat's note = the tempo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TempoMarkView {
+    /// The tempo from the bar's start, a ramp's starting tempo, in
+    /// thousandths of a beat per minute.
+    pub milli_beats_per_minute: u64,
+    /// The ramp that starts here, if the mark is one.
+    pub ramp: Option<TempoRampView>,
+}
+
+/// A ramp drawn as `accel.` or `rit.` with a dashed line to the bar where
+/// it arrives, and the metronome mark of the tempo it reaches there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TempoRampView {
+    /// The tempo it reaches, in thousandths of a beat per minute.
+    pub end_milli_beats_per_minute: u64,
+    /// Bars it takes: it arrives at the start of the bar this many bars on.
+    pub bar_count: usize,
 }
 
 /// One entry of the composition.
@@ -130,6 +174,8 @@ pub struct EntryView {
     /// The meter of the first bar; `None` for a muted entry whose section
     /// no other entry plays, so it was never built.
     pub meter: Option<TimeSignature>,
+    /// Whether the meter is drawn as numbers, or as C or ¢.
+    pub meter_sign: MeterSign,
     /// Tempo in thousandths of a beat per minute.
     pub milli_beats_per_minute: u64,
     pub tempo_written_on_entry: bool,
@@ -255,6 +301,7 @@ impl Timeline {
                         EntryKeyChoice::SectionKeyOverride(_)
                     ),
                     meter: None,
+                    meter_sign: MeterSign::Numbers,
                     milli_beats_per_minute: 0,
                     tempo_written_on_entry: written.tempo_words.is_some(),
                     section_tempo_words: None,
@@ -372,8 +419,87 @@ impl Timeline {
 
 /// milli-quarters/min × ticks/q ÷ ticks/beat → milli-beats/min.
 fn milli_beats_per_minute(section: &Section) -> u64 {
-    section.tempo().milli_quarters_per_minute() * TICKS_PER_QUARTER_NOTE
+    milli_beats_of(section, section.tempo())
+}
+
+/// A tempo in the beats of the section's meter: milli-quarters/min ×
+/// ticks/q ÷ ticks/beat → milli-beats/min.
+pub(crate) fn milli_beats_of(section: &Section, tempo: Tempo) -> u64 {
+    tempo.milli_quarters_per_minute() * TICKS_PER_QUARTER_NOTE
         / section.time_signature().beat_length().ticks().max(1)
+}
+
+/// The tempo mark above each bar: the lead line's marks where they start
+/// and, on the first bar where none starts, the tempo the view plays at.
+/// Repeat groups are written out in the line, so a mark in a repeat is on
+/// every pass.
+fn tempo_marks_by_bar(section: &Section, bar_count: usize) -> Vec<Option<TempoMarkView>> {
+    let mut marks: Vec<Option<TempoMarkView>> = vec![None; bar_count];
+    for mark in section.tempo_marks() {
+        let Some(slot) = usize::try_from(mark.bar_index())
+            .ok()
+            .and_then(|bar_index: usize| marks.get_mut(bar_index))
+        else {
+            continue;
+        };
+        *slot = Some(match mark.kind() {
+            TempoMarkKind::Step { tempo } => TempoMarkView {
+                milli_beats_per_minute: milli_beats_of(section, tempo),
+                ramp: None,
+            },
+            TempoMarkKind::Ramp {
+                start,
+                end,
+                bar_count,
+            } => TempoMarkView {
+                milli_beats_per_minute: milli_beats_of(section, start),
+                ramp: Some(TempoRampView {
+                    end_milli_beats_per_minute: milli_beats_of(section, end),
+                    // A ramp's bars are a few within one section; a u32
+                    // always fits a usize on the 64-bit machines the
+                    // program runs on, so the fallback is never taken.
+                    bar_count: usize::try_from(bar_count).unwrap_or(usize::MAX),
+                }),
+            },
+        });
+    }
+    if let Some(first) = marks.first_mut()
+        && first.is_none()
+    {
+        *first = Some(TempoMarkView {
+            milli_beats_per_minute: milli_beats_per_minute(section),
+            ramp: None,
+        });
+    }
+    marks
+}
+
+/// The marks of the track's dynamics line, each in the bar it starts in.
+/// Repeat groups are written out in the line, so a mark in a repeat is on
+/// every pass.
+fn add_dynamics(bars: &mut [BarView], track_index: usize, line: &Line, bar_meters: &BarMeters) {
+    for bar in bars.iter_mut() {
+        if let Some(track_bar) = bar.tracks.get_mut(track_index) {
+            track_bar.has_dynamics = true;
+        }
+    }
+    for line_element in line.elements() {
+        let Some(ElementContents::Dynamic(mark)) = line_element.contents() else {
+            continue;
+        };
+        let (bar_index, offset_ticks): (usize, u64) =
+            bar_meters.bar_at(line_element.element().start().ticks());
+        if let Some(track_bar) = bars
+            .get_mut(bar_index)
+            .and_then(|bar: &mut BarView| bar.tracks.get_mut(track_index))
+        {
+            track_bar.dynamics.push(DynamicView {
+                offset_ticks,
+                length_ticks: line_element.element().length().ticks(),
+                mark: *mark,
+            });
+        }
+    }
 }
 
 /// The song's voice tracks, each with its view.
@@ -437,6 +563,7 @@ fn entry_view(
         .find(|(_, view)| view.lead)
         .and_then(|(track, _)| harmony_line(section, track.name()))
         .map_or_else(Vec::new, |line: &Line| harmony_of_line(line, bar_meters));
+    let tempo_marks: Vec<Option<TempoMarkView>> = tempo_marks_by_bar(section, bar_count);
     let mut bars: Vec<BarView> = (0..bar_count)
         .map(|bar_index: usize| BarView {
             meter: bar_meters.meter_of_bar(bar_index),
@@ -445,6 +572,7 @@ fn entry_view(
                 .get(bar_index)
                 .map_or_else(Vec::new, |bar| chord_views(bar, key, numeral_standard)),
             tracks: vec![TrackBarView::default(); tracks.len()],
+            tempo_mark: tempo_marks.get(bar_index).copied().flatten(),
         })
         .collect();
     for (track_index, (track, _)) in tracks.iter().enumerate() {
@@ -454,6 +582,11 @@ fn entry_view(
         });
         let source_harmony: Vec<BarHarmony> =
             source.map_or_else(Vec::new, |line: &Line| harmony_of_line(line, bar_meters));
+        if let Some(dynamics) = section.lines().iter().find(|line: &&Line| {
+            line.track_name() == track.name() && line.role() == LineRole::Dynamics
+        }) {
+            add_dynamics(&mut bars, track_index, dynamics, bar_meters);
+        }
         let Some(line) = section.lines().iter().find(|line: &&Line| {
             line.track_name() == track.name()
                 && line.role() == LineRole::VoiceLayer(VoiceLayerNumber::FIRST)
@@ -523,6 +656,7 @@ fn entry_view(
             matches!(written.key_choice, EntryKeyChoice::SectionKeyOverride(_))
         }),
         meter: Some(section.time_signature()),
+        meter_sign: section.meter_sign(),
         milli_beats_per_minute: milli_beats_per_minute(section),
         tempo_written_on_entry: written
             .is_some_and(|written: &EntrySource| written.tempo_words.is_some()),
@@ -801,6 +935,48 @@ mod tests {
     use crate::song_document::read_song;
 
     const DEMO: &str = include_str!("../../../songs_canonical/composer/composer_demo.song");
+    const TEMPO_MARKS: &str =
+        include_str!("../../../songs_canonical/timeline/tempo_mark_views.song");
+
+    #[test]
+    fn bars_carry_their_tempo_marks() {
+        let song: Song = read_song("tempo_mark_views.song", TEMPO_MARKS).unwrap();
+        let timeline: Timeline =
+            Timeline::build(&song, &SongSource::read(TEMPO_MARKS), TEMPO_MARKS);
+        let marks = |entry: usize| -> Vec<Option<TempoMarkView>> {
+            timeline.entries[entry]
+                .bars
+                .iter()
+                .map(|bar: &BarView| bar.tempo_mark)
+                .collect()
+        };
+        let step = |milli_beats_per_minute: u64| -> Option<TempoMarkView> {
+            Some(TempoMarkView {
+                milli_beats_per_minute,
+                ramp: None,
+            })
+        };
+        // The first bar shows the entry's own 90, not the section's 100;
+        // bar 3 its change to 120.
+        assert_eq!(marks(0), vec![step(90_000), None, step(120_000), None]);
+        // In 6/8 the beats are dotted quarters: 60 and the ramp to 80 over
+        // two bars, as written.
+        assert_eq!(
+            marks(1),
+            vec![
+                step(60_000),
+                Some(TempoMarkView {
+                    milli_beats_per_minute: 60_000,
+                    ramp: Some(TempoRampView {
+                        end_milli_beats_per_minute: 80_000,
+                        bar_count: 2,
+                    }),
+                }),
+                None,
+                None,
+            ]
+        );
+    }
 
     #[test]
     fn entries_carry_their_key_and_chords() {

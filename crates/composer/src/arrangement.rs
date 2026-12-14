@@ -266,12 +266,24 @@ fn composition_rows(source: &SongSource, song: &Song, timeline: &Timeline) -> Ve
                     ),
                     key_choice: written.key_choice.clone(),
                     entry_tempo_words: written.tempo_words.clone(),
+                    // A section with music keeps its meter, but 4/4 and 2/2
+                    // may still change to C and ¢, which play the same.
                     meter_editable: section.is_some_and(|section| section.meter_words.is_some())
-                        && built.is_some_and(holds_only_rests),
+                        && built.is_some_and(|built| {
+                            holds_only_rests(built) || has_a_sign(built.time_signature())
+                        }),
                 }))
             }
         })
         .collect()
+}
+
+/// Whether a meter may be drawn as a sign: 4/4 as C, 2/2 as ¢.
+fn has_a_sign(meter: vocabulary::time_signature::TimeSignature) -> bool {
+    matches!(
+        (meter.pulses_per_bar(), meter.pulses_per_whole_note()),
+        (4, 4) | (2, 2)
+    )
 }
 
 #[cfg(test)]

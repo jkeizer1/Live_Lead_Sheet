@@ -16,8 +16,11 @@ use vocabulary::tempo_mark::TempoMark;
 use crate::contents_text::{NoteReading, parse_voice_contents};
 use crate::length_words::describe_place_in_bars;
 use crate::repeat_signs::write_out_repeat_signs;
-use crate::rhythm_bar::{BarElement, BarNotation, LineCarry, parse_bars, parse_source_bars};
+use crate::rhythm_bar::{
+    BarElement, BarNotation, LineCarry, parse_bars, parse_song_fragment, parse_source_bars,
+};
 use crate::tempo_mark_text::take_tempo_marks;
+use vocabulary::time_signature::TimeSignature;
 
 /// One text line holding bars of a song line: the `line "Keys" | … |` line
 /// itself, or a line that continues it, `| … |`.
@@ -151,6 +154,47 @@ pub fn build_line(
             line_number: error_start_ticks(&error).map_or(line_number, line_at),
             message: describe_song_error(&error, &bar_meters),
         })
+}
+
+/// The elements typed for part of a bar of a line of `track` in `role` (E
+/// in the Section Editor), read as the line reads them, each starting from
+/// the start of what was typed. The bar's length is not checked: the
+/// editor fills the bar with rests or holds it over full.
+///
+/// # Errors
+///
+/// A message saying what is wrong and what to type instead.
+pub fn fragment_elements(
+    track: &Track,
+    role: LineRole,
+    text: &str,
+    bar_meter: TimeSignature,
+    reading: NoteReading,
+    octave_shift_octaves: i8,
+) -> Result<Vec<LineElement>, String> {
+    let mut carry: LineCarry = LineCarry::with_octave_shift(octave_shift_octaves);
+    let placed: Vec<BarElement> = parse_song_fragment(text, bar_meter, &mut carry)?;
+    let mut carried: Option<Carried> = None;
+    placed
+        .iter()
+        .map(|placed: &BarElement| {
+            let contents: Option<ElementContents> =
+                contents_of(track, role, placed, reading, &mut carried)?;
+            let element: RhythmElement = RhythmElement::new(
+                ScoreLength::from_ticks(placed.start_ticks),
+                ScoreLength::from_ticks(placed.length_ticks),
+                placed.kind,
+                placed.marks,
+                placed.tied_to_next,
+            )
+            .map_err(|error| error.to_string())?;
+            LineElement::new(element, contents)
+                .map(|line_element: LineElement| {
+                    line_element.with_octave_shift_octaves(placed.octave_shift_octaves)
+                })
+                .map_err(|error| error.to_string())
+        })
+        .collect()
 }
 
 /// Reads the bars of `text`, which starts at bar `first_bar_index`.

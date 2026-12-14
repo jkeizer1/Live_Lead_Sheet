@@ -1,5 +1,9 @@
 # Live Lead Sheet — Data Model
 
+Revision 9 — 14 Dec 2026 (tempos are written in beats/min only)
+
+Revision 8 — 13 Dec 2026 (`meter C` and `meter CC` for common and cut time)
+
 Revision 7 — 13 Dec 2026 (a bar may be written `%`, the one-bar repeat sign: it plays the bar before it again)
 
 Revision 6 — 12 Dec 2026 (each track output has a velocity range, `minimum` and `maximum` on the velocity line, and an optional absolute velocity for each of the four marks, used only at mf)
@@ -193,7 +197,7 @@ entry names it.
 | Count-in | `count-in` | Marks the count-in, played before the music. | Present or absent; 1 or 2 bars; first played section only | No |
 | Section Key | `key` | The key the section is composed in; its numerals name chords in it. | Key (1.14) | Yes, except the count-in, which takes the Song Composition Key |
 | Meter | `meter` | The meter of every bar. | Meter (1.14) | Yes, unless a meter control line is given |
-| Beat grouping | `grouping` | How an irregular bar is grouped, for accents and beaming. | `2+2+3`, `3+2`, … | No; beat and pulse identical |
+| Beat grouping | `grouping` | How an irregular bar is grouped, for the eye: the count shown and beaming. It plays no accent. | `2+2+3`, `3+2`, … | No; beat and pulse identical |
 | Tempo | `tempo` | The section's own tempo; it plays where an entry asks for it (`use_section_tempo_default`). | Tempo (1.14) | No |
 | Lines | `line` | The section's music, one line per track and role. | Line (1.7) | Yes |
 | Length | (derived) | The number of bars; every line has the same. | Bars | — |
@@ -312,8 +316,8 @@ Values that several attributes take.
 | Value type | Formal name | Purpose | Values |
 |---|---|---|---|
 | Key | `key C major` | A tonic and a mode. | Tonic: letter and accidental; mode `major`, `minor` (natural minor) |
-| Meter | `meter n/d` | The bar's pulses and pulse note. | d = 1, 2, 4, 8, 16; compound up to 12 on top |
-| Tempo | `tempo n beats/min`, `tempo n beats/s` | Beats per unit of time; the beat is the meter's. | More than 0; up to three decimals |
+| Meter | `meter n/d`, `meter C`, `meter CC` | The bar's pulses and pulse note. `C` is 4/4 drawn as C; `CC` is 2/2 drawn as ¢. | d = 1, 2, 4, 8, 16; compound up to 12 on top |
+| Tempo | `tempo n beats/min` | Beats per minute; the beat is the meter's. | More than 0; up to three decimals |
 | Chord | `bVII7`, `iiø7` | A Roman numeral step and a chord kind; the track's clef places its lowest note (Song Notation, section 4). | Step `I`–`VII` with optional `b` or `#`; case for major or minor type; suffix from Song Notation, section 2 |
 | Pitch | `C4`, `F#2` | A note by its name: a staff position (C4 is middle C). | Letter, accidental `#` or `b`, octave |
 

@@ -106,6 +106,23 @@ pub fn element_token_text(target: &Target<'_>, element: usize) -> Result<String,
     Ok(in_text.parts[place.part_index].bars[place.span.token.clone()].to_string())
 }
 
+/// Whether element `element` is written by itself, not inside a function
+/// or `euclid`: E then edits that one element, and the bar is filled with
+/// rests or held over full as for any note edit.
+///
+/// # Errors
+///
+/// When the line has no such element.
+pub fn element_stands_alone(target: &Target<'_>, element: usize) -> Result<bool, String> {
+    let (_, in_text) = line_and_places(target)?;
+    in_text
+        .places
+        .elements
+        .get(element)
+        .map(|place: &ElementPlace| place.span.form == ElementForm::Single)
+        .ok_or_else(|| String::from("no note is selected"))
+}
+
 /// The song text with element `element`'s token replaced by `typed`.
 ///
 /// # Errors
