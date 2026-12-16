@@ -383,17 +383,44 @@ pub fn write_bars_dynamics(
             }
             apply_edits(target.text, edits)
         }
-        None => new_dynamics_line(target, first_bar, words),
+        None => new_line_like_voice(
+            target,
+            first_bar,
+            words,
+            &format!("line \"{}\"  dynamics", target.track.name()),
+            Some(target.track.name()),
+        ),
     }
 }
 
-/// The text with a new dynamics line for the target's track: the bars and
-/// repeat signs of the track's first line, each bar a stretch with no
-/// change but bars `first_bar` onward, which hold `words`.
-fn new_dynamics_line(
+/// The text with a new line headed `head` (`line "Bass"  dynamics`,
+/// `line "Cues"`): the bars and repeat signs of the target track's first
+/// line, a rest in every bar. It goes under the lines of track `under` in
+/// the section, or under the section's last line.
+///
+/// # Errors
+///
+/// When the target track has no line of its own in the section to copy its
+/// bars from.
+pub fn rest_line_like_voice(
+    target: &Target<'_>,
+    head: &str,
+    under: Option<&str>,
+) -> Result<String, String> {
+    new_line_like_voice(target, 0, &[], head, under)
+}
+
+/// The text with a new line headed `head`: the bars and repeat signs of the
+/// target track's first line, each bar a rest (on a dynamics line, a
+/// stretch with no change) but bars `first_bar` onward, which hold `words`.
+/// It goes under the lines of track `under` in the section, or under the
+/// section's last line.
+fn new_line_like_voice(
     target: &Target<'_>,
     first_bar: usize,
     words: &[String],
+    head: &str,
+    under: Option<&str>,
 ) -> Result<String, String> {
     let track_name: &str = target.track.name();
     let section_name: &str = target.section.name();
@@ -447,7 +474,7 @@ fn new_dynamics_line(
                 .collect()
         })
         .unwrap_or_default();
-    // Under the track's other lines in the section.
+    // Under the lines of track `under` in the section, or its last line.
     let after: usize = target
         .source
         .section(section_name)
@@ -455,15 +482,12 @@ fn new_dynamics_line(
             section
                 .lines
                 .iter()
-                .filter(|line: &&LineSource| line.track_name == track_name)
+                .filter(|line: &&LineSource| under.is_none_or(|name| line.track_name == name))
                 .map(|line: &LineSource| line.last_index)
                 .max()
         })
         .unwrap_or(voice.last_index);
-    let new_line: String = format!(
-        "{indent}line \"{track_name}\"  dynamics  {}",
-        bars.trim_end()
-    );
+    let new_line: String = format!("{indent}{head}  {}", bars.trim_end());
     let mut lines: Vec<String> = text_lines
         .iter()
         .map(|line: &&str| (*line).to_string())

@@ -1,0 +1,47 @@
+# Read by crates/render (screen_staff.rs, test a_time_signature_stands_where_the_meter_changes).
+# Meter changes in view, one section per case: "Common" in meter C; "Pattern" in 4/4 with a meter mark of 5/4 on its second bar; "Waltz" in 3/4 with a key change to G major; "Waltz again", 3/4 and G major as before, so no new signature; "Alternating", 4/4 then 3/4 in turn from bar 2, drawn once; "Repeat", 3/4 on bar 2, which opens repeat signs. Also read by test a_time_signature_after_an_opening_repeat_sign_stands_after_its_dots.
+song "Time signatures"
+chord_numeral_standard key_dependent
+
+track "Clock"
+  type clock_and_transport
+
+track "Keys"
+  type poly_voice
+  notes pitched
+  clef treble
+  lead
+
+section "Common"
+  key C major  meter C  tempo 100 beats/min
+  line "Keys"  | I:w | V:w |
+
+section "Pattern"  key C major
+  meter 4/4
+  line "Keys"  | I:w | meter 5/4 IV:w IV:q |
+
+section "Waltz"  key G major
+  meter 3/4
+  line "Keys"  | I:h. | V:h. |
+
+section "Waltz again"  key G major
+  meter 3/4
+  line "Keys"  | I:h. |
+
+section "Alternating"  key C major
+  meter 4/4
+  line "Keys"  | I:w | meter 4/4 3/4 V:w | IV:h. | I:w |
+
+section "Repeat"  key C major
+  meter 4/4
+  line "Keys"  | I:w |% meter 3/4 V:h. %|
+
+song_composition
+  key C major  meter 4/4  tempo 100 beats/min
+  "Common"
+  "Pattern"
+  "Waltz"
+  "Waltz again"
+  "Alternating"
+  "Repeat"
+song_composition_close

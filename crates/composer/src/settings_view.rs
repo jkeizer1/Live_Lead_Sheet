@@ -1057,7 +1057,6 @@ mod tests {
             TrackType::MonoVoice,
             TrackType::ClockAndTransport,
             TrackType::CueControl,
-            TrackType::MeterControl,
         ]
         .into_iter()
         .map(|candidate: TrackType| {

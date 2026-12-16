@@ -25,16 +25,14 @@ pub enum TrackType {
     MonoVoice,
     ClockAndTransport,
     CueControl,
-    MeterControl,
 }
 
 impl TrackType {
-    pub const ALL: [TrackType; 5] = [
+    pub const ALL: [TrackType; 4] = [
         TrackType::PolyVoice,
         TrackType::MonoVoice,
         TrackType::ClockAndTransport,
         TrackType::CueControl,
-        TrackType::MeterControl,
     ];
 
     /// The word after `type` in the file.
@@ -45,7 +43,6 @@ impl TrackType {
             TrackType::MonoVoice => "mono_voice",
             TrackType::ClockAndTransport => "clock_and_transport",
             TrackType::CueControl => "cue_control",
-            TrackType::MeterControl => "meter_control",
         }
     }
 
@@ -76,7 +73,6 @@ impl TrackType {
             } => TrackType::MonoVoice,
             TrackKind::ClockAndTransport => TrackType::ClockAndTransport,
             TrackKind::CueControl { .. } => TrackType::CueControl,
-            TrackKind::MeterControl => TrackType::MeterControl,
         }
     }
 }
@@ -982,9 +978,9 @@ mod tests {
             "{}",
             refused(&beat_to_clock)
         );
-        let bass_to_meter: String =
-            set_type(BASE, &source(), "Bass", TrackType::MeterControl).unwrap();
-        assert!(!bass_to_meter.contains("clef bass"));
+        let bass_to_cues: String =
+            set_type(BASE, &source(), "Bass", TrackType::CueControl).unwrap();
+        assert!(!bass_to_cues.contains("clef bass"));
     }
 
     #[test]
@@ -1083,7 +1079,7 @@ mod tests {
         assert_eq!(added.tracks().last().map(Track::name), Some("Pad"));
         assert!(add_track(BASE, &source(), &song, "Keys", TrackType::PolyVoice).is_err());
         let cue_only: String =
-            add_track(BASE, &source(), &song, "Meter", TrackType::MeterControl).unwrap();
+            add_track(BASE, &source(), &song, "More cues", TrackType::CueControl).unwrap();
         reads(&cue_only);
     }
 

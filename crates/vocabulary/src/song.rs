@@ -346,9 +346,6 @@ pub enum TrackKind {
     CueControl {
         cues: Vec<CueDefinition>,
     },
-    /// The meter pattern of each section (Song Notation, "Meter Control");
-    /// sends no MIDI.
-    MeterControl,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -400,9 +397,7 @@ impl Track {
             } => voice_layer_names
                 .iter()
                 .find(|named: &&VoiceLayerName| named.number() == number),
-            TrackKind::ClockAndTransport
-            | TrackKind::CueControl { .. }
-            | TrackKind::MeterControl => None,
+            TrackKind::ClockAndTransport | TrackKind::CueControl { .. } => None,
         };
         given.map_or_else(
             || number.value().to_string(),
@@ -440,6 +435,9 @@ pub struct LineElement {
     /// -1, `loco` and none are 0): every pitch it plays moves this many
     /// octaves (Song Notation, section 4).
     octave_shift_octaves: i8,
+    /// An octave sign (`+8va`, `-8va`, `loco`) is written just before the
+    /// element; the staff draws it there, even where it changes nothing.
+    octave_sign_written: bool,
 }
 
 impl LineElement {
@@ -459,7 +457,21 @@ impl LineElement {
             element,
             contents,
             octave_shift_octaves: 0,
+            octave_sign_written: false,
         })
+    }
+
+    /// The element with an octave sign written just before it.
+    #[must_use]
+    pub fn with_octave_sign_written(mut self, octave_sign_written: bool) -> LineElement {
+        self.octave_sign_written = octave_sign_written;
+        self
+    }
+
+    /// Whether an octave sign is written just before the element.
+    #[must_use]
+    pub const fn octave_sign_written(&self) -> bool {
+        self.octave_sign_written
     }
 
     /// The element under an octave annotation.
@@ -656,9 +668,6 @@ fn check_role(track: &Track, role: LineRole) -> Result<(), SongError> {
         (TrackKind::ClockAndTransport, _) => Err(SongError::LineOnClockTrack {
             track_name: track.name().to_string(),
         }),
-        (TrackKind::MeterControl, _) => Err(SongError::LineOnMeterControlTrack {
-            track_name: track.name().to_string(),
-        }),
         (
             TrackKind::Voice {
                 voice: VoiceKind::Mono,
@@ -732,9 +741,8 @@ fn check_contents(track: &Track, line_element: &LineElement) -> Result<(), SongE
                 start_ticks,
             })
         }
-        // The clock and transport and meter control tracks are refused for
-        // the whole line.
-        (TrackKind::ClockAndTransport | TrackKind::MeterControl, _) => Ok(()),
+        // The clock and transport track is refused for the whole line.
+        (TrackKind::ClockAndTransport, _) => Ok(()),
         (TrackKind::Voice { voice, notes, .. }, Some(contents)) => match (voice, contents) {
             (_, ElementContents::Cue(_)) => Err(wrong("a cue belongs on a cue control track")),
             (_, ElementContents::Dynamic(_)) => Err(wrong(
@@ -787,8 +795,8 @@ pub struct Section {
     /// The key the section writes itself, which its notes are composed in;
     /// `None` for the count-in, which takes the song's.
     own_key: Option<Key>,
-    /// The meter of every bar: the section's `meter`, or the repeating
-    /// pattern of its `meter_control` line.
+    /// The meter of every bar: the section's `meter`, changed from a bar on
+    /// by the meter marks of its lead line.
     bar_meters: BarMeters,
     /// How the pulses of an irregular bar are grouped (`grouping 2+2+3`);
     /// `None` when the song writes none. It changes nothing played.
@@ -835,13 +843,6 @@ impl Section {
             });
         };
         let bar_count: u32 = first.bar_count();
-        if !(bar_count as usize).is_multiple_of(bar_meters.pattern_bar_count()) {
-            return Err(SongError::BarCountNotMultipleOfPattern {
-                section_name: name.to_string(),
-                bar_count,
-                pattern_bar_count: bar_meters.pattern_bar_count(),
-            });
-        }
         for (index, line) in lines.iter().enumerate() {
             if line.bar_count() != bar_count {
                 return Err(SongError::LinesOfDifferentLength {
@@ -1147,15 +1148,6 @@ impl Song {
                 found: clock_tracks,
             });
         }
-        let meter_control_tracks: usize = tracks
-            .iter()
-            .filter(|track: &&Track| matches!(track.kind(), TrackKind::MeterControl))
-            .count();
-        if meter_control_tracks > 1 {
-            return Err(SongError::MeterControlTracks {
-                found: meter_control_tracks,
-            });
-        }
         let voice_tracks: usize = tracks
             .iter()
             .filter(|track: &&Track| matches!(track.kind(), TrackKind::Voice { .. }))
@@ -1243,17 +1235,6 @@ pub enum SongError {
     },
     ClockAndTransportTracks {
         found: usize,
-    },
-    MeterControlTracks {
-        found: usize,
-    },
-    LineOnMeterControlTrack {
-        track_name: String,
-    },
-    BarCountNotMultipleOfPattern {
-        section_name: String,
-        bar_count: u32,
-        pattern_bar_count: usize,
     },
     TempoRampPastSectionEnd {
         bar_number: u32,
@@ -1375,24 +1356,6 @@ impl fmt::Display for SongError {
                 f,
                 "the song has {found} clock and transport tracks. It needs exactly 1: \
                  add a track with type clock_and_transport"
-            ),
-            SongError::MeterControlTracks { found } => write!(
-                f,
-                "the song has {found} meter_control tracks. It needs at most 1"
-            ),
-            SongError::LineOnMeterControlTrack { track_name } => write!(
-                f,
-                "{track_name:?} is a meter_control track: its line holds a meter pattern, e.g. \
-                 | mp [3_4 5_4] |"
-            ),
-            SongError::BarCountNotMultipleOfPattern {
-                section_name,
-                bar_count,
-                pattern_bar_count,
-            } => write!(
-                f,
-                "section {section_name:?} has {bar_count} bars, but its meter pattern is \
-                 {pattern_bar_count} bars long. The section's length must be a multiple of it"
             ),
             SongError::TempoRampPastSectionEnd {
                 bar_number,

@@ -406,11 +406,51 @@ pub fn rename_section(
 pub struct NewSection {
     pub name: String,
     pub meter: WrittenMeter,
+    /// The meters after the first of a pattern the bars take in turn
+    /// (`meter 4/4 3/4`); empty for one meter.
+    pub meter_more: Vec<TimeSignature>,
     /// `None`: the section plays in the composition's key.
     pub key: Option<Key>,
     /// `None`: the section plays at the composition's tempo.
     pub tempo_words: Option<String>,
     pub count_in: bool,
+}
+
+impl NewSection {
+    /// As written after `meter`: `3/4`, `C`, `4/4 3/4`.
+    #[must_use]
+    pub fn meter_words(&self) -> String {
+        pattern_words(self.meter, &self.meter_more)
+    }
+
+    /// The meter of bar `bar_index` (from 0) of the section's rests: the
+    /// meters in turn.
+    #[must_use]
+    pub fn meter_of_bar(&self, bar_index: usize) -> TimeSignature {
+        pattern_meter_of_bar(self.meter, &self.meter_more, bar_index)
+    }
+}
+
+/// A meter and the meters after it of a pattern, as written after
+/// `meter`: `3/4`, `C`, `4/4 3/4`.
+fn pattern_words(first: WrittenMeter, more: &[TimeSignature]) -> String {
+    std::iter::once(first.words())
+        .chain(more.iter().map(|meter: &TimeSignature| meter_words(*meter)))
+        .collect::<Vec<String>>()
+        .join(" ")
+}
+
+/// The meter of bar `bar_index` (from 0) when the bars take `first` and
+/// then `more` in turn.
+fn pattern_meter_of_bar(
+    first: WrittenMeter,
+    more: &[TimeSignature],
+    bar_index: usize,
+) -> TimeSignature {
+    match bar_index % (1 + more.len()) {
+        0 => first.meter,
+        place => more[place - 1],
+    }
 }
 
 /// The track a new section's bar of rest goes on: the lead, else the first
@@ -457,7 +497,7 @@ pub fn add_new_section(
     if new.count_in {
         header.push_str("  count-in");
     }
-    let mut settings: Vec<String> = vec![format!("meter {}", new.meter.words())];
+    let mut settings: Vec<String> = vec![format!("meter {}", new.meter_words())];
     if let Some(key) = new.key {
         settings.push(format!("key {key}"));
     }
@@ -465,8 +505,8 @@ pub fn add_new_section(
         settings.push(format!("tempo {tempo}"));
     }
     // Empty bars of rest, as many as asked for.
-    let rest: Vec<WrittenBar> = (0..bar_count.max(1))
-        .map(|_| rest_bar(new.meter.meter))
+    let rest: Vec<WrittenBar> = (0..bar_count.max(1) as usize)
+        .map(|bar_index: usize| rest_bar(new.meter_of_bar(bar_index)))
         .collect::<Result<Vec<WrittenBar>, String>>()?;
     // A bar of rest: no notes, so the spelling is not used.
     let bar_lines: Vec<String> = line_text(
@@ -528,7 +568,7 @@ fn without_setting(line: &str, keyword: &str, word_count: usize) -> Option<Strin
 
 /// Takes `keyword` and its words off the section's setting lines; a setting
 /// line left with nothing on it goes.
-fn remove_section_setting(
+pub(crate) fn remove_section_setting(
     text: &str,
     source: &SongSource,
     section_name: &str,
@@ -673,13 +713,13 @@ pub fn set_section_settings(
             new.tempo_words.as_deref(),
         )?;
     }
-    if meter_words_now.as_deref() != Some(new.meter.words().as_str()) {
+    if meter_words_now.as_deref() != Some(new.meter_words().as_str()) {
         text = set_section_meter(
             &text,
             &SongSource::read(&text),
             song,
             section_name,
-            new.meter,
+            (new.meter, &new.meter_more),
         )?;
     }
     if new.name != section_name {
@@ -829,30 +869,31 @@ pub fn holds_only_rests(section: &Section) -> bool {
     })
 }
 
-/// The section's meter, for a section that holds only rests: the meter is
-/// rewritten and every line is rewritten as the same number of bars of
-/// rest in the new meter. A section with music keeps its meter here; its
-/// bars are changed in the Section Editor.
+/// The section's meter, or pattern of meters (`meter`, then `more` in
+/// turn), for a section that holds only rests: the meter is rewritten and
+/// every line is rewritten as the same number of bars of rest in the new
+/// meters. A section with music keeps its meter here; its bars are changed
+/// in the Section Editor (B M).
 ///
 /// # Errors
 ///
-/// When the section has music, writes no meter of its own (a meter
-/// pattern), or is not played by any entry.
+/// When the section has music, writes no meter of its own, has meter
+/// marks, or is not played by any entry.
 pub fn set_section_meter(
     text: &str,
     source: &SongSource,
     song: &Song,
     section_name: &str,
-    meter: WrittenMeter,
+    (meter, more): (WrittenMeter, &[TimeSignature]),
 ) -> Result<String, String> {
     let section_source = source
         .section(section_name)
         .ok_or_else(|| format!("the song has no section \"{section_name}\""))?;
-    if section_source.meter_words.is_none() {
+    let Some(words_now) = section_source.meter_words.clone() else {
         return Err(format!(
-            "\"{section_name}\" takes its meters from a meter_control line. Change them in the Section Editor"
+            "\"{section_name}\" writes no meter. Add one, e.g. meter 4/4"
         ));
-    }
+    };
     let section: &Section = song
         .sections()
         .iter()
@@ -861,7 +902,16 @@ pub fn set_section_meter(
             format!("\"{section_name}\" plays in no entry, so its bars are not read. Give an entry repeat 1 first")
         })?;
     // 4/4 to C, or 2/2 to ¢, changes only how the meter is drawn.
-    let only_the_sign: bool = section.time_signature() == meter.meter;
+    let only_the_sign: bool = more.is_empty()
+        && section.bar_meters().is_uniform()
+        && section.time_signature() == meter.meter;
+    // Its lines are rewritten as bars of the new meters, which would lose
+    // the meter marks of its lead line.
+    if !only_the_sign && section.bar_meters().pattern_starts().len() > 1 {
+        return Err(format!(
+            "\"{section_name}\" changes meter inside. Change its meters with B M in the Section Editor (F3)"
+        ));
+    }
     if !only_the_sign && !holds_only_rests(section) {
         return Err(format!(
             "\"{section_name}\" has music written for its meter. Change its bars in the Section Editor (F3)"
@@ -869,12 +919,14 @@ pub fn set_section_meter(
     }
     let bar_count: usize = usize::try_from(section.bar_count())
         .map_err(|_| format!("\"{section_name}\" has more bars than can be counted"))?;
-    let new_words: String = meter.words();
+    let new_words: String = pattern_words(meter, more);
+    // The old meter's words (`3/4`, or `4/4 3/4`) give way to the new.
+    let words_now_count: usize = words_now.split_whitespace().count();
     let mut lines: TextLines = TextLines::of(text);
     let mut meter_written: bool = false;
     for index in &section_source.setting_indices {
         if let Some(line) = lines.lines.get(*index)
-            && let Some(changed) = replace_setting(line, "meter", 1, &new_words)
+            && let Some(changed) = replace_setting(line, "meter", words_now_count, &new_words)
         {
             lines.lines[*index] = changed;
             meter_written = true;
@@ -891,7 +943,7 @@ pub fn set_section_meter(
         return Ok(lines.joined());
     }
     let rests: Vec<WrittenBar> = (0..bar_count)
-        .map(|_| rest_bar(meter.meter))
+        .map(|bar_index: usize| rest_bar(pattern_meter_of_bar(meter, more, bar_index)))
         .collect::<Result<_, String>>()?;
     // Last line first, so the text lines of the lines above keep their
     // places when a rewritten line takes more or fewer text lines.
@@ -949,6 +1001,7 @@ mod tests {
         let mut settings: NewSection = NewSection {
             name: String::from("Bridge"),
             meter: WrittenMeter::numbers(TimeSignature::new(3, 4).unwrap()),
+            meter_more: Vec::new(),
             key: Some(key(NoteLetter::C, Accidental::Natural, Mode::Major)),
             tempo_words: Some(String::from("90 beats/min")),
             count_in: false,
@@ -1055,6 +1108,7 @@ mod tests {
         let intro = |count_in: bool| NewSection {
             name: String::from("Intro"),
             meter: WrittenMeter::numbers(TimeSignature::new(4, 4).unwrap()),
+            meter_more: Vec::new(),
             key: (!count_in).then(|| key(NoteLetter::G, Accidental::Natural, Mode::Major)),
             tempo_words: None,
             count_in,
@@ -1176,6 +1230,7 @@ mod tests {
         let new: NewSection = NewSection {
             name: String::from("Outro"),
             meter: WrittenMeter::numbers(TimeSignature::new(6, 8).unwrap()),
+            meter_more: Vec::new(),
             // Major, as the key line above the new entry (E major) is.
             key: Some(key(NoteLetter::E, Accidental::Natural, Mode::Major)),
             tempo_words: Some(String::from("72.5 beats/min")),
@@ -1193,7 +1248,10 @@ mod tests {
             &added_source,
             &added_song,
             "Outro",
-            WrittenMeter::numbers(TimeSignature::new(5, 4).unwrap()),
+            (
+                WrittenMeter::numbers(TimeSignature::new(5, 4).unwrap()),
+                &[],
+            ),
         )
         .unwrap();
         assert!(remetered.contains("  meter 5/4  key E major"));
@@ -1202,6 +1260,30 @@ mod tests {
             "{remetered}"
         );
         reads(&remetered);
+        // A pattern while it rests: 4/4 then 3/4 in turn, the old words
+        // replaced, each bar's rest in its own meter.
+        let patterned: String = set_section_meter(
+            &remetered,
+            &SongSource::read(&remetered),
+            &reads(&remetered),
+            "Outro",
+            (
+                WrittenMeter::numbers(TimeSignature::new(4, 4).unwrap()),
+                &[TimeSignature::new(3, 4).unwrap()],
+            ),
+        )
+        .unwrap();
+        assert!(
+            patterned.contains("  meter 4/4 3/4  key E major"),
+            "{patterned}"
+        );
+        let patterned_song: Song = reads(&patterned);
+        let outro: &Section = patterned_song
+            .sections()
+            .iter()
+            .find(|section: &&Section| section.name() == "Outro")
+            .unwrap();
+        assert_eq!(outro.time_signature(), TimeSignature::new(4, 4).unwrap());
         // The Riff has music, so its meter stays.
         assert!(
             set_section_meter(
@@ -1209,7 +1291,10 @@ mod tests {
                 &source,
                 &song,
                 "Riff",
-                WrittenMeter::numbers(TimeSignature::new(3, 4).unwrap())
+                (
+                    WrittenMeter::numbers(TimeSignature::new(3, 4).unwrap()),
+                    &[]
+                )
             )
             .is_err()
         );

@@ -282,11 +282,6 @@ fn section_lines<'a>(
             .iter()
             .find(|track: &&Track| track.name() == line_source.track_name)
             .ok_or_else(|| format!("no track \"{}\"", line_source.track_name))?;
-        if matches!(track.kind(), TrackKind::MeterControl) {
-            return Err(String::from(
-                "this section has a meter_control line; its bars are edited as text",
-            ));
-        }
         let role: LineRole = role_of(line_source, track)?;
         let parts: Vec<PartInText> = parts_of(text, line_source);
         let layout: LinePlaces = bar_layout(&bars_texts(&parts))?;
@@ -335,7 +330,7 @@ fn rest_bar_text(meter: TimeSignature) -> Result<String, String> {
 ///
 /// # Errors
 ///
-/// When the section's bars differ in meter, a bar is inside repeat signs
+/// When a bar would not fill its meter, a bar is inside repeat signs
 /// where that is not allowed, the lines' repeat signs differ, or the text
 /// would not read back as changed.
 pub fn change_section_bars(
@@ -345,18 +340,23 @@ pub fn change_section_bars(
     section: &Section,
     change: BarChange,
 ) -> Result<String, String> {
-    if !section.bar_meters().is_uniform() {
-        return Err(String::from(
-            "this section's bars change meter; its bars are edited as text",
-        ));
-    }
     let written: &SectionSource = source
         .section(section.name())
         .ok_or_else(|| format!("could not find section \"{}\" in the text", section.name()))?;
     let lines: Vec<SectionLine> = section_lines(song, text, section, written)?;
-    // Every bar has one meter here: a section whose meters change is refused
-    // above.
-    let meter: TimeSignature = section.bar_meters().meter_of_bar(0);
+    // The meter of a new bar of rests: the meter in force where it goes. A
+    // meter mark stays with the bar it starts, so a bar put before bar `at`
+    // takes the meter of the bar before that. Only an insert writes a new
+    // bar; a change that leaves a bar not filling its meter is refused when
+    // the song is read back (`check_section`).
+    let meter: TimeSignature = match change {
+        BarChange::Insert { at, after, .. } => {
+            section
+                .bar_meters()
+                .meter_of_bar(if after { at } else { at.saturating_sub(1) })
+        }
+        _ => section.bar_meters().first(),
+    };
     let group: Option<GroupSpan> = match change {
         BarChange::RepeatOff { at } | BarChange::RepeatPlays { at, .. } => {
             Some(same_group_in_every_line(&lines, at)?)

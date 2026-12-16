@@ -12,7 +12,7 @@ use crate::strip_layout::{ScreenRect, TEXT_CAP_HEIGHT_EMS};
 use composer::arrange_editor::ArrangeTarget;
 use composer::library::LibraryTab;
 use composer::repair::RepairTarget;
-use composer::session::{DynamicsTarget, Mode};
+use composer::session::{DynamicsTarget, MeterRow, Mode};
 use composer::shell::ShellTarget;
 
 /// What a click on a region asks for. The app turns it into a command.
@@ -45,6 +45,8 @@ pub enum HitTarget {
     LineForm(usize),
     /// A choice or button of F3's dynamics dialog (B Y).
     Dynamics(DynamicsTarget),
+    /// A button of F3's meter dialog (B M).
+    Meter(MeterRow),
     /// The menu bar, a menu's items, or a dialog.
     Shell(ShellTarget),
     /// The repair screen's list and buttons.
@@ -81,8 +83,21 @@ pub struct Frame {
     /// under it (the GPU draws all lines, then all glyphs, of a layer).
     pub overlay_lines: Vec<LineInstance>,
     pub overlay_glyphs: Vec<GlyphInstance>,
+    /// Drawn after the overlay, so the message list covers a dialog under
+    /// it, its text included.
+    pub top_lines: Vec<LineInstance>,
+    pub top_glyphs: Vec<GlyphInstance>,
     /// Later regions lie on top of earlier ones.
     pub hits: Vec<Hit>,
+}
+
+/// Which layer drawing lands on: each is drawn whole, lines then glyphs,
+/// over the one before.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Layer {
+    Base,
+    Overlay,
+    Top,
 }
 
 impl Frame {
@@ -104,8 +119,10 @@ pub struct Canvas<'a> {
     pub glyphs: Vec<GlyphInstance>,
     overlay_lines: Vec<LineInstance>,
     overlay_glyphs: Vec<GlyphInstance>,
-    /// Whether drawing now goes to the overlay layer.
-    in_overlay: bool,
+    top_lines: Vec<LineInstance>,
+    top_glyphs: Vec<GlyphInstance>,
+    /// The layer drawing now goes to.
+    layer: Layer,
     pub hits: Vec<Hit>,
 }
 
@@ -141,7 +158,9 @@ impl<'a> Canvas<'a> {
             glyphs: Vec::new(),
             overlay_lines: Vec::new(),
             overlay_glyphs: Vec::new(),
-            in_overlay: false,
+            top_lines: Vec::new(),
+            top_glyphs: Vec::new(),
+            layer: Layer::Base,
             hits: Vec::new(),
         }
     }
@@ -149,22 +168,28 @@ impl<'a> Canvas<'a> {
     /// From here on, everything drawn lands on top of what was drawn so far,
     /// text included.
     pub fn begin_overlay(&mut self) {
-        self.in_overlay = true;
+        self.layer = Layer::Overlay;
+    }
+
+    /// From here on, everything drawn lands on top of the overlay too, text
+    /// included: for the message list, over any dialog.
+    pub fn begin_top(&mut self) {
+        self.layer = Layer::Top;
     }
 
     fn line_layer(&mut self) -> &mut Vec<LineInstance> {
-        if self.in_overlay {
-            &mut self.overlay_lines
-        } else {
-            &mut self.lines
+        match self.layer {
+            Layer::Base => &mut self.lines,
+            Layer::Overlay => &mut self.overlay_lines,
+            Layer::Top => &mut self.top_lines,
         }
     }
 
     fn glyph_layer(&mut self) -> &mut Vec<GlyphInstance> {
-        if self.in_overlay {
-            &mut self.overlay_glyphs
-        } else {
-            &mut self.glyphs
+        match self.layer {
+            Layer::Base => &mut self.glyphs,
+            Layer::Overlay => &mut self.overlay_glyphs,
+            Layer::Top => &mut self.top_glyphs,
         }
     }
 
@@ -175,6 +200,8 @@ impl<'a> Canvas<'a> {
             glyphs: self.glyphs,
             overlay_lines: self.overlay_lines,
             overlay_glyphs: self.overlay_glyphs,
+            top_lines: self.top_lines,
+            top_glyphs: self.top_glyphs,
             hits: self.hits,
         }
     }

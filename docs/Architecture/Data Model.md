@@ -1,5 +1,9 @@
 # Live Lead Sheet — Data Model
 
+Revision 11 — 16 Dec 2026 (a section's meter and a meter mark may be a meter pattern, several meters the bars take in turn; a meter mark has no beat grouping)
+
+Revision 10 — 16 Dec 2026 (a meter mark on the lead line in place of the meter control track and its Meter Pattern)
+
 Revision 9 — 14 Dec 2026 (tempos are written in beats/min only)
 
 Revision 8 — 13 Dec 2026 (`meter C` and `meter CC` for common and cut time)
@@ -34,8 +38,8 @@ Song
     └── Line                    (1..n)
         └── Bar                 (1..n)
             ├── Repeat Group    (0..n, spans bars)
-            ├── Tempo Mark      (0..1)
-            ├── Meter Pattern   (meter control line only)
+            ├── Meter Mark      (0..1, lead line)
+            ├── Tempo Mark      (0..1, lead line)
             ├── Element         (1..n)
             └── Function Group  (0..n, holds Elements)
 
@@ -75,7 +79,7 @@ follow in 1.2.1 to 1.2.6.
 | Attribute | Formal name | Purpose | Values | Required |
 |---|---|---|---|---|
 | Name | `track "Name"` | Unique in the song; referred to by lines and by the studio. | Quoted text | Yes |
-| Type | `type` | What the track can do, and so what its receiving device must do. | `poly_voice`, `mono_voice`, `clock_and_transport`, `cue_control`, `meter_control` | Yes |
+| Type | `type` | What the track can do, and so what its receiving device must do. | `poly_voice`, `mono_voice`, `clock_and_transport`, `cue_control` | Yes |
 | Order | (position in the file) | The order the tracks are rendered on screen. | — | — |
 
 Exactly one track is `clock_and_transport`.
@@ -123,11 +127,6 @@ One named message and where it goes.
 | Name | `cue "Name"` | Referred to by the cue placement line. | Quoted text | Yes |
 | Destination | `destination "Name"` or `destination track "Name"` | Where the message goes: a studio Destination, or a voice track's own port and channel. | Destination name, or voice track name | Yes |
 | Message | `note n velocity v`, `cc n value v`, `program n`, `start`, `stop`, `continue` | What is sent. | note 0–127, velocity 1–127, controller 0–127, value 0–127, program 0–127 | Yes |
-
-#### 1.2.6 Meter control track (`meter_control`)
-
-Carries each section's repeating meter pattern. Sends no MIDI. No
-attributes beyond the Track's.
 
 #### Deferred types
 
@@ -196,7 +195,7 @@ entry names it.
 | Name | `section "Name"` | Unique in the song; named by entries. | Quoted text | Yes |
 | Count-in | `count-in` | Marks the count-in, played before the music. | Present or absent; 1 or 2 bars; first played section only | No |
 | Section Key | `key` | The key the section is composed in; its numerals name chords in it. | Key (1.14) | Yes, except the count-in, which takes the Song Composition Key |
-| Meter | `meter` | The meter of every bar. | Meter (1.14) | Yes, unless a meter control line is given |
+| Meter | `meter` | The meter of the first bar, and of every bar until a meter mark; several meters, in figures, are a pattern the bars take in turn (`meter 4/4 3/4`). | Meter (1.14) | Yes |
 | Beat grouping | `grouping` | How an irregular bar is grouped, for the eye: the count shown and beaming. It plays no accent. | `2+2+3`, `3+2`, … | No; beat and pulse identical |
 | Tempo | `tempo` | The section's own tempo; it plays where an entry asks for it (`use_section_tempo_default`). | Tempo (1.14) | No |
 | Lines | `line` | The section's music, one line per track and role. | Line (1.7) | Yes |
@@ -223,7 +222,6 @@ One track's music in one section.
 | Sample source line | Voice | Chords or notes with no lengths, sharing each bar evenly. |
 | Dynamics line | Voice | Dynamics marks with lengths; one per track, covering all its layers. |
 | Cue placement line | Cue control | Cue names with lengths. |
-| Meter control line | Meter control | One Meter Pattern for the whole section. |
 
 ### 1.8 Bar
 
@@ -233,6 +231,7 @@ its meter. A bar written `%` plays the bar before it again.
 | Attribute | Formal name | Purpose | Values | Required |
 |---|---|---|---|---|
 | Elements | (written in order) | The notes and rests of the bar. | Element (1.12), Function Group (1.13) | Yes, unless the bar is `%` |
+| Meter mark | `meter …` at the bar's start, before a tempo mark | A meter change from this bar. | Meter Mark (1.11); lead track, voice layer 1 only; not the section's first bar | No |
 | Tempo mark | `tempo …` at the bar's start | A tempo change from this bar. | Tempo Mark (1.10); lead track, voice layer 1 only | No |
 | Repeat group | `\|%n`, `%\|` | Opens or closes a group of bars played again. | Repeat Group (1.9) | No |
 | Bar again | `%`, alone in the bar | Plays the bar before it again, as the one-bar repeat sign. | Not in a section's first bar, nor the first bar inside or after a repeat group | No |
@@ -257,15 +256,16 @@ A tempo change inside a section, written on the lead line.
 | Ramp target | `ramp_to n beats/min` | The tempo a gradual change reaches. | Tempo (1.14) | No |
 | Ramp length | `n_bars` | How many bars the ramp takes; must end inside the section. | 1, 2, … bars | With Ramp target |
 
-### 1.11 Meter Pattern
+### 1.11 Meter Mark
 
-The repeating meters of a section, on its meter control line.
+A meter change inside a section, written on the lead line. It holds until
+the next meter mark or the end of the section; inside a repeat group, to
+the group's last bar at most. A mark with several meters is a meter
+pattern: the bars from this one take the meters in turn.
 
 | Attribute | Formal name | Purpose | Values | Required |
 |---|---|---|---|---|
-| Meters | `mp [3_4 5_4 …]` | The meter of each bar in turn, repeated over the section. | Meters with one beat; one denominator; compound not mixed with simple | Yes |
-
-The section's bar count is a multiple of the pattern's.
+| Meter | `meter` | The meter from this bar, or the meters the bars take in turn. | Meter (1.14), any beat; several in figures for a pattern (`4/4 3/4`) | Yes |
 
 ### 1.12 Element
 

@@ -215,6 +215,7 @@ fn operator_key(operator: Operator, code: KeyCode, shift: bool) -> Option<Comman
             KeyCode::KeyR => Some(Command::BassFromRoots),
             KeyCode::KeyT => Some(Command::OpenTempoMark),
             KeyCode::KeyY => Some(Command::OpenDynamics),
+            KeyCode::KeyM => Some(Command::OpenMeter),
             // + with or without Shift, as F1's plays.
             KeyCode::Equal | KeyCode::NumpadAdd => Some(Command::RepeatGroupPlays(1)),
             KeyCode::Minus | KeyCode::NumpadSubtract => Some(Command::RepeatGroupPlays(-1)),
@@ -335,6 +336,10 @@ fn section_editor_key(code: KeyCode, shift: bool, control: bool, alt: bool) -> O
         }),
         KeyCode::KeyO => Some(Command::OctaveAnnotation),
         KeyCode::KeyE => Some(Command::EditAsText),
+        // The section's lines: a menu of the lines it can take, and the
+        // selected line removed.
+        KeyCode::Insert => Some(Command::OpenLineMenu),
+        KeyCode::Delete => Some(Command::DeleteLine),
         KeyCode::KeyT => Some(Command::OpenSectionTempo),
         KeyCode::KeyK => Some(Command::AskSectionKey),
         _ => None,
@@ -624,9 +629,15 @@ mod tests {
             command_for(&f3, KeyCode::KeyD, NONE),
             Some(Command::DeleteNotes { backspace: false })
         );
-        // Ins and Delete are kept for lines; I no longer copies a note.
-        assert_eq!(command_for(&f3, KeyCode::Delete, NONE), None);
-        assert_eq!(command_for(&f3, KeyCode::Insert, NONE), None);
+        // Ins and Delete insert and delete lines; I no longer copies a note.
+        assert_eq!(
+            command_for(&f3, KeyCode::Delete, NONE),
+            Some(Command::DeleteLine)
+        );
+        assert_eq!(
+            command_for(&f3, KeyCode::Insert, NONE),
+            Some(Command::OpenLineMenu)
+        );
         assert_eq!(command_for(&f3, KeyCode::KeyI, NONE), None);
     }
 
@@ -790,6 +801,23 @@ mod tests {
         );
         press(&mut session, KeyCode::Escape, NONE);
         assert!(session.dynamics_dialog().is_none());
+    }
+
+    #[test]
+    fn b_m_opens_the_meter_dialog_which_takes_the_arrows() {
+        let mut session: Session = session_in(Mode::SectionEditor);
+        press(&mut session, KeyCode::KeyB, NONE);
+        assert_eq!(
+            press(&mut session, KeyCode::KeyM, NONE),
+            Some(Command::OpenMeter)
+        );
+        assert!(session.meter_dialog().is_some(), "{:?}", session.message());
+        assert_eq!(
+            command_for(&session, KeyCode::ArrowUp, NONE),
+            Some(Command::Up)
+        );
+        press(&mut session, KeyCode::Escape, NONE);
+        assert!(session.meter_dialog().is_none());
     }
 
     #[test]

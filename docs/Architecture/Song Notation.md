@@ -1,5 +1,9 @@
 # Live Lead Sheet — Song Notation
 
+Revision 58 — 16 Dec 2026 (meter patterns: a section's `meter` or a meter mark may name several meters the bars take in turn; a meter mark takes no beat grouping)
+
+Revision 57 — 16 Dec 2026 (meter marks on the lead line in place of the `meter_control` track and its pattern; a section's meters may mix beats)
+
 Revision 56 — 14 Dec 2026 (repeat signs play the bars at least twice: `|%` for twice; `|%0` and `|%1` refused)
 
 Revision 55 — 14 Dec 2026 (how the song is rendered and edited on screen is left to the Experience Functional Specification: key signatures, meter signs, tempo marks and ramps, cues, the editor's keys)
@@ -108,9 +112,9 @@ can start from the chords' roots. Its result is written into the song.
   legato, may apply on any sounding element. How hard an accent plays
   is set per device in the studio configuration, not in the song.
 - **Cues are written in rhythm notation** so the author never
-  counts bars including repeats. A meter pattern is a `meter_control` line of
-  the section, and a tempo change is a mark on the lead line (section 5,
-  "Meter Control" and "Tempo marks on the lead line").
+  counts bars including repeats. A meter change and a tempo change are
+  marks on the lead line (section 5, "Meter marks on the lead line" and
+  "Tempo marks on the lead line").
 - **What an element plays comes first, then its length** 
   `Eb4:sx`, `I:q`, `r:h`. Every element writes its length and its colon;
   nothing is carried from the element before, so what is written is what
@@ -661,7 +665,7 @@ and so what a receiving device must be able to do.
 | `clock_and_transport` | Timing Clock from Play to Stop, and Stop. Exactly one per song. Its output has a port but no channel, because Timing Clock, Start, Continue, Stop and Song Position Pointer carry no channel. | Yes |
 | `cue_control` | Phrase cues, placed in rhythm notation (below). | Yes |
 | `tempo_control` | Not a track type: a tempo change inside a section is a tempo mark on the lead line (below, "Tempo marks on the lead line"). The loader refuses this type. | No |
-| `meter_control` | A repeating meter pattern for a section, written as `mp` (below). | Yes |
+| `meter_control` | Not a track type: a meter change inside a section is a meter mark on the lead line (below, "Meter marks on the lead line"). The loader refuses this type. | No |
 | `musician_voice` | A part composed for a person to read and play, in the clef of that instrument. Sends no MIDI; drawn on its own staff, with marks as interpretation. | Deferred (Jim, 15 Nov 2026). It is written in the `.song` file and rendered; in the visual player it is a first-class track that can be focused and shown with a play head. The display details are settled with the UI. |
 | `automation_control` | Continuous curves sent as controllers (a filter sweep, a crescendo on a VCA). | Deferred (Jim, 15 Nov 2026) |
 
@@ -791,7 +795,7 @@ Section names are unique. A section plays only when the song's
 name is read and checked but never plays. A key change happens at a
 section boundary.
 
-A section's meter may follow a repeating pattern (`meter_control`), and its tempo may change at a bar (tempo marks on the lead line);see the below.
+A section's meter and tempo may change at a bar (meter marks and tempo marks on the lead line); see below.
 
 - **Section length** is the number of bars in its lines. In V1 all lines
   in a section, voice layers included, have the same number of bars, and a track with no line in a
@@ -951,7 +955,7 @@ A section's meter may follow a repeating pattern (`meter_control`), and its temp
   except the count-in writes its own `key`:
   its notes are composed in that key and its numerals name chords in it.
   A section must write its own
-  `meter` (or have a `meter_control` line): it never takes the meter of
+  `meter`, the meter of its first bar: it never takes the meter of
   the section played before it, so it can be edited without knowing the
   order of play. A section with no meter is refused.
 - A count-in section writes no key: it takes the song's key, the key
@@ -1179,48 +1183,55 @@ track "Cues"
 - A cue whose destination is `track "Keys"` goes to that voice track's own
   port and channel (EFS-4.3, D-10).
 
-### Meter Control and Tempo Control inside a section
+### Meter and tempo changes inside a section
 
+**Meter marks on the lead line**
 
-**Meter Control**
+- A meter change inside a section is written on the lead track's line, in
+  the bar where it starts, as a tempo mark is. There is no meter track.
+- A bar starts with `meter 5/4` before its first element, taking the same
+  meter words as a section's `meter` (`meter C`, `meter 4/4 3/4`), but no
+  beat grouping: `| meter 5/4 I:w I:q |`. A grouping on a mark is an
+  error. With a tempo mark in the same bar, the meter
+  mark comes first: `| meter 3/4 tempo 90 beats/min I:h. |`.
+- The meter applies from the start of that bar and holds until the next
+  meter mark or the end of the section. The section's first bar has the
+  section's `meter`; a mark there is an error.
+- Inside repeat signs, a mark holds to the repeat's last bar at most: the
+  bars after the repeat have the meter in force before the repeat, unless
+  they carry a mark of their own.
+- **Meter patterns.** A section's `meter`, or a meter mark, may name
+  several meters: the bars take them in turn, the first meter in the first
+  bar, the second in the next, and so on, starting again after the last.
+  `meter 4/4 3/4` in a section makes its bars 4/4, 3/4, 4/4, 3/4, …;
+  `| I:w | meter 4/4 3/4 V:w | IV:h. | I:w |` makes bars 2 to 4 4/4, 3/4,
+  4/4. A pattern is written in figures, not C or CC, and holds as a single
+  meter does: to the next meter mark or the end of the section, and inside
+  repeat signs to the repeat's last bar at most. The time signatures of a
+  pattern are drawn once, side by side, where it starts.
+- A section's meters may be any meters: 4/4 with a bar of 7/8, 3/4 with a
+  bar of 6/8. The tempo counts the beat of the section's `meter`, so that
+  beat keeps its length in every bar: at ♩ = 120 a bar of 7/8 lasts 3.5
+  quarter notes.
+- A bar holds at most one meter mark. Only the first voice layer of the
+  lead track takes meter marks; a mark on any other line or layer is an
+  error, and so is a mark in a section that has no lead line.
+- Every line of the section fills each bar exactly as the bar's meter
+  requires. A bar has one meter, and every line of the section agrees on
+  it.
 
-- `meter_control` is a track type. Its line in a section gives the repeating meter
-  pattern for the entire section.
-- `mp` means "meter pattern". 
-- a section carries one of: 
-   A) a meter declared in the section,
-   B) a meter_control line.
-- `| mp [3_4 5_4 4_4] |` is a pattern of three bars that  applies to the entire section.
-- There is only one `meter_control` line per section, and it applies to every line
-  that carries rhythm marks.
-- Every meter in the pattern has the same beat.
-- The denominators are the same, and a compound meter (6_8, 9_8, 12_8) is not mixed with one
-  that is not.
-- The tempo counts that beat, so beats per minute is the same in every bar of the
-  pattern. The numerator says how many beats a bar holds.
-- The number of bars in the section is a multiple of the number of bars in the
-  pattern. `[3_4 4_4]` fits a section of 2, 4, 6 bars and so on; any other length
-  is an error.
+  Example: a section of four bars in 3/4 whose second and fourth bars are
+  5/4:
 
-- Every other line of the section fills each bar exactly as the bar's meter
-  requires. A bar has one meter, and every line of the section agrees on it.
+      line "Keys"  | I:h. | meter 5/4 IV:w IV:q | meter 3/4 V:h. | meter 5/4 I:w I:q |
 
-  Example: a section of four bars whose meter_control line is
+  This Bass line is refused:
 
-      line "Meter"  | mp [3_4 5_4] |
+      line "Bass"  | C2:h. | F2:w | G2:h. | C2:w C2:q |
 
-  The bars are 3/4, 5/4, 3/4, 5/4, and every line is written to match:
-
-      line "Keys"  | I:h. | IV:w IV:q | V:h. | I:w I:q |
-
-  This Keys line is refused:
-
-      line "Keys"  | I:h. | IV:w | V:h. | I:w I:q |
-
-  Bar 2 is 5/4 and holds a whole note, so the line is short by a quarter note.
-
-  The same holds for every other line of the section: the Bass line, the
-  dynamics line, a sample source and any further voice layer.
+  Bar 2 is 5/4 and holds a whole note, so the line is short by a quarter
+  note. The same holds for every other line of the section: the dynamics
+  line, a sample source and any further voice layer.
 
 **Tempo marks on the lead line**
 
@@ -1235,12 +1246,11 @@ track "Cues"
   bar is reached, as on the first play.
 - A section's marks affect that section only: the next entry plays at the
   composition's tempo, not at the tempo in force at the end of the section.
-- A bar holds at most one mark.
+- A bar holds at most one tempo mark.
 - Only the first voice layer of the lead track takes marks. A mark on any other
   line or layer is an error, and so is a mark in a section that has no lead line.
-- The beat is the beat of the section's meter, as for `tempo`. Every bar of a
-  section has the same beat, so the tempo in beats per minute is the same in
-  every bar of a `meter_control` pattern.
+- The beat is the beat of the section's `meter`, as for `tempo`, in every
+  bar of the section, whatever meter marks it has.
 - A tempo mark is the metronome mark of standard notation: the beat's
   note = the tempo (♩ = 130, or ♩. = 90 in 6/8).
 

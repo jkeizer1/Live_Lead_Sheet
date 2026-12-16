@@ -16,6 +16,7 @@ use vocabulary::tempo_mark::TempoMark;
 use crate::bar_again::{BarAgainCarry, check_bars_again, write_out_bars_again};
 use crate::contents_text::{NoteReading, parse_voice_contents};
 use crate::length_words::describe_place_in_bars;
+use crate::meter_mark_text::take_meter_marks;
 use crate::repeat_signs::write_out_repeat_signs;
 use crate::rhythm_bar::{
     BarElement, BarNotation, LineCarry, parse_bars, parse_song_fragment, parse_source_bars,
@@ -72,7 +73,10 @@ pub fn build_line(
         let written_out: String = write_out_repeat_signs(part.text).map_err(at_part)?;
         // A `%` bar needs a bar before it, which the signs decide.
         check_bars_again(part.text, bars.len(), &mut bar_again).map_err(at_part)?;
-        // A bar may start with a tempo mark; the bar parser reads what is left.
+        // A bar may start with a meter mark, then a tempo mark; the meters
+        // were read before the lines, and the bar parser reads what is left.
+        let written_out: String =
+            take_meter_marks(&written_out, bars.len(), takes_tempo_marks).map_err(at_part)?;
         let (written_out, part_marks): (String, Vec<TempoMark>) = take_tempo_marks(
             &written_out,
             bars.len(),
@@ -146,7 +150,9 @@ pub fn build_line(
             elements.push(
                 LineElement::new(element, contents)
                     .map(|line_element: LineElement| {
-                        line_element.with_octave_shift_octaves(placed.octave_shift_octaves)
+                        line_element
+                            .with_octave_shift_octaves(placed.octave_shift_octaves)
+                            .with_octave_sign_written(placed.octave_sign_written)
                     })
                     .map_err(|error| at(describe_song_error(&error, &bar_meters)))?,
             );
@@ -198,7 +204,9 @@ pub fn fragment_elements(
             .map_err(|error| error.to_string())?;
             LineElement::new(element, contents)
                 .map(|line_element: LineElement| {
-                    line_element.with_octave_shift_octaves(placed.octave_shift_octaves)
+                    line_element
+                        .with_octave_shift_octaves(placed.octave_shift_octaves)
+                        .with_octave_sign_written(placed.octave_sign_written)
                 })
                 .map_err(|error| error.to_string())
         })
@@ -333,7 +341,7 @@ fn contents_of(
             "a / cannot stand on a cue track. Name each cue, e.g. \"Start SQ-1\":w",
         )),
         // A clock track with anything is refused later, for the whole line.
-        (TrackKind::ClockAndTransport | TrackKind::MeterControl, _) => Ok(None),
+        (TrackKind::ClockAndTransport, _) => Ok(None),
     }
 }
 

@@ -513,12 +513,12 @@ fn a_bass_bar_is_composed_from_its_rests() {
         "{}",
         bass(&session)
     );
-    // 8 keeps the dot: a dotted eighth, the time back to the end.
+    // 8 composes an eighth note with no dot, the time back to the end.
     session.handle(Command::Length(LengthKey::Value(BaseValue::Eighth)));
     expect_done(&session);
-    // A sixteenth rest finishes beat 2, a half rest takes beats 3 and 4.
+    // An eighth rest finishes beat 2, a half rest takes beats 3 and 4.
     assert!(
-        bass(&session).ends_with("| C2:q D2:e. r:sx r:h |"),
+        bass(&session).ends_with("| C2:q D2:e r:e r:h |"),
         "{}",
         bass(&session)
     );
@@ -527,7 +527,7 @@ fn a_bass_bar_is_composed_from_its_rests() {
     session.handle(Command::DeleteNotes { backspace: false });
     expect_done(&session);
     assert!(
-        bass(&session).ends_with("| D2:e. r:sx r:q r:h |"),
+        bass(&session).ends_with("| D2:e r:e r:q r:h |"),
         "{}",
         bass(&session)
     );
@@ -537,7 +537,7 @@ fn a_bass_bar_is_composed_from_its_rests() {
     session.handle(Command::DeleteNotes { backspace: false });
     expect_done(&session);
     assert!(
-        bass(&session).ends_with("| D2:e. r:sx r:q r:h |"),
+        bass(&session).ends_with("| D2:e r:e r:q r:h |"),
         "{}",
         bass(&session)
     );

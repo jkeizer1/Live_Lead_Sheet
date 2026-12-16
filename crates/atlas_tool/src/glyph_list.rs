@@ -42,7 +42,7 @@ pub struct MusicGlyph {
 /// time-signature digits, the repeat dots, the one-bar repeat sign, the
 /// accent, staccato and marcato marks, the metronome notes, and the
 /// dynamics levels.
-pub const MUSIC_GLYPHS: [MusicGlyph; 60] = [
+pub const MUSIC_GLYPHS: [MusicGlyph; 64] = [
     MusicGlyph {
         smufl_name: "gClef",
         codepoint: '\u{E050}',
@@ -295,6 +295,24 @@ pub const MUSIC_GLYPHS: [MusicGlyph; 60] = [
         smufl_name: "dynamicFF",
         codepoint: '\u{E52F}',
     },
+    // The octave signs' labels (SMuFL, "Octaves", U+E510 to U+E51F): 8va
+    // and 15ma above the staff, 8vb and 15mb below it.
+    MusicGlyph {
+        smufl_name: "ottavaAlta",
+        codepoint: '\u{E511}',
+    },
+    MusicGlyph {
+        smufl_name: "ottavaBassaVb",
+        codepoint: '\u{E51C}',
+    },
+    MusicGlyph {
+        smufl_name: "quindicesimaAlta",
+        codepoint: '\u{E515}',
+    },
+    MusicGlyph {
+        smufl_name: "quindicesimaBassaMb",
+        codepoint: '\u{E51D}',
+    },
 ];
 
 /// Text characters beyond printable ASCII: sharp, flat, natural, degree
@@ -332,6 +350,30 @@ mod tests {
                 assert_ne!(glyph.smufl_name, other.smufl_name);
                 assert_ne!(glyph.codepoint, other.codepoint);
             }
+        }
+    }
+
+    #[test]
+    fn the_octave_labels_are_the_glyphs_smufl_names() {
+        // Bravura's metadata (Bravura.json, "glyphBBoxes") gives each label's
+        // right edge in staff spaces; a staff space is a quarter of an em.
+        let font: &[u8] = include_bytes!("../../../assets/fonts/bravura/Bravura.otf");
+        let face: ttf_parser::Face<'_> = ttf_parser::Face::parse(font, 0).unwrap();
+        let units_per_staff_space: f64 = f64::from(face.units_per_em()) / 4.0;
+        for (name, right_staff_spaces) in [
+            ("ottavaAlta", 3.54),
+            ("ottavaBassaVb", 3.184),
+            ("quindicesimaAlta", 5.26),
+            ("quindicesimaBassaMb", 4.928),
+        ] {
+            let glyph: &MusicGlyph = MUSIC_GLYPHS
+                .iter()
+                .find(|glyph: &&MusicGlyph| glyph.smufl_name == name)
+                .unwrap();
+            let id: ttf_parser::GlyphId = face.glyph_index(glyph.codepoint).unwrap();
+            let right_font_units: f64 = f64::from(face.glyph_bounding_box(id).unwrap().x_max);
+            let right: f64 = right_font_units / units_per_staff_space;
+            assert!((right - right_staff_spaces).abs() < 0.01, "{name}: {right}");
         }
     }
 }

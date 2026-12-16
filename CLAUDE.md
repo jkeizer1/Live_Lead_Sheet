@@ -42,6 +42,11 @@ adapters), but do not build them.
 ## Communication Style
 
 - Be strictly objective, technical, and neutral.
+- Say what a thing does in plain, literal terms: the input and the result.
+  Never use a figure of speech or a reference the reader must guess at ("the value printed on it"). 
+  Write "4 makes the selected note a quarter note, with no dot." 
+  If a phrase leaves the reader to work out what it  points at, rewrite it.
+  Do NOT overuse "it" everywhere leaving the item "it" references vague or unclear; name the object.
 - Never critique my memory, assumptions, intent, or understanding (e.g., never say "you're misremembering", "your memory is wrong", or "you misunderstood").
 - When correcting a discrepancy or differing interpretation, state only the factual/code state directly (e.g., "In `foo.rs`, line 42 does X" instead of "You recalled X incorrectly").
 - Avoid patronizing, lecturing, or defensive phrasing.
@@ -97,15 +102,15 @@ adapters), but do not build them.
   placeholders, not in Jim's project. Ignore them; never report them.
 - **Stay inside this folder.** Do not read, write, move or delete
   anything outside the project, except what `cargo` itself needs.
+- **Jim approves any to-do list or inventory item as done.**
 - **Jim runs the program.** Build and run tests yourself; when the
   windowed program or MIDI output must be tried, tell Jim the exact
   command (`cargo run ...`) and what to look for.
 - Work in small steps; say what you are about to change before changing it.
-- **Answers:** answer each of Jim's questions directly and in order, in
-  connected prose that gives the reasoning and enough context to be
-  understood without rereading the documents. Be as long as that takes
-  and no longer. Check the documentation before disputing a fact Jim
-  states.
+- **Answers:** short. Answer first, in one or two sentences. Add only the
+  facts Jim needs to act. No restating his question, no recap, no options
+  he did not ask for. Ask at most one question. Check the documentation
+  before disputing a fact Jim states.
 - **Document codes in chat.** Never rely on a code (EFS-n.m, A-n, D-n,
   "step 4") alone. Say in a few words what it requires or decides, and
   add the code only as a pointer. Jim has not memorized the documents.
@@ -116,15 +121,8 @@ adapters), but do not build them.
 - **Music in musical terms.** In chat, explain rhythm and harmony in
   bars, beats and note values ("a half note on beat 2"), not ticks or
   clock times. Ticks belong in the clock document and the code.
-- **Precise, in full context.** Explain in connected prose that carries
-  the reasoning, not a series of terse points. Name the thing each time
-  ("the FH-2's tempo display", "the FH-2's clock output 5", "the MIDI
-  the FH-2 forwards to the disting NT") rather than "it" or "this" when
-  more than one thing could be meant. State a finding no wider than what
-  was observed: which device, which output or view, under which
-  conditions, observed or inferred, and what was not tested. Apply the
-  3 AM rule to answers too: clear enough for Jim to follow when tired,
-  late in a session.
+- **Name things plainly.** Name the object instead of "it" or "this".
+  State what was observed, not more.
 - Never modify `.gitignore`; ask Jim for new ignore rules. Use
   `--vcs none` with `cargo new`/`cargo init`.
 - External crate versions live only in `[workspace.dependencies]` in the

@@ -1,4 +1,4 @@
-# Canonical test song (deliberately wrong): crates/song_text/tests/meter_control_plan.rs, test `tempo_control_track`.
+# Canonical test song (deliberately wrong): crates/song_text/tests/meter_marks_plan.rs, test `tempo_control_track`.
 # A track of type tempo_control. The loader must refuse it: tempo changes are marks on the lead line.
 song "T"
 chord_numeral_standard key_dependent

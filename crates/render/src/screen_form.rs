@@ -19,13 +19,14 @@ use composer::chord_symbol::note_name_text;
 use composer::dynamics_edit::DynamicsRamp;
 use composer::key_signature::KeySignature;
 use composer::session::{
-    DynamicsDialog, DynamicsRow, DynamicsTarget, MOST_BARS_OVER, SectionTempoRow, Session,
-    TempoMarkDialog, TempoMarkRow, level_choices,
+    DynamicsDialog, DynamicsRow, DynamicsTarget, MOST_BARS_OVER, MeterRow, SectionTempoRow,
+    Session, TempoMarkDialog, TempoMarkRow, level_choices,
 };
 use composer::text_field::TextField;
 use composer::timeline::{EntryView, Timeline, TimelinePlace};
 use vocabulary::dynamics::DynamicLevel;
 use vocabulary::key::{Key, Mode};
+use vocabulary::time_signature::MeterSign;
 
 use crate::canvas::{Align, Canvas, HitTarget, rect};
 use crate::error::RenderError;
@@ -1431,8 +1432,9 @@ fn dialog_words(dialog: &ArrangeDialog) -> (String, &'static str, f32) {
             } else {
                 "Up/Down or Tab move   Enter accepts (on Key: opens the keys)   Esc cancels   Its bars are composed in F3"
             },
-            // The settings form's height, and the Bars line.
-            37.4,
+            // The settings form's height, the Bars line, and the line of
+            // meters in turn.
+            40.6,
         ),
     }
 }
@@ -1654,6 +1656,85 @@ fn draw_f3_panel(
     Ok((panel, left, width - 3.0 * unit))
 }
 
+/// F3's menu of lines (Ins) over the staff: the lines the section can take,
+/// one per row, the one under the cursor raised, and the keys that act on
+/// it.
+///
+/// # Errors
+///
+/// When the atlas lacks a glyph.
+pub fn draw_line_menu(
+    canvas: &mut Canvas<'_>,
+    area: ScreenRect,
+    unit: f32,
+    session: &Session,
+) -> Result<(), RenderError> {
+    let Some(menu) = session.line_menu() else {
+        return Ok(());
+    };
+    let row_step: f32 = 2.2 * unit;
+    let rows_units: f32 = count_as_f32(menu.lines.len()) * 2.2;
+    let (panel, left, inner_width): (ScreenRect, f32, f32) =
+        draw_f3_panel(canvas, area, unit, &menu.title(), 7.5 + rows_units)?;
+    let body_top: f32 = panel.top_y_pixels + 3.5 * unit;
+    for (index, line) in menu.lines.iter().enumerate() {
+        let row_top: f32 = body_top + count_as_f32(index) * row_step;
+        let focused: bool = index == menu.focus;
+        if focused {
+            canvas.fill(
+                rect(
+                    left - 0.5 * unit,
+                    row_top,
+                    inner_width + unit,
+                    row_step - 0.2 * unit,
+                ),
+                colors::selection_fill(),
+            );
+            canvas.frame(
+                rect(
+                    left - 0.5 * unit,
+                    row_top,
+                    inner_width + unit,
+                    row_step - 0.2 * unit,
+                ),
+                1.0,
+                colors::selection_edge(),
+            );
+        }
+        let words: String = capital_first(&line.label());
+        canvas.text(
+            &words,
+            left,
+            row_top + 1.45 * unit,
+            1.05 * unit,
+            Align::Left,
+            if focused {
+                colors::text()
+            } else {
+                colors::text_soft()
+            },
+        )?;
+    }
+    canvas.text(
+        // The atlas has no arrow characters: the keys are named.
+        "Up or Down to choose, Enter to insert, Esc to close",
+        left,
+        panel.bottom_y_pixels - 1.2 * unit,
+        0.9 * unit,
+        Align::Left,
+        colors::text_faint(),
+    )?;
+    Ok(())
+}
+
+/// `dynamics line of "Keys"` → `Dynamics line of "Keys"`.
+fn capital_first(words: &str) -> String {
+    let mut characters = words.chars();
+    characters.next().map_or_else(String::new, |first: char| {
+        first.to_uppercase().chain(characters).collect()
+    })
+}
+
 /// F3's section tempo dialog (T) over the staff: the section's own tempo,
 /// typed in place, what the selected entry plays in lighter grey, why the
 /// song refused the last Accept, and the Accept and Cancel buttons.
@@ -1848,6 +1929,151 @@ pub fn draw_dynamics_dialog(
 /// Title, four rows of choices, the written bar, the grey line, a problem
 /// line, the keys hint and the buttons.
 const DYNAMICS_DIALOG_HEIGHT_UNITS: f32 = 29.0;
+
+/// F3's meter dialog (B M) over the staff: the upper and lower figures and
+/// how the meter is written, each changed with Left and Right, the meter in
+/// force in lighter grey, why the song refused the last Accept, and the
+/// Accept, Remove and Cancel buttons.
+///
+/// # Errors
+///
+/// When the atlas lacks a glyph.
+pub fn draw_meter_dialog(
+    canvas: &mut Canvas<'_>,
+    area: ScreenRect,
+    unit: f32,
+    session: &Session,
+) -> Result<(), RenderError> {
+    let Some(dialog) = session.meter_dialog() else {
+        return Ok(());
+    };
+    let (panel, left, inner_width): (ScreenRect, f32, f32) = draw_f3_panel(
+        canvas,
+        area,
+        unit,
+        &dialog.title(),
+        METER_DIALOG_HEIGHT_UNITS,
+    )?;
+    let row_step: f32 = 2.8 * unit;
+    let body_top: f32 = panel.top_y_pixels + 3.5 * unit;
+    let sign_words: &str = match dialog.sign {
+        MeterSign::Numbers => "numbers",
+        MeterSign::Common => "C",
+        // The text font has no ¢: cut time is named.
+        MeterSign::Cut => "cut time",
+    };
+    // The pattern, the meter the figures change in brackets.
+    let pattern_words: String = dialog
+        .meters
+        .iter()
+        .enumerate()
+        .map(|(index, (upper, lower))| {
+            if index == dialog.editing && dialog.meters.len() > 1 {
+                format!("[{upper}/{lower}]")
+            } else {
+                format!("{upper}/{lower}")
+            }
+        })
+        .collect::<Vec<String>>()
+        .join("  ");
+    let (upper, lower): (u8, u8) = dialog.edited();
+    let rows: [(&str, String, MeterRow); 4] = [
+        ("Meters in turn:", pattern_words, MeterRow::Pattern),
+        ("Upper figure:", upper.to_string(), MeterRow::Upper),
+        ("Lower figure:", lower.to_string(), MeterRow::Lower),
+        ("Written as:", sign_words.to_string(), MeterRow::Sign),
+    ];
+    for (index, (label, value, row)) in rows.into_iter().enumerate() {
+        draw_value_row(
+            canvas,
+            (left, body_top + count_as_f32(index) * row_step, inner_width),
+            unit,
+            (label, &value, dialog.focus == row),
+        )?;
+    }
+    let notes_y: f32 = body_top + 4.0 * row_step + 1.65 * unit;
+    canvas.text_fitted(
+        &format!(
+            "In force now: {}   Chosen: {}",
+            dialog.in_force,
+            dialog.chosen_label()
+        ),
+        left + 0.6 * unit,
+        notes_y,
+        1.1 * unit,
+        inner_width - 0.6 * unit,
+        colors::text_faint(),
+    )?;
+    if let Some(problem) = &dialog.problem {
+        canvas.text_fitted(
+            problem,
+            left,
+            notes_y + row_step,
+            1.1 * unit,
+            inner_width,
+            colors::problem(),
+        )?;
+    }
+    let hint: &str = if dialog.focus.is_button() {
+        "Left/Right choose   Enter does it   Esc cancels"
+    } else {
+        "Up/Down row   Left/Right change   Enter accepts   Esc cancels"
+    };
+    draw_hint_and_buttons(
+        canvas,
+        hint,
+        &[
+            ("Accept", dialog.focus == MeterRow::Accept),
+            ("Add meter", dialog.focus == MeterRow::AddMeter),
+            ("Drop meter", dialog.focus == MeterRow::DropMeter),
+            ("Remove", dialog.focus == MeterRow::Remove),
+            ("Cancel", dialog.focus == MeterRow::Cancel),
+        ],
+        (left, panel.bottom_y_pixels - 3.2 * unit, inner_width),
+        unit,
+        &[
+            HitTarget::Meter(MeterRow::Accept),
+            HitTarget::Meter(MeterRow::AddMeter),
+            HitTarget::Meter(MeterRow::DropMeter),
+            HitTarget::Meter(MeterRow::Remove),
+            HitTarget::Meter(MeterRow::Cancel),
+        ],
+    )
+}
+
+/// A row of a dialog: its label, then its value in a chip, framed while the
+/// row has the cursor.
+fn draw_value_row(
+    canvas: &mut Canvas<'_>,
+    (left, top, inner_width): (f32, f32, f32),
+    unit: f32,
+    (label, value, focused): (&str, &str, bool),
+) -> Result<(), RenderError> {
+    let row_height: f32 = 2.4 * unit;
+    draw_entry_key_label(
+        canvas,
+        rect(left, top, inner_width, row_height),
+        unit,
+        label,
+        colors::text(),
+    )?;
+    let chip: ScreenRect = rect(
+        left + ENTRY_KEY_VALUE_UNITS * unit,
+        top,
+        canvas.text_width(value, 1.15 * unit) + 3.0 * unit,
+        row_height,
+    );
+    canvas.fill(chip, colors::selection_fill());
+    canvas.frame(chip, 1.0, colors::selection_edge());
+    if focused {
+        canvas.frame(chip, 2.0, colors::focus_edge());
+    }
+    canvas.text_in(value, chip, 1.15 * unit, colors::text())
+}
+
+/// Title, four rows, the grey line, a problem line, the keys hint and the
+/// buttons.
+const METER_DIALOG_HEIGHT_UNITS: f32 = 27.0;
 
 /// The Over row's choices, as many as the dialog's most bars offers.
 const BAR_COUNT_WORDS: [&str; MOST_BARS_OVER] = ["1", "2", "3", "4", "5", "6", "7", "8"];
@@ -2147,6 +2373,7 @@ fn draw_new_section(
     for field in [
         FormField::Name,
         FormField::Meter,
+        FormField::ThenMeters,
         FormField::Bars,
         FormField::Key,
         FormField::Tempo,
@@ -2160,6 +2387,7 @@ fn draw_new_section(
         let (label, height_units): (&str, f32) = match field {
             FormField::Name => ("Name", 3.2),
             FormField::Meter => ("Meter", 6.2),
+            FormField::ThenMeters => ("Then, in turn", 3.2),
             FormField::Bars => ("Bars", 3.2),
             // The field, and the key grid under it.
             FormField::Key => ("Key", 9.0),
@@ -2197,6 +2425,23 @@ fn draw_new_section(
                 draw_field(canvas, area, unit, &form.bars, focused)?;
                 canvas.text(
                     "empty bars to start with",
+                    area.right_x_pixels + unit,
+                    row_top + 1.9 * unit,
+                    1.0 * unit,
+                    Align::Left,
+                    colors::text_faint(),
+                )?;
+            }
+            FormField::ThenMeters => {
+                let area: ScreenRect = rect(field_left, row_top, 14.0 * unit, 2.8 * unit);
+                canvas.hit(area, HitTarget::Arrange(ArrangeTarget::FormField(field)));
+                draw_field(canvas, area, unit, &form.then_meters, focused)?;
+                canvas.text(
+                    if form.then_meters.text().is_empty() {
+                        "empty: one meter; e.g. 3/4 for 4/4 then 3/4"
+                    } else {
+                        "the bars take the meters in turn"
+                    },
                     area.right_x_pixels + unit,
                     row_top + 1.9 * unit,
                     1.0 * unit,

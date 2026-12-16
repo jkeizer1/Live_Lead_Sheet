@@ -1,5 +1,11 @@
 # Live Lead Sheet — Experience Functional Specification
 
+Revision 40 — 16 Dec 2026 (EFS-2.2a: meter patterns, rendered once where they start)
+
+Revision 39 — 16 Dec 2026 (a section's meter changes by meter marks on the lead line, any meter, B M; no meter control track; EFS-5.14: Ins and Delete for cue lines)
+
+Revision 38 — 16 Dec 2026 (EFS-5.14: adding and removing a section's dynamics, cue and meter control lines)
+
 Revision 37 — 14 Dec 2026 (no chord symbol over a lead bar written `| % |`)
 
 Revision 36 — 14 Dec 2026 (a bracket spans a repeated passage; its number of plays only from ×3 up)
@@ -186,14 +192,19 @@ ramp moves it in a straight line, smoothly, over a number of bars (an
 accelerando, or a ritardando at the end), and the end tempo then holds. Each
 play of a repeated section starts at the tempo its entry plays it at.
 
-**EFS-2.2a Meter inside a section.** A section's meter may change bar by
-bar, as in the common alternation of a 4/4 bar and a 5/4 bar, written as a
-repeating pattern in a `meter_control` line (Song Notation, "Meter
-Control"). A section has either a `meter` or a `meter_control` line. All the
-meters of a pattern have the same beat, and the section's length is a
-multiple of the pattern's. Bars are numbered along the song; each bar's
-beats, beat grouping and the time signature on the staff follow that bar's
-own meter, and the time signature is shown where it changes.
+**EFS-2.2a Meter inside a section.** A section's meter may change at any
+bar, to any meter, as in an alternation of 4/4 and 5/4 bars or a single bar
+of 7/8, written as a meter mark on the lead line (Song Notation, "Meter
+marks on the lead line"). A section's meter, or a meter mark, may be a
+meter pattern: several meters the bars take in turn, as 4/4 then 3/4 again
+and again. The section's tempo counts the beat of its first meter in every
+bar. Bars are numbered along the song; each bar's beats, beat grouping and
+the time signature on the staff follow that bar's own meter, and the time
+signature is shown where it changes. A pattern's time signatures are
+rendered once, side by side, where the pattern starts, not on each bar.
+The section editor changes a meter or pattern with B M, fitting the music
+already composed (Meter Change Heuristic); the new section and section
+settings forms set a section's pattern.
 
 **EFS-2.3 Tempo slider.** For practice, a slider scales the written
 tempo, as a percentage, so tempo changes between sections and inside them keep their proportions. Range 50–150 %.
@@ -336,7 +347,7 @@ CANCELLED - THERE IS NO Keywheel. THERE IS A LEAD TRACK; it is the first track c
 
 **EFS-3.8 Track types.** Each track has a type. In V1: poly voice and mono
 voice (EFS-3.2, 3.3; a beat pulse, EFS-2.6, is a mono voice), clock and
-transport, cue control (EFS-4), and meter control (a line of a section, EFS-2.2a). The clock and transport track has a port and no channel,
+transport, and cue control (EFS-4). The clock and transport track has a port and no channel,
 because Timing Clock, Start, Continue and Stop carry none; each song has
 exactly one. Deferred: a musician voice
 (a part composed for a person to read, in the clef of that instrument,
@@ -400,7 +411,7 @@ tempo (EFS-2.5).
 the first as a count-in section. For each:
 key (twelve roots, major or minor, chosen from a list; required for every
 section except the count-in, which takes the key the song starts in),
-meter, always written, with its beat grouping (or a repeating meter pattern, EFS-2.2a), and an optional tempo of its own, which an entry plays when it asks for it (EFS-2.2), with optional tempo marks on the lead line. A section is a
+meter, always written, with its beat grouping, and optional meter marks on the lead line (EFS-2.2a), and an optional tempo of its own, which an entry plays when it asks for it (EFS-2.2), with optional tempo marks on the lead line. A section is a
 definition with a unique name; it plays only when the composition names it
 (EFS-5.2b). A section the composition does not name is allowed and does not
 play. Such a section can still be opened and edited, shown as composed;
@@ -514,9 +525,8 @@ what is composed:
   selection and undo still work. The bar keys refuse there as for any
   lines whose repeat signs differ. Play is refused, naming the sections,
   until each is settled; stopping always works. Esc in the section editor
-  settles the section: in every line that has repeat signs
-  (`meter_control` lines excepted), it replaces
-  the signs with the bars written out. Nothing that plays changes, every
+  settles the section: in every line that has repeat signs, it replaces
+  the signs with the bars written out, meter and tempo marks included. Nothing that plays changes, every
   bar on the staff is then a bar of the song file, and editing and
   playing work again. Esc is an ordinary edit: unsaved until Save, and
   undo brings the signs back.
@@ -565,6 +575,25 @@ out. Zoom scales both directions together (EFS-1.12) and stops at the
 smallest size that stays legible on the screen in use. A section whose
 bars do not fit across at that size continues on the next line below, as
 in sheet music.
+
+**EFS-5.14 Adding and removing a section's lines.** In the section editor,
+the musician adds a line to the section, or removes one:
+
+- Ins opens a short menu of the cue lines the section can take: one for
+  each cue control track that has no line in the section, named by its
+  track. ↑ or ↓ picks an entry, Enter adds the line, Esc closes the menu
+  and adds nothing. A song with no cue control track is told to add one in
+  Song Settings (F6).
+- Each cue line has a row above the voice tracks that shows, for each bar
+  as played, the bar written for it. A new cue line holds a rest in every
+  bar and is written among the section's lines.
+- Delete removes the selected cue line, after asking first.
+- Delete on a voice track's only line is refused with
+  `A voice track keeps one line.`
+- A dynamics line is made and changed with B Y, and a meter with B M;
+  neither is a line Ins adds or Delete removes.
+- Adding and removing a line are ordinary edits: unsaved until Save, and
+  undone with U.
 
 ## 6. Song file and library files
 

@@ -30,6 +30,7 @@ use crate::key_signature::{key_by_fifths, transposed_key};
 use crate::library::{Libraries, LibraryRow, LibraryTab};
 use crate::message_log::SaidMessage;
 use crate::note_edits::{LengthKey, MarkKey};
+use crate::section_lines::CueLine;
 use crate::session_music::{
     Step, Target, apply_progression, apply_rhythm, bass_from_roots, cycle_accent, is_sampled,
     make_coupled, make_sampled, move_contents, move_to_chord_tones, new_section_from_progression,
@@ -45,6 +46,12 @@ mod dynamics_dialog;
 mod dynamics_tests;
 #[cfg(test)]
 mod edit_tests;
+mod line_menu;
+#[cfg(test)]
+mod line_menu_tests;
+mod meter_dialog;
+#[cfg(test)]
+mod meter_tests;
 mod note_editing;
 mod section_tempo_dialog;
 #[cfg(test)]
@@ -58,6 +65,8 @@ pub use bar_editing::Clip;
 pub use dynamics_dialog::{
     DynamicsDialog, DynamicsRow, DynamicsTarget, MOST_BARS_OVER, level_choices,
 };
+pub use line_menu::LineMenu;
+pub use meter_dialog::{MeterDialog, MeterRow};
 pub use note_editing::HeldLine;
 pub use section_tempo_dialog::{SectionTempoDialog, SectionTempoRow};
 pub use tempo_mark_dialog::{TempoMarkDialog, TempoMarkRow};
@@ -175,6 +184,19 @@ pub struct Selection {
     /// in, 1 the first. The bars are the section's, the same each time, so
     /// an edit changes every time through; this only says where to look.
     pub pass_number: u32,
+    /// Which line of the section editor is selected: the voice track's
+    /// notes, or a cue line.
+    pub line: SelectedLine,
+}
+
+/// A line of the section editor that ↑ and ↓ select.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SelectedLine {
+    /// The selected voice track's notes.
+    Notes,
+    /// The section's cue line, by its place among them
+    /// (`section_lines::cue_lines`).
+    Cue(usize),
 }
 
 impl Selection {
@@ -310,6 +332,15 @@ pub enum Command {
     OpenDynamics,
     /// A click on a choice or button of the dynamics dialog.
     DynamicsClick(DynamicsTarget),
+    /// The meter dialog for the selected bar (B M).
+    OpenMeter,
+    /// A click on a button of the meter dialog.
+    MeterClick(MeterRow),
+    /// The menu of lines the section can take (Ins in F3).
+    OpenLineMenu,
+    /// The selected line removed from the section, asking first (Delete in
+    /// F3).
+    DeleteLine,
     /// The answer to "bar 3 is over full" when leaving it: cut the notes
     /// past its end (X), or undo the changes to the bar (U).
     HeldCut,
@@ -455,6 +486,13 @@ pub struct Session {
     section_tempo: Option<SectionTempoDialog>,
     /// The dynamics dialog (B Y), while it is open.
     dynamics: Option<DynamicsDialog>,
+    /// The meter dialog (B M), while it is open.
+    meter: Option<MeterDialog>,
+    /// The menu of lines Ins can add, while it is open.
+    line_menu: Option<LineMenu>,
+    /// The line Delete asked about, so the next Delete removes it; any
+    /// other command forgets it.
+    line_delete_asked: Option<CueLine>,
 }
 
 /// A key in the Section Editor that names what the next key acts on, as
@@ -493,7 +531,7 @@ impl Operator {
     pub fn keys_text(self) -> &'static str {
         match self {
             Operator::Bars => {
-                "B:   <- -> move   I insert   D delete   \" duplicate   % repeat   + - plays   / bar again   R roots   T tempo   Y dynamics   Esc cancel"
+                "B:   <- -> move   I insert   D delete   \" duplicate   % repeat   + - plays   / bar again   R roots   T tempo   Y dynamics   M meter   Esc cancel"
             }
             Operator::Section => "S:   <- -> section   Enter settings   Esc cancel",
             Operator::InsertBar => "B I:   <- before   -> after   Home start   End end   Esc done",
@@ -562,6 +600,7 @@ impl Session {
                 element: 0,
                 last_element: 0,
                 pass_number: 1,
+                line: SelectedLine::Notes,
             },
             cursors: [0, 0],
             staff_bar_width_steps: 0,
@@ -584,6 +623,9 @@ impl Session {
             tempo_mark: None,
             section_tempo: None,
             dynamics: None,
+            meter: None,
+            line_menu: None,
+            line_delete_asked: None,
         };
         session.cursors[0] = session.first_item_row(LibraryTab::Progressions);
         session.cursors[1] = session.first_item_row(LibraryTab::Rhythms);
@@ -818,7 +860,6 @@ impl Session {
         match differing_repeat_signs::write_out_section_repeat_signs(
             self.document.text(),
             self.document.source(),
-            self.document.song(),
             &section_name,
         ) {
             Ok((text, tracks)) => {
@@ -1022,8 +1063,9 @@ impl Session {
             return;
         }
         // A bar held over full is asked about before it is left; an open
-        // chooser or text entry takes the keys first.
-        if self.held_or_entry_takes(command) {
+        // chooser or text entry takes the keys first; then Ins and Delete,
+        // the line commands.
+        if self.held_or_entry_takes(command) || self.line_command(command) {
             return;
         }
         if self.refused_while_repeat_signs_differ(command) {
@@ -1079,6 +1121,7 @@ impl Session {
             Command::SelectEntry(entry) => self.select(entry, 0, None, None),
             Command::SelectBar { entry, bar } => self.select(entry, bar, None, None),
             Command::SelectTrack(track) => {
+                self.selection.line = SelectedLine::Notes;
                 self.selection.track = track.min(self.timeline.tracks.len().saturating_sub(1));
                 self.selection.element = self.first_element_in(self.selection.first_bar);
                 self.selection.last_element = self.selection.element;
@@ -1117,7 +1160,7 @@ impl Session {
             Command::SelectCompositionEntry(entry) => self.show_entry(entry),
             // Only an open field or dynamics dialog takes these; it is asked
             // before this.
-            Command::EntryKey(_) | Command::DynamicsClick(_) => {}
+            Command::EntryKey(_) | Command::DynamicsClick(_) | Command::MeterClick(_) => {}
             musical => self.musical(musical),
         }
     }
@@ -1147,6 +1190,7 @@ impl Session {
             | Command::BarAgain
             | Command::OpenTempoMark
             | Command::OpenDynamics
+            | Command::OpenMeter
             | Command::HeldCut
             | Command::HeldUndo => Some(command),
             Command::CycleAccent if in_section_editor => Some(Command::Mark(MarkKey::Accent)),
@@ -1623,6 +1667,7 @@ impl Session {
         self.selection.pass_number = 1;
         if let Some(track) = track {
             self.selection.track = track;
+            self.selection.line = SelectedLine::Notes;
         }
         self.clamp_selection();
         self.selection.element =
@@ -1673,6 +1718,10 @@ impl Session {
             }
             (Zoom::Harmony | Zoom::Tracks | Zoom::Staff, Command::Left) => self.step_bar(-1),
             (Zoom::Harmony | Zoom::Tracks | Zoom::Staff, Command::Right) => self.step_bar(1),
+            // In the Section Editor, line by line: the cue and meter control
+            // lines, then each voice track's notes and dynamics line.
+            (Zoom::Staff, Command::Up) if self.mode == Mode::SectionEditor => self.step_line(-1),
+            (Zoom::Staff, Command::Down) if self.mode == Mode::SectionEditor => self.step_line(1),
             (Zoom::Tracks | Zoom::Staff, Command::Up) => self.step_track(-1),
             (Zoom::Tracks | Zoom::Staff, Command::Down) => self.step_track(1),
             _ => {}
@@ -3356,7 +3405,7 @@ mod arrange_tests {
         press(&mut session, &[Down]);
         session.type_text("-");
         // The key: Enter opens the key grid on E major, → B major, Enter.
-        press(&mut session, &[Down, Down, Enter, Right, Enter, Down]);
+        press(&mut session, &[Down, Down, Down, Enter, Right, Enter, Down]);
         session.type_text("80");
         press(&mut session, &[Enter]);
         assert_eq!(
@@ -3470,7 +3519,10 @@ mod arrange_tests {
         assert_eq!(form.tempo.text(), "90");
         assert!(form.editing.is_some());
         // Down to the tempo, typed again.
-        press(&mut session, &[Down, Down, Down, Backspace, Backspace]);
+        press(
+            &mut session,
+            &[Down, Down, Down, Down, Backspace, Backspace],
+        );
         session.type_text("72.5");
         press(&mut session, &[Enter]);
         let text: &str = session.document().text();
@@ -3796,12 +3848,13 @@ mod arrange_tests {
     fn a_new_section_starts_with_the_empty_bars_asked_for() {
         use ArrangeKey::{Backspace, Down, Enter, NewSection};
         let mut session: Session = arrange_session();
-        // N on the Bridge entry: a name, ↓ past the meter to Bars, 4 for 1,
-        // Enter: the section is written with four bars of rest in 4/4.
+        // N on the Bridge entry: a name, ↓ past the meter and the meters in
+        // turn to Bars, 4 for 1, Enter: the section is written with four
+        // bars of rest in 4/4.
         select_row(&mut session, 5);
         press(&mut session, &[NewSection]);
         session.type_text("Outro");
-        press(&mut session, &[Down, Down, Backspace]);
+        press(&mut session, &[Down, Down, Down, Backspace]);
         session.type_text("4");
         press(&mut session, &[Enter]);
         let text: &str = session.document().text();
@@ -3809,6 +3862,36 @@ mod arrange_tests {
             text.contains("  line \"Keys\"  | r:w | r:w | r:w | r:w |"),
             "{text}"
         );
+    }
+
+    #[test]
+    fn a_new_section_takes_a_meter_pattern() {
+        use ArrangeKey::{Backspace, Down, Enter, NewSection};
+        let mut session: Session = arrange_session();
+        // 4/4, then 3/4 typed in turn, three bars: the bars alternate.
+        select_row(&mut session, 5);
+        press(&mut session, &[NewSection]);
+        session.type_text("Waltz");
+        press(&mut session, &[Down, Down]);
+        session.type_text("3/4");
+        press(&mut session, &[Down, Backspace]);
+        session.type_text("3");
+        press(&mut session, &[Enter]);
+        let text: &str = session.document().text();
+        assert!(text.contains("  meter 4/4 3/4  key"), "{text}");
+        assert!(
+            text.contains("  line \"Keys\"  | r:w | r:h. | r:w |"),
+            "{text}"
+        );
+        // A word that is not a meter is refused, and the form stays open.
+        select_row(&mut session, 5);
+        press(&mut session, &[NewSection]);
+        session.type_text("Odd");
+        press(&mut session, &[Down, Down]);
+        session.type_text("3");
+        session.handle(Command::Arrange(Enter));
+        assert!(session.arrange().dialog.is_some());
+        assert!(!session.document().text().contains("Odd"));
     }
 
     #[test]
@@ -3849,7 +3932,7 @@ mod arrange_tests {
         press(&mut session, &[Escape, SectionSettings]);
         assert_eq!(form_field(&session), FormField::Name);
         // ↓ reaches Accept, then Cancel; ← back to Accept.
-        press(&mut session, &[Down, Down, Down, Down, Down]);
+        press(&mut session, &[Down, Down, Down, Down, Down, Down]);
         assert_eq!(form_field(&session), FormField::Accept);
         press(&mut session, &[Down]);
         assert_eq!(form_field(&session), FormField::Cancel);

@@ -13,6 +13,9 @@
 const SHORTEST_NOTE_ROOM_UNITS: f32 = 2.0;
 /// The room each doubling of a duration adds, in spacing units.
 const ROOM_PER_DOUBLING_UNITS: f32 = 1.2;
+/// The room after the barline before the first note of a bar that changes
+/// neither key nor meter, in staff spaces: enough for an accidental.
+const PLAIN_LEAD_IN_SPACES: f32 = 2.2;
 
 /// Where the starts in a bar stand, as fractions of the bar's music width.
 #[derive(Debug, Clone, PartialEq)]
@@ -23,6 +26,10 @@ pub struct BarSpacing {
     /// Each start in ticks from the bar's start, and its place (0 to 1),
     /// in order, the first at 0.
     places: Vec<(u64, f32)>,
+    /// The room after the barline before the first note, in staff spaces:
+    /// for an accidental, and for a key or time signature where the bar
+    /// changes key or meter.
+    lead_in_spaces: f32,
 }
 
 impl BarSpacing {
@@ -68,7 +75,27 @@ impl BarSpacing {
                 place
             })
             .collect();
-        BarSpacing { span_ticks, places }
+        BarSpacing {
+            span_ticks,
+            places,
+            lead_in_spaces: PLAIN_LEAD_IN_SPACES,
+        }
+    }
+
+    /// The same spacing with `extra_spaces` more room before the first
+    /// note, for a key or time signature drawn there.
+    #[must_use]
+    pub fn with_signatures_spaces(self, extra_spaces: f32) -> BarSpacing {
+        BarSpacing {
+            lead_in_spaces: PLAIN_LEAD_IN_SPACES + extra_spaces,
+            ..self
+        }
+    }
+
+    /// The room after the barline before the first note, in staff spaces.
+    #[must_use]
+    pub fn lead_in_spaces(&self) -> f32 {
+        self.lead_in_spaces
     }
 
     /// The place (0 at the bar's first start, 1 at its end) of a time in

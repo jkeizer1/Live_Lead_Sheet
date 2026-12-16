@@ -268,7 +268,6 @@ fn describe_track(track: &Track) -> String {
             )
         }
         TrackKind::ClockAndTransport => String::from("clock and transport"),
-        TrackKind::MeterControl => String::from("meter control (a repeating meter pattern)"),
         TrackKind::CueControl { cues } => {
             let mut text: String = String::from("cue control");
             for cue in cues {
@@ -318,24 +317,21 @@ fn print_section(song: &Song, section: &Section) {
     let key_text: String = section
         .key()
         .map_or_else(|| String::from("no key"), |key| key.to_string());
-    let meter_text: String = section
-        .bar_meters()
-        .pattern_meters()
-        .iter()
-        .map(|meter| {
-            format!(
-                "{}/{}",
-                meter.pulses_per_bar(),
-                meter.pulses_per_whole_note()
-            )
-        })
-        .collect::<Vec<String>>()
-        .join(" ");
-    let meter_text: String = if section.bar_meters().is_uniform() {
-        format!("{meter_text} time")
-    } else {
-        format!("meter pattern {meter_text}, repeating")
-    };
+    let first = section.bar_meters().first();
+    let mut meter_text: String = format!(
+        "{}/{} time",
+        first.pulses_per_bar(),
+        first.pulses_per_whole_note()
+    );
+    for (bar_index, meter) in section.bar_meters().changes() {
+        let _ = write!(
+            meter_text,
+            ", {}/{} from bar {}",
+            meter.pulses_per_bar(),
+            meter.pulses_per_whole_note(),
+            bar_index + 1
+        );
+    }
     println!(
         "\nSection \"{}\"{}: {} {}{}, {}, {} quarter notes per minute, {}",
         section.name(),
@@ -368,10 +364,7 @@ fn print_section(song: &Song, section: &Section) {
             .filter(|line: &&Line| line.track_name() == track.name())
             .collect();
         if lines.is_empty() {
-            if !matches!(
-                track.kind(),
-                TrackKind::ClockAndTransport | TrackKind::MeterControl
-            ) {
+            if !matches!(track.kind(), TrackKind::ClockAndTransport) {
                 println!("  {}: rests for the whole section", track.name());
             }
             continue;

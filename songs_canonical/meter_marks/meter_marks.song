@@ -1,0 +1,52 @@
+# Canonical test song: crates/song_text/tests/meter_marks_plan.rs reads this file and expects exactly this content.
+# Meter marks on the lead line: 4/4 and 5/4 alternating, a plain 3/4 section, a bar of 7/8 in 4/4, a mark inside repeat signs, and 6/8 with a bar of 9/8.
+song "Meter mark cases"
+chord_numeral_standard key_dependent
+
+track "Clock"
+  type clock_and_transport
+
+track "Keys"
+  type poly_voice
+  notes pitched
+  clef grand
+  lead
+
+track "Bass"
+  type mono_voice
+  notes pitched
+  clef bass
+
+section "Four and five"  key C major
+  meter 4/4
+  line "Keys"  | I:w | meter 5/4 IV:w IV:q | meter 4/4 V:w | meter 5/4 I:w I:q |
+  line "Bass"  | C2:q C2:q C2:q C2:q | F2:q F2:q F2:q F2:q F2:q | G2:q G2:q G2:q G2:q | C2:q C2:q C2:q C2:q C2:q |
+
+section "Waltz"  key C major
+  meter 3/4
+  line "Keys"  | I:h. | V:h. |
+  line "Bass"  | C2:q C2:q C2:q | G2:q G2:q G2:q |
+
+section "Odd"  key C major
+  meter 4/4
+  line "Keys"  | I:w | meter 7/8 V:q V:q V:q. | meter 4/4 I:w |
+  line "Bass"  | C2:w | G2:q G2:q G2:q. | C2:w |
+
+section "Repeat"  key C major
+  meter 4/4
+  line "Keys"  |% I:w | meter 3/4 V:h. %| I:w |
+  line "Bass"  |% C2:w | G2:h. %| C2:w |
+
+section "Six and nine"  key C major
+  meter 6/8
+  line "Keys"  | I:h. | meter 9/8 IV:h. IV:q. |
+  line "Bass"  | C2:q. C2:q. | F2:q. F2:q. F2:q. |
+
+song_composition
+  key C major  meter 4/4  tempo 100 beats/min
+  "Four and five"
+  "Waltz"
+  "Odd"
+  "Repeat"
+  "Six and nine"
+song_composition_close

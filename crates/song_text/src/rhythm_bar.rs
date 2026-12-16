@@ -46,6 +46,10 @@ pub struct BarElement {
     /// Octaves the element moves, from `+8va` (1), `-8va` (-1) or `loco` (0)
     /// written at the start of its bar or an earlier one on the line.
     pub octave_shift_octaves: i8,
+    /// True for the element an octave sign (`+8va`, `-8va`, `loco`) is
+    /// written just before, so the staff draws the sign where it is
+    /// composed, even where it changes nothing.
+    pub octave_sign_written: bool,
 }
 
 /// Which of the two spellings a bar is written in.
@@ -88,6 +92,8 @@ pub struct LineCarry {
     lengths_written: u32,
     /// `+8va` is 1, `-8va` is -1, `loco` is 0, until the next annotation.
     octave_shift_octaves: i8,
+    /// An octave annotation was written and no element has followed it yet.
+    octave_sign_pending: bool,
     /// True only while a `fit` function is read for equal parts, where its
     /// elements write no length and the function shares its time among them.
     equal_parts: bool,
@@ -112,6 +118,7 @@ impl LineCarry {
             function_text: None,
             lengths_written: 0,
             octave_shift_octaves: 0,
+            octave_sign_pending: false,
             equal_parts: false,
         }
     }
@@ -320,9 +327,7 @@ fn parse_spans(
             let mut euclid: Vec<BarElement> =
                 parse_euclid_bar(&mut cursor, bar_number, bar_length_ticks)?;
             let token: std::ops::Range<usize> = bytes(token_start, cursor.position);
-            for element in &mut euclid {
-                element.octave_shift_octaves = carry.octave_shift_octaves;
-            }
+            take_octave_sign(&mut euclid, carry);
             return Ok(euclid_spans(euclid, &token));
         }
         let placed_before: usize = placed.len();
@@ -375,10 +380,7 @@ fn parse_spans(
                 plays_same: own.is_some_and(|at: WrittenAt| at.plays_same),
             });
         }
-        // The octave annotation in force when the element was written.
-        for element in &mut placed[placed_before..] {
-            element.octave_shift_octaves = carry.octave_shift_octaves;
-        }
+        take_octave_sign(&mut placed[placed_before..], carry);
     }
 
     if whole_bar {
@@ -480,10 +482,24 @@ fn take_octave_annotations(cursor: &mut Cursor, carry: &mut LineCarry) {
             _ => return,
         };
         carry.octave_shift_octaves = octave_shift_octaves;
+        carry.octave_sign_pending = true;
         for _ in word.chars() {
             cursor.next();
         }
         cursor.skip_whitespace();
+    }
+}
+
+/// The elements just written take the octave annotation in force; the
+/// first of them, a sign written just before it, if one is waiting (a sign
+/// before a group or `euclid` belongs to its first element).
+fn take_octave_sign(written: &mut [BarElement], carry: &mut LineCarry) {
+    for element in written.iter_mut() {
+        element.octave_shift_octaves = carry.octave_shift_octaves;
+    }
+    if let Some(first) = written.first_mut() {
+        first.octave_sign_written = carry.octave_sign_pending;
+        carry.octave_sign_pending = false;
     }
 }
 
@@ -660,6 +676,7 @@ fn parse_euclid_bar(
                 contents_text: contents_text.clone(),
                 from_source,
                 octave_shift_octaves: 0,
+                octave_sign_written: false,
             });
         } else if let Some(last) = placed
             .last_mut()
@@ -677,6 +694,7 @@ fn parse_euclid_bar(
                 contents_text: None,
                 from_source: false,
                 octave_shift_octaves: 0,
+                octave_sign_written: false,
             });
         }
     }
@@ -715,6 +733,7 @@ pub fn parse_bars(
             let (annotation, rest): (Option<i8>, &str) = split_octave_annotation(bar_text);
             if let Some(octave_shift_octaves) = annotation {
                 carry.octave_shift_octaves = octave_shift_octaves;
+                carry.octave_sign_pending = true;
             }
             rest
         } else {
@@ -824,6 +843,7 @@ fn parse_source_bar(
             contents_text: text,
             from_source: false,
             octave_shift_octaves: 0,
+            octave_sign_written: false,
         });
     }
     Ok(placed)
@@ -893,6 +913,7 @@ fn place(
             contents_text: element.contents_text.clone(),
             from_source: element.from_source,
             octave_shift_octaves: 0,
+            octave_sign_written: false,
         });
     }
     Ok(result)

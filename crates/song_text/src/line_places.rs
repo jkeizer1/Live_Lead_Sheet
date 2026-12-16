@@ -14,6 +14,7 @@ use vocabulary::bar_meters::BarMeters;
 use vocabulary::time_signature::TimeSignature;
 
 use crate::bar_again::BAR_AGAIN;
+use crate::meter_mark_text::meter_mark_length;
 use crate::repeat_signs::PLAYS_WITHOUT_NUMBER;
 use crate::rhythm_bar::{BarElement, BarNotation, ElementSpan, LineCarry, parse_bar_spans};
 use crate::song_line::BarsText;
@@ -26,8 +27,11 @@ pub struct BarPlace {
     /// Byte range in the part's text of everything between the barlines,
     /// without the `%` of a repeat sign.
     pub between_barlines: Range<usize>,
-    /// Byte range of its elements: `between_barlines` without a tempo mark
-    /// at its start.
+    /// Byte range of the meter and tempo marks at its start (`meter 5/4
+    /// tempo 90 beats/min`); empty when it has none.
+    pub marks: Range<usize>,
+    /// Byte range of its elements: `between_barlines` without the repeat
+    /// signs and the marks at its start.
     pub content: Range<usize>,
     /// The repeat group it is in, as an index into `LinePlaces::groups`.
     pub repeat_group: Option<usize>,
@@ -255,8 +259,12 @@ fn read_part(part_index: usize, text: &str, places: &mut LinePlaces) -> Result<(
             });
             open_group = Some(places.groups.len() - 1);
         }
-        let tempo_length: usize = tempo_mark_length(&text[edges.inside.clone()]);
-        let content: Range<usize> = edges.inside.start + tempo_length..edges.inside.end;
+        // A meter mark comes first, then a tempo mark.
+        let meter_length: usize = meter_mark_length(&text[edges.inside.clone()]);
+        let tempo_length: usize =
+            tempo_mark_length(&text[edges.inside.start + meter_length..edges.inside.end]);
+        let marks_end: usize = edges.inside.start + meter_length + tempo_length;
+        let content: Range<usize> = marks_end..edges.inside.end;
         // `%` alone plays the last bar written out again; a `%` bar before
         // it points on to that bar. The loader refuses one with no bar
         // before it, so a line that loads has one.
@@ -271,6 +279,7 @@ fn read_part(part_index: usize, text: &str, places: &mut LinePlaces) -> Result<(
         places.bars.push(BarPlace {
             part_index,
             between_barlines: between,
+            marks: edges.inside.start..marks_end,
             content,
             repeat_group: open_group,
             bar_again_of,

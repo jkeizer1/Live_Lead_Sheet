@@ -49,6 +49,19 @@ pub fn parse_meter_with_sign(text: &str) -> Result<(TimeSignature, MeterSign), S
         .map_err(|error| error.to_string())
 }
 
+/// Whether `text` is a meter written as figures (`3/4`, `12/8`): digits, a
+/// slash, digits, and nothing else. The second and later meters of a
+/// pattern are written so, which tells them from the words after them.
+#[must_use]
+pub fn is_meter_figures(text: &str) -> bool {
+    text.split_once('/').is_some_and(|(upper, lower)| {
+        !upper.is_empty()
+            && !lower.is_empty()
+            && upper.bytes().all(|byte: u8| byte.is_ascii_digit())
+            && lower.bytes().all(|byte: u8| byte.is_ascii_digit())
+    })
+}
+
 /// `6/8` → its upper and lower figures.
 fn parse_figures(text: &str) -> Option<(u8, u8)> {
     let (pulses_text, note_text) = text.trim().split_once('/')?;

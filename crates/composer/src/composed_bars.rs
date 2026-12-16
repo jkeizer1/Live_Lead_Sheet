@@ -9,7 +9,7 @@ use song_text::line_places::{LinePlaces, RepeatGroup, bar_layout};
 /// The plays of a plain repeat sign, for the screen: it labels only a
 /// repeat that plays more often.
 pub use song_text::repeat_signs::PLAYS_WITHOUT_NUMBER;
-use vocabulary::song::{Song, Track, TrackKind};
+use vocabulary::song::{Song, Track};
 
 use crate::line_edit::{PartInText, bars_texts, parts_of};
 use crate::message_log::SaidMessage;
@@ -170,22 +170,17 @@ pub fn bars_as_composed(
 ) -> BarsAsComposed {
     let mut lines: Vec<LineBars> = Vec::new();
     for line in &written.lines {
-        let Some(track) = song
+        if !song
             .tracks()
             .iter()
-            .find(|track: &&Track| track.name() == line.track_name)
-        else {
+            .any(|track: &Track| track.name() == line.track_name)
+        {
             return BarsAsComposed::Unreadable {
                 reason: format!(
                     "section \"{}\" has a line for \"{}\", which is not a track",
                     written.name, line.track_name
                 ),
             };
-        };
-        // A meter_control line's one bar holds the meter pattern of the
-        // whole section, not a bar of music.
-        if matches!(track.kind(), TrackKind::MeterControl) {
-            continue;
         }
         let layout: LinePlaces = match line_layout(text, line) {
             Ok(layout) => layout,

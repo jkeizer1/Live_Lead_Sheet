@@ -130,6 +130,7 @@ impl Session {
             Command::EditAsText => self.edit_as_text(),
             Command::OpenTempoMark => self.open_tempo_mark(),
             Command::OpenDynamics => self.open_dynamics(),
+            Command::OpenMeter => self.open_meter(),
             _ => {}
         }
     }

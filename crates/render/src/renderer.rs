@@ -24,6 +24,9 @@ pub struct Renderer {
     /// The same two, for the layer drawn on top (menus and dialogs).
     overlay_line_pipeline: LinePipeline,
     overlay_glyph_pipeline: GlyphPipeline,
+    /// The same two, for the top layer (the message list).
+    top_line_pipeline: LinePipeline,
+    top_glyph_pipeline: GlyphPipeline,
     adapter_summary: String,
 }
 
@@ -108,6 +111,9 @@ impl Renderer {
         let overlay_line_pipeline: LinePipeline = LinePipeline::new(&device, render_format);
         let overlay_glyph_pipeline: GlyphPipeline =
             GlyphPipeline::new(&device, &queue, render_format, atlas);
+        let top_line_pipeline: LinePipeline = LinePipeline::new(&device, render_format);
+        let top_glyph_pipeline: GlyphPipeline =
+            GlyphPipeline::new(&device, &queue, render_format, atlas);
         Ok(Renderer {
             surface,
             device,
@@ -118,6 +124,8 @@ impl Renderer {
             glyph_pipeline,
             overlay_line_pipeline,
             overlay_glyph_pipeline,
+            top_line_pipeline,
+            top_glyph_pipeline,
             adapter_summary,
         })
     }
@@ -140,7 +148,8 @@ impl Renderer {
     }
 
     /// Draws one frame: the background, the lines, then the
-    /// glyphs on top, then the overlay layer's lines and glyphs.
+    /// glyphs on top, then the overlay layer's lines and glyphs, then the
+    /// top layer's.
     ///
     /// # Errors
     ///
@@ -173,6 +182,18 @@ impl Renderer {
             self.configuration.width,
             self.configuration.height,
             &frame.overlay_lines,
+        )?;
+        self.top_glyph_pipeline.prepare(
+            &self.queue,
+            width_pixels,
+            height_pixels,
+            &frame.top_glyphs,
+        )?;
+        self.top_line_pipeline.prepare(
+            &self.queue,
+            self.configuration.width,
+            self.configuration.height,
+            &frame.top_lines,
         )?;
         let surface_texture: wgpu::SurfaceTexture = match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(texture) => texture,
@@ -231,6 +252,8 @@ impl Renderer {
             self.glyph_pipeline.draw(&mut pass);
             self.overlay_line_pipeline.draw(&mut pass);
             self.overlay_glyph_pipeline.draw(&mut pass);
+            self.top_line_pipeline.draw(&mut pass);
+            self.top_glyph_pipeline.draw(&mut pass);
         }
         self.queue.submit(std::iter::once(encoder.finish()));
     }

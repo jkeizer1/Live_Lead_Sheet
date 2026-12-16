@@ -590,18 +590,12 @@ fn output_rows(
     track_name: &str,
     track_type: TrackType,
 ) -> Vec<StudioRowView> {
-    match track_type {
-        TrackType::CueControl => {
-            return vec![row(
-                StudioRow::Note,
-                "A cue track sends to the cue destinations below.",
-                "",
-            )];
-        }
-        TrackType::MeterControl => {
-            return vec![row(StudioRow::Note, "A meter track sends no MIDI.", "")];
-        }
-        _ => {}
+    if track_type == TrackType::CueControl {
+        return vec![row(
+            StudioRow::Note,
+            "A cue track sends to the cue destinations below.",
+            "",
+        )];
     }
     let Some(output) = studio.output_of(track_name) else {
         return vec![row(StudioRow::AddOutput, "No output. Add one", "Enter")];

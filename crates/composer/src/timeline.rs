@@ -64,6 +64,9 @@ pub struct ElementView {
     /// 0 at `loco`. The staff engraves the notes an octave nearer the
     /// staff than they sound, under an 8va or 8vb line, as print does.
     pub octave_shift_octaves: i8,
+    /// An octave sign (`+8va`, `-8va`, `loco`) is composed just before the
+    /// element, so the staff draws it there, even where it changes nothing.
+    pub octave_sign_written: bool,
     /// What it plays in words: a chord symbol or the note names.
     pub label: String,
     /// The written value, when it has one; inside a triplet, the value
@@ -139,6 +142,10 @@ pub struct BarView {
     /// of the lead line, or on the first bar the tempo the view plays at
     /// (Song Notation, section 5, "Tempo marks on the lead line").
     pub tempo_mark: Option<TempoMarkView>,
+    /// The meter, or pattern of meters the bars take in turn, written to
+    /// start at this bar: the section's `meter` at bar 1, a meter mark
+    /// after; `None` where none starts. The time signatures are drawn here.
+    pub meter_pattern: Option<Vec<TimeSignature>>,
 }
 
 /// A metronome mark above a bar: the beat's note = the tempo.
@@ -613,6 +620,12 @@ fn entry_view(
                 .map_or_else(Vec::new, |bar| chord_views(bar, key, numeral_standard)),
             tracks: vec![TrackBarView::default(); tracks.len()],
             tempo_mark: tempo_marks.get(bar_index).copied().flatten(),
+            meter_pattern: bar_meters
+                .pattern_starts()
+                .iter()
+                .rev()
+                .find(|(start, _)| *start == bar_index)
+                .map(|(_, pattern)| pattern.clone()),
         })
         .collect();
     for (track_index, (track, _)) in tracks.iter().enumerate() {
@@ -837,6 +850,7 @@ fn element_view(
         from_source: !rest && line_element.contents().is_none(),
         pitches,
         octave_shift_octaves: shift,
+        octave_sign_written: line_element.octave_sign_written(),
         label,
         value: plain.or(triplet_value),
         triplet: triplet_value.is_some(),
@@ -923,6 +937,9 @@ pub fn work_views(
                         non_diatonic: non_diatonic_flags(&pitches, section.key(), pitched),
                         pitches,
                         octave_shift_octaves: written.octave_shift_octaves,
+                        // A work copy keeps only the octave in force; its
+                        // signs are drawn where the octave changes.
+                        octave_sign_written: false,
                         label,
                         value: NoteValue::from_ticks(written.length_ticks),
                         triplet: false,

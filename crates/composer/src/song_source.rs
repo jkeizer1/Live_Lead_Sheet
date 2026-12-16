@@ -6,7 +6,7 @@
 //! musician wrote it. Every edit is read back by the song file's reader,
 //! so a mistake here is refused, never saved.
 
-use song_text::text_line::{keyword_rest, quoted_prefix, without_comment};
+use song_text::text_line::{is_meter_figures, keyword_rest, quoted_prefix, without_comment};
 
 /// A line of a section, as written: which track, which role, and the text
 /// lines it covers (its `line` text line and the `|` lines that go on
@@ -172,16 +172,24 @@ impl CompositionSource {
 }
 
 /// The words after `keyword` in a settings text, as many as the setting
-/// takes: `key` two (`C major`), `meter` one (`4/4`), `tempo` two
-/// (`120 beats/min`). `None` when the keyword is not there.
+/// takes: `key` two (`C major`), `meter` one (`4/4`) or a pattern's
+/// (`4/4 3/4`), `tempo` two (`120 beats/min`). `None` when the keyword is
+/// not there.
 #[must_use]
 pub fn setting_words(text: &str, keyword: &str) -> Option<String> {
-    let count: usize = match keyword {
-        "meter" => 1,
-        _ => 2,
-    };
     let words: Vec<&str> = text.split_whitespace().collect();
     let position: usize = words.iter().position(|word: &&str| *word == keyword)?;
+    let count: usize = match keyword {
+        // The first meter, and the meters of a pattern after it.
+        "meter" => {
+            1 + words
+                .iter()
+                .skip(position + 2)
+                .take_while(|word: &&&str| is_meter_figures(word))
+                .count()
+        }
+        _ => 2,
+    };
     let value: Vec<&str> = words
         .iter()
         .skip(position + 1)

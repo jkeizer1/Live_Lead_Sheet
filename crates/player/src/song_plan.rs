@@ -132,9 +132,6 @@ pub fn plan_song(song: &Song, studio: &StudioConfiguration) -> Result<SongPlan, 
             TrackKind::CueControl { cues } => {
                 control_tracks.push(cue_track(track, cues, song, studio, &passes)?);
             }
-            // The meter pattern is read from the section (Section::length_ticks);
-            // the track sends nothing.
-            TrackKind::MeterControl => {}
             TrackKind::ClockAndTransport => {
                 let port: OutputPortName = port_of(studio, track)?;
                 control_tracks.push(transport_track(track, &port, stretch_length)?);

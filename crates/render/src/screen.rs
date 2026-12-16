@@ -158,6 +158,8 @@ pub fn draw_screen(
             session,
         )?;
         screen_form::draw_dynamics_dialog(&mut canvas, layout.main, layout.unit_pixels, session)?;
+        screen_form::draw_line_menu(&mut canvas, layout.main, layout.unit_pixels, session)?;
+        screen_form::draw_meter_dialog(&mut canvas, layout.main, layout.unit_pixels, session)?;
     }
     let session: Option<&Session> = match content {
         Content::Song(session) => Some(session),
@@ -165,6 +167,8 @@ pub fn draw_screen(
     };
     screen_shell::draw_overlays(&mut canvas, &layout, shell, session)?;
     if let Some(messages) = messages {
+        // Its own layer, so no dialog's text shows through it.
+        canvas.begin_top();
         screen_messages::draw(&mut canvas, &layout, messages)?;
     }
     Ok(canvas.finish())

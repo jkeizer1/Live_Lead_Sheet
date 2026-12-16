@@ -1021,6 +1021,7 @@ impl OpenWindow {
             HitTarget::CompositionEntry(entry) => Command::SelectCompositionEntry(entry),
             HitTarget::SectionAsComposed => Command::ShowSectionAsComposed,
             HitTarget::Dynamics(target) => Command::DynamicsClick(target),
+            HitTarget::Meter(row) => Command::MeterClick(row),
             HitTarget::Bar { entry, bar } => Command::SelectBar { entry, bar },
             HitTarget::Track(track) => Command::SelectTrack(track),
             HitTarget::Element {

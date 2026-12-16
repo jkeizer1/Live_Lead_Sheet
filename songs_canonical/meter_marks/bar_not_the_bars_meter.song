@@ -1,0 +1,24 @@
+# Canonical test song (deliberately wrong): crates/song_text/tests/meter_marks_plan.rs, test `bar_not_the_bars_meter`.
+# Bar 2 is 5/4 by its meter mark but the Bass line writes only a whole note in it. The loader must refuse it, naming bar 2 as 5/4 and short by a quarter note.
+song "T"
+chord_numeral_standard key_dependent
+track "Clock"
+  type clock_and_transport
+track "Keys"
+  type poly_voice
+  notes pitched
+  clef grand
+  lead
+track "Bass"
+  type mono_voice
+  notes pitched
+  clef bass
+section "A"
+  key C major  meter 3/4  tempo 100 beats/min
+  line "Keys"  | I:h. | meter 5/4 IV:w IV:q |
+  line "Bass"  | C2:h. | F2:w |
+
+song_composition
+  key C major  meter 4/4  tempo 100 beats/min
+  "A"
+song_composition_close

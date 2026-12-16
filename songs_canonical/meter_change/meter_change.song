@@ -1,0 +1,68 @@
+# Read by crates/composer (session/meter_tests.rs, the tests of B M, the meter dialog, and its fitting of the bars).
+# One section per case: "Grow" in 4/4 becomes 5/4 from bar 2; "Shrink" becomes 3/4 from bar 1; "Repeat" gets 3/4 in the repeated bar 2; "Marked" loses its 3/4 mark at bar 2; "Points" (from a demo song) becomes 3/4 from bar 2, its dynamics line holding levels of one tick (pp <); "S2" (from DemoDec16) in 3/8 with 4/4 3/4 in turn from bar 3, where B % puts repeat signs round bar 2 and B I adds a bar.
+song "Meter change"
+chord_numeral_standard key_dependent
+
+track "Clock"
+  type clock_and_transport
+
+track "Cues"
+  type cue_control
+  cue "Start SQ-1"  destination "SQ-1"  start
+
+track "Keys"
+  type poly_voice
+  notes pitched
+  clef treble
+  lead
+
+track "Bass"
+  type mono_voice
+  notes pitched
+  clef bass
+
+section "Grow"  key C major
+  meter 4/4
+  line "Cues"  | "Start SQ-1":w | r:w | r:w |
+  line "Keys"  | I:h V:h | IV:w | I:w |
+  line "Bass"  | C2:q C2:q G2:q G2:q | F2:w | C2:w |
+  line "Bass"  dynamics  | p:w | <:w | f:w |
+
+section "Shrink"  key C major
+  meter 4/4
+  line "Keys"  | I:h V:h | IV:h. V:q |
+  line "Bass"  | C2:q C2:q G2:q G2:q | F2:h. G2:q |
+  line "Bass"  dynamics  | p:h f:h | mf:w |
+
+section "Repeat"  key C major
+  meter 4/4
+  line "Keys"  |% I:w | V:w %| I:w |
+  line "Bass"  |% C2:w | G2:w %| C2:w |
+
+section "Marked"  key C major
+  meter 4/4
+  line "Keys"  | I:w | meter 3/4 V:h. | I:h. |
+  line "Bass"  | C2:w | G2:h. | C2:h. |
+
+section "Points"  key C major
+  meter 4/4
+  line "Keys"  | I:q r:q r:h | V:h V7:h | vi7:w |
+  line "Bass"  | C2:q. C2:e r:h | G2:q B2:q B2:q B2:q | C3:q E3:q E3:q E3:q |
+  line "Bass"  dynamics  | r:w | pp < | r:h r:q ff:q |
+
+section "S2"  key C minor
+  meter 3/8
+  line "Keys"  | i:q. | i:q. | meter 4/4 3/4 v:w | IV:h. |
+               | VII:w | IV:h. |
+  line "Bass"  | C2:q r:e | Eb2:q r:e | G1:q> r:q G1:q r:q | F2:q r:q C3:q |
+               | Bb2:q D2:q G2:q r:q | F2:q D2:q F2:q |
+
+song_composition
+  key C major  meter 4/4  tempo 100 beats/min
+  "Grow"
+  "Shrink"
+  "Repeat"
+  "Marked"
+  "Points"
+  "S2"
+song_composition_close

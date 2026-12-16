@@ -43,8 +43,9 @@ impl NoteRange {
 /// A length key of the Section Editor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LengthKey {
-    /// 1 2 4 8 6 3: the value, keeping the note's dots (a dotted half
-    /// becomes a dotted quarter).
+    /// 1 2 4 8 6 3: whole, half, quarter, eighth, sixteenth or
+    /// thirty-second note, with no dot (4 on a dotted half note composes a
+    /// quarter note); `.` adds a dot.
     Value(BaseValue),
     /// `.`: none, one, two, three dots, round again.
     Dots,
@@ -102,7 +103,7 @@ fn new_length(element: &WrittenElement, key: LengthKey) -> Result<u64, String> {
         .position(|base: &BaseValue| *base == value.base())
         .unwrap_or(0);
     let changed: NoteValue = match key {
-        LengthKey::Value(base) => NoteValue::new(base, value.dots()),
+        LengthKey::Value(base) => NoteValue::new(base, 0),
         LengthKey::Dots => {
             // Round from three dots back to none; a value whose next dot is
             // not whole ticks goes back to none too.
@@ -603,10 +604,10 @@ mod tests {
     }
 
     #[test]
-    fn a_length_key_keeps_the_dots() {
-        // A dotted half and a quarter rest: 4 makes a dotted quarter, and
-        // the freed time joins the rest at the end, on the beat: an eighth
-        // rest finishes beat 2, a half rest takes beats 3 and 4.
+    fn a_note_duration_key_composes_the_note_with_no_dot() {
+        // A dotted half note and a quarter rest: 4 composes a quarter note,
+        // and the freed time joins the rest at the end, on the beat: a
+        // quarter rest on beat 2, a half rest on beats 3 and 4.
         let mut work: WorkLine = bar_of(&[("C", 6), ("r", 2)]);
         change_length(
             &mut work,
@@ -614,7 +615,7 @@ mod tests {
             LengthKey::Value(BaseValue::Quarter),
         )
         .unwrap();
-        assert_eq!(words(&work), expected(&[("C", 3), ("r", 1), ("r", 4)]));
+        assert_eq!(words(&work), expected(&[("C", 2), ("r", 2), ("r", 4)]));
     }
 
     #[test]

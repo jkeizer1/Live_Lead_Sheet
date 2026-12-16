@@ -23,11 +23,12 @@ use vocabulary::time_signature::{MeterSign, TimeSignature};
 use vocabulary::transposition::Transposition;
 
 use crate::contents_text::{NoteReading, parse_key};
-use crate::meter_pattern::parse_meter_pattern;
+use crate::meter_mark_text::lead_bar_meters;
 use crate::parse_error::ParseError;
 use crate::song_line::{BarsText, build_line};
 use crate::text_line::{
-    Word, keyword_rest, parse_meter_with_sign, quoted_prefix, without_comment, words,
+    Word, is_meter_figures, keyword_rest, parse_meter, parse_meter_with_sign, quoted_prefix,
+    without_comment, words,
 };
 
 /// A track block while it is being read.
@@ -92,6 +93,9 @@ struct OpenSection {
     /// anywhere else.
     section_defaults: SectionDefaults,
     time_signature: Option<TimeSignature>,
+    /// The meters after the first of a pattern (`meter 4/4 3/4`): the bars
+    /// take the first, then these, in turn. Empty for one meter.
+    meter_pattern_rest: Vec<TimeSignature>,
     /// `meter C` or `meter CC`: the meter drawn as C or ¢.
     meter_sign: MeterSign,
     /// `grouping 2+2+3` written after the meter, as written: the pulses of
@@ -116,6 +120,7 @@ impl OpenSection {
             key: None,
             section_defaults: SectionDefaults::default(),
             time_signature: None,
+            meter_pattern_rest: Vec::new(),
             meter_sign: MeterSign::Numbers,
             beat_grouping: None,
             tempo: None,
@@ -768,40 +773,23 @@ impl SongReader<'_> {
                 } else {
                     None
                 });
-        let Ok(pattern) = self.meter_pattern_of(open) else {
+        let Some(section_meter) = open.time_signature else {
+            // A section never takes its meter from what plays before it, so
+            // it can be edited without knowing the order of play.
+            self.report(
+                open.line_number,
+                format!(
+                    "section \"{}\" has no meter. Add meter 4/4 (or the meter you want)",
+                    open.name
+                ),
+            );
             return None;
         };
-        let bar_meters: BarMeters = match (pattern, open.time_signature) {
-            (Some(_), Some(_)) => {
-                self.report(
-                    open.line_number,
-                    format!(
-                        "section \"{}\" writes a meter and also has a meter_control line. A \
-                         section has one or the other: remove the meter, or the meter_control \
-                         line",
-                        open.name
-                    ),
-                );
-                return None;
-            }
-            (Some(pattern), None) => pattern,
-            (None, Some(time_signature)) => BarMeters::uniform(time_signature),
-            (None, None) => {
-                // A section never takes its meter from what plays before it,
-                // so it can be edited without knowing the order of play.
-                self.report(
-                    open.line_number,
-                    format!(
-                        "section \"{}\" has no meter. Add meter 4/4 (or the meter you want), \
-                         or a meter_control line",
-                        open.name
-                    ),
-                );
-                return None;
-            }
+        let Ok(bar_meters) = self.bar_meters_of(open, section_meter) else {
+            return None;
         };
-        // Every meter of a section has the same beat, so the first bar's
-        // meter gives the beat of the section's tempo.
+        // The section's tempo counts the beat of its first meter in every
+        // bar, whatever meter marks follow.
         let time_signature: TimeSignature = bar_meters.first();
         let tempo: Tempo = match written_tempo {
             Some(written) => match written.to_tempo(time_signature) {
@@ -1023,6 +1011,16 @@ impl SongReader<'_> {
     /// reporting what is missing or wrong.
     fn starting_values_of(&mut self, composition: &OpenComposition) -> Option<CompositionBase> {
         let start: &OpenSection = &composition.start;
+        if !start.meter_pattern_rest.is_empty() {
+            self.report(
+                composition.line_number,
+                String::from(
+                    "song_composition starts in one meter, e.g. meter 4/4. Write a meter pattern \
+                     on a section",
+                ),
+            );
+            return None;
+        }
         let (Some(key), Some(time_signature), Some(written_tempo)) =
             (start.key, start.time_signature, start.tempo.clone())
         else {
@@ -1201,58 +1199,63 @@ impl SongReader<'_> {
         }
     }
 
-    /// The meter pattern of the section's `meter_control` line, if it has one.
-    /// A mistake is reported and answered with `Err`.
-    fn meter_pattern_of(&mut self, open: &OpenSection) -> Result<Option<BarMeters>, ()> {
-        let mut found: Option<BarMeters> = None;
-        for raw in &open.lines {
-            let is_meter_line: bool = self.tracks.iter().any(|track: &Track| {
-                track.name() == raw.track_name && matches!(track.kind(), TrackKind::MeterControl)
-            });
-            if !is_meter_line {
-                continue;
-            }
-            if found.is_some() {
+    /// The meter of each bar of the section: its `meter`, changed from a
+    /// bar on by the meter marks of its lead line (the lead track's first
+    /// voice layer). A mistake is reported and answered with `Err`.
+    fn bar_meters_of(
+        &mut self,
+        open: &OpenSection,
+        section_meter: TimeSignature,
+    ) -> Result<BarMeters, ()> {
+        let lead_name: Option<String> = self
+            .tracks
+            .iter()
+            .find(|track: &&Track| matches!(track.kind(), TrackKind::Voice { lead: true, .. }))
+            .map(|track: &Track| track.name().to_string());
+        let lead_line: Option<&RawLine> = open.lines.iter().find(|raw: &&RawLine| {
+            Some(&raw.track_name) == lead_name.as_ref()
+                && raw
+                    .voice_layer
+                    .is_none_or(|number| number == VoiceLayerNumber::FIRST)
+                && !raw.sample_source
+                && !raw.dynamics
+        });
+        let section_meters: Vec<TimeSignature> = std::iter::once(section_meter)
+            .chain(open.meter_pattern_rest.iter().copied())
+            .collect();
+        let Some(raw) = lead_line else {
+            if section_meters.len() > 1 {
+                // The bars of a pattern are counted on the lead line.
                 self.report(
-                    raw.line_number,
+                    open.line_number,
                     format!(
-                        "a second meter_control line in section \"{}\". A section has one",
+                        "section \"{}\" has a meter pattern and no lead line. Add the lead's \
+                         line, or write one meter",
                         open.name
                     ),
                 );
                 return Err(());
             }
-            if raw.voice_layer.is_some() || raw.sample_source || raw.dynamics {
+            return Ok(BarMeters::uniform(section_meter));
+        };
+        let parts: Vec<BarsText> = raw
+            .parts
+            .iter()
+            .map(|part: &RawBarsText| BarsText {
+                line_number: part.line_number,
+                text: &part.text,
+            })
+            .collect();
+        match lead_bar_meters(&parts, &section_meters) {
+            Ok(bar_meters) => Ok(bar_meters),
+            Err(error) => {
                 self.report(
-                    raw.line_number,
-                    String::from(
-                        "a meter_control line takes only its bars, e.g. line \"Meter\" | mp [3_4 5_4] |",
-                    ),
+                    error.line_number,
+                    format!("line \"{}\": {}", raw.track_name, error.message),
                 );
-                return Err(());
-            }
-            let text: String = raw
-                .parts
-                .iter()
-                .map(|part: &RawBarsText| part.text.as_str())
-                .collect::<Vec<&str>>()
-                .join(" ");
-            let line_number: usize = raw
-                .parts
-                .first()
-                .map_or(raw.line_number, |part| part.line_number);
-            match parse_meter_pattern(&text) {
-                Ok(pattern) => found = Some(pattern),
-                Err(message) => {
-                    self.report(
-                        line_number,
-                        format!("line \"{}\": {message}", raw.track_name),
-                    );
-                    return Err(());
-                }
+                Err(())
             }
         }
-        Ok(found)
     }
 
     /// How `raw`'s notes are read, and where its chord numerals sound: a
@@ -1333,10 +1336,6 @@ impl SongReader<'_> {
                 );
                 continue;
             };
-            // The meter pattern is read before the lines; it is not a line.
-            if matches!(track.kind(), TrackKind::MeterControl) {
-                continue;
-            }
             let parts: Vec<BarsText> = raw
                 .parts
                 .iter()
@@ -1355,12 +1354,9 @@ impl SongReader<'_> {
                 }
                 (Some(number), _) => LineRole::VoiceLayer(number),
                 (None, TrackKind::CueControl { .. }) => LineRole::CuePlacement,
-                (
-                    None,
-                    TrackKind::Voice { .. }
-                    | TrackKind::ClockAndTransport
-                    | TrackKind::MeterControl,
-                ) => LineRole::VoiceLayer(VoiceLayerNumber::FIRST),
+                (None, TrackKind::Voice { .. } | TrackKind::ClockAndTransport) => {
+                    LineRole::VoiceLayer(VoiceLayerNumber::FIRST)
+                }
             };
             let (reading, chord_place): (NoteReading, Option<ChordPlace>) =
                 Self::note_reading(track, (key, own_key), numeral_standard);
@@ -1501,7 +1497,13 @@ fn build_track(open: &OpenTrack) -> Result<Track, String> {
         "cue_control" => TrackKind::CueControl {
             cues: open.cues.clone(),
         },
-        "meter_control" => TrackKind::MeterControl,
+        "meter_control" => {
+            return Err(format!(
+                "track \"{}\": meter_control no longer exists. Write a meter mark at the start of \
+                 a bar of the lead track's line, e.g. | meter 5/4 I:w I:q |",
+                open.name
+            ));
+        }
         "tempo_control" => {
             return Err(format!(
                 "track \"{}\": tempo_control no longer exists. Write a tempo mark at the start of a \
@@ -1518,7 +1520,7 @@ fn build_track(open: &OpenTrack) -> Result<Track, String> {
         other => {
             return Err(format!(
                 "track \"{}\": \"{other}\" is not a track type. Use poly_voice, mono_voice, \
-                 clock_and_transport, cue_control or meter_control",
+                 clock_and_transport or cue_control",
                 open.name
             ));
         }
@@ -1805,6 +1807,19 @@ fn read_meter<'a>(section: &mut OpenSection, after: &'a [Word]) -> Result<&'a [W
         return Err(String::from("meter is written twice in this section"));
     }
     section.meter_sign = meter_sign;
+    // `meter 4/4 3/4`: a pattern of meters the bars take in turn.
+    while let Some((word, after_word)) = rest.split_first()
+        && !word.quoted
+        && is_meter_figures(&word.text)
+    {
+        section.meter_pattern_rest.push(parse_meter(&word.text)?);
+        rest = after_word;
+    }
+    if !section.meter_pattern_rest.is_empty() && meter_sign != MeterSign::Numbers {
+        return Err(String::from(
+            "a meter pattern is written in numbers, e.g. meter 4/4 3/4",
+        ));
+    }
     // `grouping 2+2+3` belongs to the meter it follows.
     if let Some((word, after_grouping)) = rest.split_first()
         && word.text == "grouping"

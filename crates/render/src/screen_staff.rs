@@ -5,9 +5,11 @@
 //! its pitch staff with clef, key signature and the written notes, and the
 //! lead's chord symbols stand above. While playing, the strip moves on by
 //! half its length when the playhead passes the middle, so at least half
-//! of it is always ahead (EFS-1.7, the "half shift"). While editing, the
-//! selected entry starts at the left edge, and a longer one turns whole
-//! pages from there: the composer works on one section, left to right.
+//! of it is always ahead (EFS-1.7, the "half shift"). While editing, and
+//! while playing in the Section Editor, the entry starts at the left edge,
+//! and a longer one turns whole pages from there when the selection or the
+//! playhead passes the last bar in view: the composer works on one
+//! section, left to right.
 //!
 //! Drawn plainly for this first draft: flags rather than beams, and no
 //! collision handling for seconds in a chord. Marks at the note are drawn by
@@ -16,7 +18,8 @@
 use composer::composed_bars::{BarsAsComposed, ComposedRepeat, PLAYS_WITHOUT_NUMBER};
 use composer::composition_edits::beats_per_minute_text;
 use composer::key_signature::KeySignature;
-use composer::session::{Mode, Session};
+use composer::section_lines::CueLine;
+use composer::session::{Mode, SelectedLine, Session};
 use composer::timeline::{
     BarView, DynamicView, ElementView, EntryView, TempoMarkView, Timeline, TimelinePlace,
     TrackBarView, TrackView,
@@ -122,12 +125,56 @@ const STAFF_HEIGHT_SPACES: f32 = 4.0;
 const BELOW_STAFF_SPACES: f32 = 4.5;
 const SECOND_STAFF_SPACES: f32 = 11.0;
 /// The dynamics row under a single staff, below the room for its ledger
-/// lines (`BELOW_STAFF_SPACES`), and where its letters stand in it.
+/// lines (`BELOW_STAFF_SPACES`), and where its letters stand in it when no
+/// note in view reaches down into it.
 const DYNAMICS_ROW_SPACES: f32 = 3.0;
+/// A cue line's row in the Section Editor, in units.
+const CONTROL_ROW_UNITS: f32 = 2.6;
 const DYNAMICS_BASELINE_BELOW_STAFF_SPACES: f32 = 5.5;
-/// The dynamics letters' size: a SMuFL em is 4 staff spaces, the size the
-/// font is drawn at on the staff.
-const DYNAMICS_EM_SPACES: f32 = 4.0;
+/// The dynamics letters' highest point above their baseline: Bravura's `f`
+/// (dynamicForte) reaches 1.776 staff spaces at a SMuFL em of 4 staff
+/// spaces, scaled to the size drawn.
+const DYNAMICS_LETTER_TOP_SPACES: f32 = 1.776 * DYNAMICS_EM_SPACES / 4.0;
+/// The gap kept between the lowest note and the top of the dynamics row.
+const DYNAMICS_CLEARANCE_SPACES: f32 = 1.0;
+/// Octave signs (SMuFL, "Octaves"). The labels are drawn at 60% of the
+/// music font's size on the staff (a SMuFL em of 4 staff spaces), as print
+/// sets them, small beside the notes.
+const OTTAVA_ALTA: char = '\u{E511}';
+const OTTAVA_BASSA_VB: char = '\u{E51C}';
+const QUINDICESIMA_ALTA: char = '\u{E515}';
+const QUINDICESIMA_BASSA_MB: char = '\u{E51D}';
+const OCTAVE_LABEL_EM_SPACES: f32 = 2.4;
+/// Time signatures drawn at 80% of the music font's size on the staff (a
+/// SMuFL em of 4 staff spaces), lighter beside the notes; each figure stays
+/// centred on its line.
+const TIME_SIGNATURE_EM_SPACES: f32 = 3.2;
+/// The gap between the time signatures of a pattern, side by side.
+const TIME_SIGNATURE_GAP_SPACES: f32 = 0.5;
+/// How far an opening repeat sign reaches right of its barline: its thick
+/// line, the gap, the thin line, the gap and the dots, and a gap after.
+const REPEAT_OPENING_SPACES: f32 = THICK_BARLINE_SPACES
+    + THIN_THICK_SEPARATION_SPACES
+    + REPEAT_DOT_SEPARATION_SPACES
+    + REPEAT_DOT_WIDTH_SPACES
+    + 0.5;
+/// The labels' height above their baseline: Bravura's `ottavaAlta` reaches
+/// 1.852 staff spaces at an em of 4 staff spaces (its other octave labels
+/// as much or less), scaled to the size drawn.
+const OCTAVE_LABEL_TOP_SPACES: f32 = 1.852 * OCTAVE_LABEL_EM_SPACES / 4.0;
+/// Where an octave label's baseline stands when no note reaches it, in
+/// staff spaces below the staff's bottom line: 2.5 spaces over the top line
+/// (the top line is 4 spaces above the bottom line), and under the staff
+/// with the label's top 1.6 spaces below the bottom line.
+const OCTAVE_ABOVE_BASELINE_SPACES: f32 = -6.5;
+const OCTAVE_BELOW_BASELINE_SPACES: f32 = 3.5;
+/// The gap kept between the notes under an octave sign and the sign.
+const OCTAVE_CLEARANCE_SPACES: f32 = 0.75;
+/// The gap left between an octave line's hook and the next note.
+const OCTAVE_LINE_END_GAP_SPACES: f32 = 0.5;
+/// The dynamics letters' size: 70% of the music font's size on the staff
+/// (a SMuFL em of 4 staff spaces), as print sets them beside the notes.
+const DYNAMICS_EM_SPACES: f32 = 2.8;
 /// A hairpin's opening, from its lines' meeting point to its wide end.
 const HAIRPIN_OPENING_SPACES: f32 = 1.2;
 const DYNAMIC_PIANISSIMO: char = '\u{E52B}';
@@ -493,16 +540,20 @@ pub fn draw(
             })
             .unwrap_or(0),
     };
-    // Playing: the half shift. Editing: the selected entry starts at the
-    // left edge, so as much of the section as fits is in view and editing
-    // runs left to right through it; a section longer than the strip turns
-    // whole pages from its start when the selection leaves the view.
-    let first: usize = if play.playing {
+    // Playing outside the Section Editor: the half shift. Otherwise the
+    // current bar's entry starts at the left edge, so as much of the
+    // section as fits is in view; a section longer than the strip turns a
+    // whole page from its start when the selection, or in the Section
+    // Editor the playhead, passes the last bar in view.
+    let first: usize = if play.playing && !as_composed {
         current / half * half
     } else {
+        let entry: usize = order
+            .get(current)
+            .map_or(session.selection.entry, |bar| bar.entry);
         let section_start: usize = order
             .iter()
-            .position(|bar: &StripBar| bar.entry == session.selection.entry)
+            .position(|bar: &StripBar| bar.entry == entry)
             .unwrap_or(current)
             .min(current);
         section_start + (current - section_start) / bars_across * bars_across
@@ -535,6 +586,17 @@ pub fn draw(
                 .map_or_else(|| BarSpacing::of(&[], 1), spacing_of)
         })
         .collect();
+    // Where a bar changes key or meter, its new signatures stand after the
+    // barline, key first, then time, as print sets them; the bar's first
+    // note moves right to make room.
+    let signatures: Vec<BarSignatures> = bar_signatures(timeline, &shown, &repeats);
+    let spacings: Vec<BarSpacing> = spacings
+        .into_iter()
+        .zip(&signatures)
+        .map(|(spacing, signatures): (BarSpacing, &BarSignatures)| {
+            spacing.with_signatures_spaces(signatures.room_spaces(canvas, space))
+        })
+        .collect();
 
     // Each track is rendered in the form it is composed in, bar by bar; a
     // track with a sampled bar in view needs the source and rhythm rows.
@@ -555,11 +617,53 @@ pub fn draw(
                 .is_some_and(|track_bar| track_bar.has_dynamics)
         })
     };
+    // Each track's octave signs in view, placed clear of its notes.
+    let x_of = |column: usize, offset_ticks: u64| -> f32 {
+        element_x(
+            music_left + count_as_f32(column) * bar_width,
+            bar_width,
+            space,
+            &spacings[column],
+            offset_ticks,
+        )
+    };
+    let octave_signs_by_track: Vec<Vec<OctaveSign>> = (0..timeline.tracks.len())
+        .map(|track_index: usize| {
+            octave_signs(
+                timeline,
+                &shown,
+                track_index,
+                timeline.tracks[track_index].clef,
+                (x_of, space),
+            )
+        })
+        .collect();
+    // Under a single staff, the dynamics row stands below the lowest note
+    // and octave sign in view; the track grows by as much as the row moves
+    // down.
+    let dynamics_depths: Vec<f32> = (0..timeline.tracks.len())
+        .map(|track_index: usize| {
+            let clef: Clef = timeline.tracks[track_index].clef;
+            if clef == Clef::Grand || !dynamics_in_view(track_index) {
+                DYNAMICS_BASELINE_BELOW_STAFF_SPACES
+            } else {
+                let notes: Option<f32> =
+                    lowest_below_staff_spaces(timeline, &shown, track_index, clef);
+                let signs: Option<f32> =
+                    octave_signs_below_spaces(&octave_signs_by_track[track_index], 0);
+                dynamics_baseline_below_staff_spaces(match (notes, signs) {
+                    (Some(notes), Some(signs)) => Some(notes.max(signs)),
+                    (notes, signs) => notes.or(signs),
+                })
+            }
+        })
+        .collect();
     let track_height = |track_index: usize| -> f32 {
         let second: f32 = if timeline.tracks[track_index].clef == Clef::Grand {
             SECOND_STAFF_SPACES
         } else if dynamics_in_view(track_index) {
-            DYNAMICS_ROW_SPACES
+            DYNAMICS_ROW_SPACES + dynamics_depths[track_index]
+                - DYNAMICS_BASELINE_BELOW_STAFF_SPACES
         } else {
             0.0
         };
@@ -607,8 +711,28 @@ pub fn draw(
     let keys_height: f32 = keys.as_ref().map_or(0.0, |keys: &SectionKeys| {
         (keys.height(unit) - (chord_row + 0.5 * unit)).max(0.0)
     });
-    let mut budget: f32 =
-        area.bottom_y_pixels - area.top_y_pixels - chord_row - 2.0 * unit - keys_height;
+    // In the Section Editor, the section's cue lines, a row each above the
+    // voice tracks: for each bar as played, the cue line's bar as written.
+    let control_rows: Vec<(CueLine, Result<Vec<String>, String>)> =
+        if session.mode == Mode::SectionEditor {
+            session
+                .section_cue_lines()
+                .into_iter()
+                .map(|line: CueLine| {
+                    let bars: Result<Vec<String>, String> = session.section_cue_bars(&line);
+                    (line, bars)
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+    let control_rows_height: f32 = count_as_f32(control_rows.len()) * CONTROL_ROW_UNITS * unit;
+    let mut budget: f32 = area.bottom_y_pixels
+        - area.top_y_pixels
+        - chord_row
+        - 2.0 * unit
+        - keys_height
+        - control_rows_height;
     let selected_track: usize = session.selection.track;
     let mut priority: Vec<usize> = (0..timeline.tracks.len()).collect();
     priority.sort_by_key(|index| {
@@ -900,12 +1024,44 @@ pub fn draw(
         unit,
     )?;
     let mut track_top: f32 = top + chord_row + 0.5 * unit;
+    // The section's bars in view, as (column, bar as played): a control
+    // line's row shows that bar's text in that column.
+    let section_columns: Vec<(usize, usize)> = shown
+        .iter()
+        .enumerate()
+        .filter(|(_, strip_bar): &(usize, &StripBar)| strip_bar.entry == session.selection.entry)
+        .map(|(column, strip_bar): (usize, &StripBar)| (column, strip_bar.bar))
+        .collect();
+    for (place, (line, bars)) in control_rows.iter().enumerate() {
+        let selected: bool = session.selection.line == SelectedLine::Cue(place);
+        draw_control_row(
+            canvas,
+            (line, bars),
+            ControlRowPlace {
+                top_y: track_top,
+                left_x: area.left_x_pixels,
+                right_x: area.right_x_pixels,
+                music_left,
+                bar_width,
+                unit,
+                space,
+            },
+            &section_columns,
+            &spacings,
+            selected,
+        )?;
+        track_top += CONTROL_ROW_UNITS * unit;
+    }
+    // A selected cue line leaves no voice track selected.
+    let control_selected: bool = matches!(session.selection.line, SelectedLine::Cue(_));
     for track_index in shown_tracks {
         let track: &TrackView = &timeline.tracks[track_index];
         let form: FormsInView = forms[track_index];
         let height: f32 = track_height(track_index);
         let selected: bool = (session.mode == Mode::SongHarmony && track.lead)
-            || (session.mode != Mode::SongHarmony && track_index == selected_track);
+            || (session.mode != Mode::SongHarmony
+                && track_index == selected_track
+                && !control_selected);
         if selected {
             canvas.fill(
                 rect(
@@ -980,6 +1136,9 @@ pub fn draw(
             source_y,
             rhythm_y,
             staves: staves_of(track.clef, first_bottom_y, space),
+            dynamics_baseline_below_staff_spaces: dynamics_depths[track_index],
+            octave_signs: octave_signs_by_track[track_index].clone(),
+            signatures: signatures.clone(),
             space,
             music_left,
             bar_width,
@@ -1061,6 +1220,13 @@ struct TrackLayout {
     /// The rhythm line, when a sampled bar is in view.
     rhythm_y: Option<f32>,
     staves: Vec<Staff>,
+    /// Under a single staff, the dynamics row's baseline below the bottom
+    /// line, in staff spaces; a grand staff sets its row between its staves.
+    dynamics_baseline_below_staff_spaces: f32,
+    /// The octave signs in view, each on its staff.
+    octave_signs: Vec<OctaveSign>,
+    /// Per bar in view, the key and time signatures drawn after its barline.
+    signatures: Vec<BarSignatures>,
     space: f32,
     music_left: f32,
     bar_width: f32,
@@ -1363,8 +1529,13 @@ fn element_x(
     spacing: &BarSpacing,
     offset_ticks: u64,
 ) -> f32 {
-    // Room after the barline for a key signature or accidental.
-    bar_left + 2.2 * space + spacing.fraction_at(offset_ticks) * (bar_width - 3.4 * space)
+    // Room after the barline for an accidental, and for a key or time
+    // signature where the bar changes key or meter; 1.2 spaces before the
+    // next barline.
+    let lead_in_spaces: f32 = spacing.lead_in_spaces();
+    bar_left
+        + lead_in_spaces * space
+        + spacing.fraction_at(offset_ticks) * (bar_width - (lead_in_spaces + 1.2) * space)
 }
 
 /// The bar's spacing, from the starts of every track's elements in it, so
@@ -1409,8 +1580,12 @@ fn draw_track(
         .first()
         .and_then(|bar| timeline.entries.get(bar.entry));
     let first_key: Option<Key> = first_entry.and_then(|entry| entry.key);
-    let first_meter: Option<(TimeSignature, MeterSign)> =
-        first_entry.and_then(|entry| entry.meter.map(|meter| (meter, entry.meter_sign)));
+    // The meter of the first bar in view, which a view starting part way
+    // through a section of changing meters may not share with its first bar.
+    let first_meter: Option<MeterShown> = shown.first().and_then(|strip_bar| {
+        let entry: &EntryView = timeline.entries.get(strip_bar.entry)?;
+        meter_in_force(entry, strip_bar.bar)
+    });
     // The sample source row and the rhythm line, for sampled bars: named
     // in the header (the source's origin and play mode), the rhythm line
     // with its percussion clef. Their lines are drawn bar by bar, only
@@ -1479,11 +1654,10 @@ fn draw_track(
             let count: usize = usize::from(KeySignature::of(key).fifths().unsigned_abs());
             time_x += count_as_f32(count) * ACCIDENTAL_STEP_SPACES * space;
         }
-        if let Some((meter, sign)) = first_meter {
-            draw_time_signature(canvas, *staff, meter, sign, time_x + 0.6 * space)?;
+        if let Some(shown) = &first_meter {
+            draw_time_signatures(canvas, *staff, shown, time_x + 0.6 * space)?;
         }
     }
-    let mut previous_key: Option<Key> = first_key;
     // A repeated entry shows its bars once per pass, but the selection is
     // a bar of the section, so it is marked in one pass only: the pass
     // playing, else the one it was selected in.
@@ -1504,7 +1678,6 @@ fn draw_track(
         };
         let bar_left: f32 = layout.music_left + count_as_f32(column) * layout.bar_width;
         let section_start: bool = strip_bar.bar == 0;
-        let key_changes: bool = entry.key.is_some() && entry.key != previous_key && column > 0;
         // A repeat sign takes the place of the barline where it stands.
         let closes_before: bool = column
             .checked_sub(1)
@@ -1546,12 +1719,9 @@ fn draw_track(
                 colors::with_alpha(colors::problem(), 0.12),
             );
         }
-        if key_changes && let Some(key) = entry.key {
-            for staff in &layout.staves {
-                draw_key_signature(canvas, *staff, key, bar_left + 0.4 * space)?;
-            }
+        if let Some(signatures) = layout.signatures.get(column) {
+            draw_bar_signatures(canvas, layout, signatures, bar_left)?;
         }
-        previous_key = entry.key.or(previous_key);
         let Some(track_bar) = bar.tracks.get(track_index) else {
             continue;
         };
@@ -1611,7 +1781,7 @@ fn draw_track(
         }
     }
     draw_ties_and_slurs(canvas, &placed, right - 0.5 * space, colors::note());
-    draw_octave_lines(canvas, layout, timeline, shown, spacings, track_index)?;
+    draw_octave_signs(canvas, layout, &layout.octave_signs)?;
     draw_dynamics(canvas, layout, timeline, shown, spacings, track_index)?;
     let end_x: f32 = right;
     if let Some(last) = repeats
@@ -1699,12 +1869,74 @@ fn draw_repeat_barline(
     Ok(())
 }
 
-/// A run of elements under one octave annotation, while it is drawn.
+/// An octave sign as placed on one staff of a track, in the bars in view.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct OctaveSign {
+    /// 1 for 8va, 2 for 15ma, −1 for 8vb, −2 for 15mb, each with its
+    /// dashed line and hook; 0 for `loco`, the word alone.
+    shift_octaves: i8,
+    above: bool,
+    /// Which staff of the track (0 is the top one).
+    staff_index: usize,
+    start_x: f32,
+    /// Where the dashed line ends: where the time of the last element under
+    /// the sign ends.
+    end_x: f32,
+    /// The label's baseline, in staff spaces below the staff's bottom line
+    /// (negative above it).
+    baseline_spaces: f32,
+}
+
+/// A run of elements under one octave sign, while it is placed: where it
+/// starts and ends across the screen, and how high and low its notes reach
+/// on each staff, in staff spaces below that staff's bottom line.
 struct OctaveRun {
     shift_octaves: i8,
     start_x: f32,
-    /// Where the run's last element ends across the screen.
     end_x: f32,
+    /// Per staff: the highest and lowest points of the run's notes there.
+    reach_spaces: Vec<Option<(f32, f32)>>,
+}
+
+impl OctaveRun {
+    /// The sign that closes the run: an 8va over the top staff holding its
+    /// notes, clear above them; an 8vb under the bottom staff holding them,
+    /// clear below them. A run of rests only takes the outer staff.
+    fn sign(&self) -> OctaveSign {
+        let above: bool = self.shift_octaves > 0;
+        let held = |index: usize| -> Option<(usize, (f32, f32))> {
+            self.reach_spaces
+                .get(index)
+                .copied()
+                .flatten()
+                .map(|reach| (index, reach))
+        };
+        let staff_count: usize = self.reach_spaces.len().max(1);
+        let holding: Option<(usize, (f32, f32))> = if above {
+            (0..staff_count).find_map(held)
+        } else {
+            (0..staff_count).rev().find_map(held)
+        };
+        let staff_index: usize =
+            holding.map_or(if above { 0 } else { staff_count - 1 }, |held| held.0);
+        let baseline_spaces: f32 = match (above, holding) {
+            (true, Some((_, (top_spaces, _)))) => {
+                OCTAVE_ABOVE_BASELINE_SPACES.min(top_spaces - OCTAVE_CLEARANCE_SPACES)
+            }
+            (false, Some((_, (_, low_spaces)))) => OCTAVE_BELOW_BASELINE_SPACES
+                .max(low_spaces + OCTAVE_CLEARANCE_SPACES + OCTAVE_LABEL_TOP_SPACES),
+            (true, None) => OCTAVE_ABOVE_BASELINE_SPACES,
+            (false, None) => OCTAVE_BELOW_BASELINE_SPACES,
+        };
+        OctaveSign {
+            shift_octaves: self.shift_octaves,
+            above,
+            staff_index,
+            start_x: self.start_x,
+            end_x: self.end_x,
+            baseline_spaces,
+        }
+    }
 }
 
 /// One mark of a dynamics line as placed on the strip.
@@ -1742,8 +1974,8 @@ fn level_glyph(level: DynamicLevel) -> char {
 }
 
 /// The dynamics row's baseline for the letters, and the middle line of its
-/// hairpins: below a single staff, under the room for its ledger lines;
-/// halfway between the two staves of a grand staff (EFS-5.12).
+/// hairpins: below a single staff, at the track's measured depth; halfway
+/// between the two staves of a grand staff (EFS-5.12).
 fn dynamics_row_y(layout: &TrackLayout) -> (f32, f32) {
     let space: f32 = layout.space;
     let middle_y: f32 = match layout.staves.as_slice() {
@@ -1752,10 +1984,72 @@ fn dynamics_row_y(layout: &TrackLayout) -> (f32, f32) {
             f32::midpoint(upper.bottom_y, lower.bottom_y - STAFF_HEIGHT_SPACES * space)
         }
         staves => staves.last().map_or(layout.top_y, |staff: &Staff| {
-            staff.bottom_y + DYNAMICS_BASELINE_BELOW_STAFF_SPACES * space - 0.6 * space
+            staff.bottom_y + layout.dynamics_baseline_below_staff_spaces * space - 0.6 * space
         }),
     };
     (middle_y + 0.6 * space, middle_y)
+}
+
+/// How far below a single staff's bottom line the dynamics row's baseline
+/// stands, in staff spaces: at its usual depth, or lower, so the tallest
+/// letter stays a clearance below the lowest note in view. One depth for
+/// the whole track in view, so the marks stand on one line, as print keeps
+/// them.
+fn dynamics_baseline_below_staff_spaces(lowest_below_staff_spaces: Option<f32>) -> f32 {
+    lowest_below_staff_spaces.map_or(
+        DYNAMICS_BASELINE_BELOW_STAFF_SPACES,
+        |lowest_spaces: f32| {
+            DYNAMICS_BASELINE_BELOW_STAFF_SPACES
+                .max(lowest_spaces + DYNAMICS_CLEARANCE_SPACES + DYNAMICS_LETTER_TOP_SPACES)
+        },
+    )
+}
+
+/// How far below its single staff's bottom line the track's notes in view
+/// reach, in staff spaces, as `draw_notes` draws them: noteheads with their
+/// ledger lines, and stems drawn down. `None` when no note is in view.
+/// Rests, and a bar written `%`, stay inside the staff.
+fn lowest_below_staff_spaces(
+    timeline: &Timeline,
+    shown: &[StripBar],
+    track_index: usize,
+    clef: Clef,
+) -> Option<f32> {
+    // A staff whose bottom line is at 0 with a space of 1 measures downward
+    // in staff spaces.
+    let staff: Staff = Staff {
+        clef,
+        bottom_y: 0.0,
+        space: 1.0,
+    };
+    shown
+        .iter()
+        .filter_map(|strip_bar: &StripBar| {
+            timeline
+                .entries
+                .get(strip_bar.entry)
+                .and_then(|entry: &EntryView| entry.bars.get(strip_bar.bar))
+                .and_then(|bar: &BarView| bar.tracks.get(track_index))
+        })
+        .filter(|track_bar: &&TrackBarView| track_bar.has_line && !track_bar.bar_again)
+        .flat_map(|track_bar: &TrackBarView| track_bar.elements.iter())
+        .filter(|element: &&ElementView| !element.rest)
+        .filter_map(|element: &ElementView| {
+            let steps: Vec<i32> = written_pitches(element)
+                .iter()
+                .map(|pitch: &Pitch| staff.step_of(*pitch))
+                .collect();
+            let lowest: i32 = steps.iter().copied().min()?;
+            let highest: i32 = steps.iter().copied().max()?;
+            let up: bool = stem_goes_up(lowest, highest);
+            Some(notes_low_y(
+                staff,
+                lowest,
+                up,
+                element.value.map(NoteValue::base),
+            ))
+        })
+        .reduce(f32::max)
 }
 
 /// The track's dynamics line as print engraves it, in the soft colour of
@@ -1940,19 +2234,29 @@ fn draw_hairpin(
     }
 }
 
-/// The octave annotations as print engraves them: `8va` and a dashed line
-/// above the staff over the notes `+8va` moves up, `8vb` and a dashed line
-/// below for `-8va` (`15ma`, `15mb` for two octaves), each closed by a hook;
-/// `loco` where the line comes back to its written octave within a section.
-fn draw_octave_lines(
-    canvas: &mut Canvas<'_>,
-    layout: &TrackLayout,
+/// The octave signs of a track's bars in view, as print engraves them
+/// (EFS-5.12): each `+8va` or `-8va` composed starts a fresh 8va or 8vb
+/// (15ma or 15mb for two octaves) with a dashed line to the end of the last
+/// note under it, closed by a hook; `loco` stands where it is composed.
+/// The x of an element in a column comes from `x_of`; `space` is a staff
+/// space across the screen.
+fn octave_signs(
     timeline: &Timeline,
     shown: &[StripBar],
-    spacings: &[BarSpacing],
     track_index: usize,
-) -> Result<(), RenderError> {
-    let space: f32 = layout.space;
+    clef: Clef,
+    (x_of, space): (impl Fn(usize, u64) -> f32, f32),
+) -> Vec<OctaveSign> {
+    // Each staff measured in staff spaces, downward from its bottom line.
+    let staves: Vec<Staff> = staves_of(clef, 0.0, 1.0)
+        .into_iter()
+        .map(|staff: Staff| Staff {
+            bottom_y: 0.0,
+            ..staff
+        })
+        .collect();
+    let grand: bool = staves.len() > 1;
+    let mut signs: Vec<OctaveSign> = Vec::new();
     let mut run: Option<OctaveRun> = None;
     let mut previous_entry: Option<usize> = None;
     for (column, strip_bar) in shown.iter().enumerate() {
@@ -1966,119 +2270,149 @@ fn draw_octave_lines(
         let Some(track_bar) = bar.tracks.get(track_index).filter(|bar| bar.has_line) else {
             continue;
         };
-        // Annotations belong to a section's line: a new section starts plain.
+        // Signs belong to a section's line: a new section starts plain.
         if previous_entry != Some(strip_bar.entry) {
-            if let Some(ended) = run.take() {
-                draw_octave_run(canvas, layout, &ended)?;
-            }
+            signs.extend(run.take().map(|ended: OctaveRun| ended.sign()));
             previous_entry = Some(strip_bar.entry);
         }
-        let bar_left: f32 = layout.music_left + count_as_f32(column) * layout.bar_width;
         for element in &track_bar.elements {
-            let x: f32 = element_x(
-                bar_left,
-                layout.bar_width,
-                space,
-                &spacings[column],
-                element.offset_ticks,
-            );
+            let x: f32 = x_of(column, element.offset_ticks);
             let shift: i8 = element.octave_shift_octaves;
-            match &mut run {
-                Some(current) if current.shift_octaves == shift => {
-                    current.end_x = x + NOTEHEAD_SPACES * space;
+            let continues: bool = run
+                .as_ref()
+                .is_some_and(|current: &OctaveRun| current.shift_octaves == shift)
+                && !element.octave_sign_written;
+            if !continues {
+                let ended: Option<OctaveSign> = run.take().map(|ended: OctaveRun| ended.sign());
+                signs.extend(ended);
+                if shift == 0 && element.octave_sign_written {
+                    // `loco` beside the line it ends; with no line before
+                    // it, above the staff.
+                    signs.push(OctaveSign {
+                        shift_octaves: 0,
+                        start_x: x,
+                        end_x: x,
+                        ..ended.unwrap_or(OctaveSign {
+                            shift_octaves: 0,
+                            above: true,
+                            staff_index: 0,
+                            start_x: x,
+                            end_x: x,
+                            baseline_spaces: OCTAVE_ABOVE_BASELINE_SPACES,
+                        })
+                    });
+                }
+                if shift != 0 {
+                    run = Some(OctaveRun {
+                        shift_octaves: shift,
+                        start_x: x,
+                        end_x: x,
+                        reach_spaces: vec![None; staves.len()],
+                    });
+                }
+            }
+            let Some(current) = run.as_mut() else {
+                continue;
+            };
+            // To where the element's time ends, and at least past its head.
+            let end_x: f32 = (x_of(column, element.offset_ticks + element.length_ticks)
+                - OCTAVE_LINE_END_GAP_SPACES * space)
+                .max(x + NOTEHEAD_SPACES * space);
+            current.end_x = current.end_x.max(end_x);
+            // A bar written `%` draws no notes of its own.
+            if element.rest || track_bar.bar_again {
+                continue;
+            }
+            let written: Vec<Pitch> = written_pitches(element);
+            let base: Option<BaseValue> = element.value.map(NoteValue::base);
+            for (staff_index, staff) in staves.iter().enumerate() {
+                let steps: Vec<i32> = written
+                    .iter()
+                    .filter(|pitch: &&Pitch| staff_holds(*staff, **pitch, grand))
+                    .map(|pitch: &Pitch| staff.step_of(*pitch))
+                    .collect();
+                let (Some(lowest), Some(highest)) =
+                    (steps.iter().copied().min(), steps.iter().copied().max())
+                else {
                     continue;
-                }
-                _ => {}
-            }
-            if let Some(ended) = run.take() {
-                draw_octave_run(canvas, layout, &ended)?;
-                if shift == 0 {
-                    draw_octave_word(canvas, layout, "loco", x, ended.shift_octaves > 0)?;
-                }
-            }
-            if shift != 0 {
-                run = Some(OctaveRun {
-                    shift_octaves: shift,
-                    start_x: x,
-                    end_x: x + NOTEHEAD_SPACES * space,
-                });
+                };
+                let up: bool = stem_goes_up(lowest, highest);
+                let top_spaces: f32 = notes_top_y(*staff, highest, up, base);
+                let low_spaces: f32 = notes_low_y(*staff, lowest, up, base);
+                let reach: &mut Option<(f32, f32)> = &mut current.reach_spaces[staff_index];
+                *reach = Some(reach.map_or((top_spaces, low_spaces), |(top, low)| {
+                    (top.min(top_spaces), low.max(low_spaces))
+                }));
             }
         }
     }
-    if let Some(ended) = run {
-        draw_octave_run(canvas, layout, &ended)?;
-    }
-    Ok(())
+    signs.extend(run.map(|ended: OctaveRun| ended.sign()));
+    signs
 }
 
-/// Where an octave line stands: above the top staff, or below the bottom one.
-fn octave_line_y(layout: &TrackLayout, above: bool) -> f32 {
-    if above {
-        layout.staves.first().map_or(layout.top_y, |staff: &Staff| {
-            staff.step_y(TOP_LINE_STEP + 5)
-        })
-    } else {
-        layout
-            .staves
-            .last()
-            .map_or(layout.top_y, |staff: &Staff| staff.step_y(-5))
-    }
+/// How far below a staff's bottom line the octave signs below it reach, in
+/// staff spaces: their labels' baselines. `None` when there is none.
+fn octave_signs_below_spaces(signs: &[OctaveSign], staff_index: usize) -> Option<f32> {
+    signs
+        .iter()
+        .filter(|sign: &&OctaveSign| !sign.above && sign.staff_index == staff_index)
+        .map(|sign: &OctaveSign| sign.baseline_spaces)
+        .reduce(f32::max)
 }
 
-/// Draws `word` where an octave line stands; returns its width.
-fn draw_octave_word(
+/// The octave signs drawn: each label in the music font, its dashed line
+/// at the middle of the label's height to the run's end, and the hook that
+/// closes it, toward the staff; `loco` as its word.
+fn draw_octave_signs(
     canvas: &mut Canvas<'_>,
     layout: &TrackLayout,
-    word: &str,
-    x: f32,
-    above: bool,
-) -> Result<f32, RenderError> {
-    canvas.text(
-        word,
-        x,
-        octave_line_y(layout, above),
-        1.2 * layout.space,
-        Align::Left,
-        colors::text_soft(),
-    )
-}
-
-/// The label, the dashed line to the run's end, and the hook that closes it
-/// (down from a line above the staff, up from one below).
-fn draw_octave_run(
-    canvas: &mut Canvas<'_>,
-    layout: &TrackLayout,
-    run: &OctaveRun,
+    signs: &[OctaveSign],
 ) -> Result<(), RenderError> {
     let space: f32 = layout.space;
-    let above: bool = run.shift_octaves > 0;
-    let label: &str = match run.shift_octaves {
-        1 => "8va",
-        -1 => "8vb",
-        shift if shift > 0 => "15ma",
-        _ => "15mb",
-    };
-    let label_width: f32 = draw_octave_word(canvas, layout, label, run.start_x, above)?;
-    // The dashed line runs at the middle of the label's height.
-    let line_y: f32 = octave_line_y(layout, above) - 0.4 * space;
-    let mut dash_x: f32 = run.start_x + label_width + 0.4 * space;
-    let end_x: f32 = run.end_x.max(dash_x + space);
-    while dash_x < end_x {
-        let dash_end_x: f32 = (dash_x + 0.6 * space).min(end_x);
-        canvas.line(
-            (dash_x, line_y),
-            (dash_end_x, line_y),
-            1.0,
-            colors::text_soft(),
-        );
-        dash_x += space;
+    for sign in signs {
+        let Some(staff) = layout.staves.get(sign.staff_index) else {
+            continue;
+        };
+        let baseline_y: f32 = staff.bottom_y + sign.baseline_spaces * space;
+        let label: char = match sign.shift_octaves {
+            0 => {
+                canvas.text(
+                    "loco",
+                    sign.start_x,
+                    baseline_y,
+                    1.2 * space,
+                    Align::Left,
+                    colors::text_soft(),
+                )?;
+                continue;
+            }
+            1 => OTTAVA_ALTA,
+            -1 => OTTAVA_BASSA_VB,
+            shift if shift > 0 => QUINDICESIMA_ALTA,
+            _ => QUINDICESIMA_BASSA_MB,
+        };
+        let em: f32 = OCTAVE_LABEL_EM_SPACES * space;
+        canvas.music(label, sign.start_x, baseline_y, em, colors::text_soft())?;
+        let line_y: f32 = baseline_y - OCTAVE_LABEL_TOP_SPACES / 2.0 * space;
+        let mut dash_x: f32 = sign.start_x + canvas.music_advance(label, em) + 0.4 * space;
+        let end_x: f32 = sign.end_x.max(dash_x + space);
+        while dash_x < end_x {
+            let dash_end_x: f32 = (dash_x + 0.6 * space).min(end_x);
+            canvas.line(
+                (dash_x, line_y),
+                (dash_end_x, line_y),
+                1.0,
+                colors::text_soft(),
+            );
+            dash_x += space;
+        }
+        let hook_y: f32 = if sign.above {
+            line_y + space
+        } else {
+            line_y - space
+        };
+        canvas.line((end_x, line_y), (end_x, hook_y), 1.0, colors::text_soft());
     }
-    let hook_y: f32 = if above {
-        line_y + space
-    } else {
-        line_y - space
-    };
-    canvas.line((end_x, line_y), (end_x, hook_y), 1.0, colors::text_soft());
     Ok(())
 }
 
@@ -2110,6 +2444,309 @@ fn draw_barlines(canvas: &mut Canvas<'_>, layout: &TrackLayout, x: f32, double: 
     }
 }
 
+/// Where a cue line's row goes.
+#[derive(Debug, Clone, Copy)]
+struct ControlRowPlace {
+    top_y: f32,
+    left_x: f32,
+    right_x: f32,
+    music_left: f32,
+    bar_width: f32,
+    unit: f32,
+    space: f32,
+}
+
+/// A cue line's row in the Section Editor (EFS-5.14): its track's name and
+/// "cues" in the header, and over the first note of each bar in view the
+/// line's bar written for that bar as played. Where the line's bars cannot
+/// be read, the reason in its place. The selected row is raised.
+fn draw_control_row(
+    canvas: &mut Canvas<'_>,
+    (line, bars): (&CueLine, &Result<Vec<String>, String>),
+    place: ControlRowPlace,
+    section_columns: &[(usize, usize)],
+    spacings: &[BarSpacing],
+    selected: bool,
+) -> Result<(), RenderError> {
+    let unit: f32 = place.unit;
+    let height: f32 = CONTROL_ROW_UNITS * unit;
+    if selected {
+        canvas.fill(
+            rect(
+                place.left_x,
+                place.top_y,
+                place.right_x - place.left_x,
+                height - 0.3 * unit,
+            ),
+            colors::panel_raised(),
+        );
+    }
+    let name_color: [f32; 4] = if selected {
+        colors::text()
+    } else {
+        colors::text_soft()
+    };
+    let kind: &str = "cues";
+    canvas.text(
+        &line.track_name,
+        place.left_x + 0.5 * unit,
+        place.top_y + 1.2 * unit,
+        1.1 * unit,
+        Align::Left,
+        name_color,
+    )?;
+    canvas.text(
+        kind,
+        place.left_x + 0.5 * unit,
+        place.top_y + 2.1 * unit,
+        0.8 * unit,
+        Align::Left,
+        colors::text_faint(),
+    )?;
+    let bars: &Vec<String> = match bars {
+        Ok(bars) => bars,
+        Err(why) => {
+            canvas.text_fitted(
+                why,
+                place.music_left,
+                place.top_y + 1.5 * unit,
+                1.0 * unit,
+                place.right_x - place.music_left - unit,
+                colors::problem(),
+            )?;
+            return Ok(());
+        }
+    };
+    for (column, bar_index) in section_columns {
+        let Some(bar_text) = bars.get(*bar_index) else {
+            continue;
+        };
+        let bar_left: f32 = place.music_left + count_as_f32(*column) * place.bar_width;
+        let x: f32 = element_x(
+            bar_left,
+            place.bar_width,
+            place.space,
+            &spacings[*column],
+            0,
+        );
+        canvas.text_fitted(
+            bar_text,
+            x,
+            place.top_y + 1.5 * unit,
+            1.0 * unit,
+            bar_left + place.bar_width - x - 0.4 * unit,
+            name_color,
+        )?;
+    }
+    Ok(())
+}
+
+/// The signatures drawn after a bar's barline where the bar changes key or
+/// meter from the bar before it in view. The first bar in view has none:
+/// the header carries its key and meter.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+struct BarSignatures {
+    key: Option<Key>,
+    meter: Option<MeterShown>,
+    /// The bar opens repeat signs: the signatures stand after their dots.
+    after_repeat_sign: bool,
+}
+
+/// A meter, or a pattern of meters the bars take in turn, as its time
+/// signatures are drawn: side by side, once, where it starts.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct MeterShown {
+    meters: Vec<TimeSignature>,
+    /// C or ¢ for a single meter the section writes so.
+    sign: MeterSign,
+}
+
+impl MeterShown {
+    /// Its time signatures' width, in staff spaces, with the gaps between.
+    fn width_spaces(&self, canvas: &Canvas<'_>, space: f32) -> f32 {
+        let widths: f32 = self
+            .meters
+            .iter()
+            .map(|meter: &TimeSignature| {
+                time_signature_width_spaces(canvas, *meter, self.sign, space)
+            })
+            .sum();
+        widths + count_as_f32(self.meters.len().saturating_sub(1)) * TIME_SIGNATURE_GAP_SPACES
+    }
+}
+
+impl BarSignatures {
+    /// The room the signatures take before the bar's first note, in staff
+    /// spaces: each signature's width and a gap of 0.6 spaces after it, and
+    /// the opening repeat sign's dots before them.
+    fn room_spaces(&self, canvas: &Canvas<'_>, space: f32) -> f32 {
+        if self.key.is_none() && self.meter.is_none() {
+            return 0.0;
+        }
+        let key_spaces: f32 = self.key.map_or(0.0, key_signature_room_spaces);
+        let meter_spaces: f32 = self.meter.as_ref().map_or(0.0, |shown: &MeterShown| {
+            shown.width_spaces(canvas, space) + 0.6
+        });
+        let repeat_spaces: f32 = if self.after_repeat_sign {
+            REPEAT_OPENING_SPACES
+        } else {
+            0.0
+        };
+        key_spaces + meter_spaces + repeat_spaces
+    }
+}
+
+/// A key signature's room, in staff spaces: its accidentals, and a gap of
+/// 0.6 spaces after them.
+fn key_signature_room_spaces(key: Key) -> f32 {
+    let count: usize = usize::from(KeySignature::of(key).fifths().unsigned_abs());
+    count_as_f32(count) * ACCIDENTAL_STEP_SPACES + 0.6
+}
+
+/// The meter or pattern in force at bar `bar_index` of `entry`, as drawn:
+/// the last one written to start at or before it. C or ¢ where the section
+/// writes its own single meter so.
+fn meter_in_force(entry: &EntryView, bar_index: usize) -> Option<MeterShown> {
+    let (start, meters): (usize, Vec<TimeSignature>) = entry
+        .bars
+        .get(..=bar_index)?
+        .iter()
+        .enumerate()
+        .rev()
+        .find_map(|(start, bar): (usize, &BarView)| {
+            bar.meter_pattern.clone().map(|meters| (start, meters))
+        })
+        .or_else(|| entry.bars.get(bar_index).map(|bar| (0, vec![bar.meter])))?;
+    let sign: MeterSign =
+        if start == 0 && meters.len() == 1 && entry.meter == meters.first().copied() {
+            entry.meter_sign
+        } else {
+            MeterSign::Numbers
+        };
+    Some(MeterShown { meters, sign })
+}
+
+/// Per bar in view, the key and time signatures drawn after its barline:
+/// a key where the entry's key differs from the key before it; a meter, or
+/// a pattern's meters side by side, once, where it is written to start and
+/// differs from the one in force before it in view. A pattern's later bars
+/// draw nothing.
+fn bar_signatures(
+    timeline: &Timeline,
+    shown: &[StripBar],
+    repeats: &[BarRepeats],
+) -> Vec<BarSignatures> {
+    let mut previous_key: Option<Key> = None;
+    let mut previous_meter: Option<MeterShown> = None;
+    shown
+        .iter()
+        .enumerate()
+        .map(|(column, strip_bar): (usize, &StripBar)| {
+            let Some((entry, bar)) = timeline.entries.get(strip_bar.entry).and_then(|entry| {
+                entry
+                    .bars
+                    .get(strip_bar.bar)
+                    .map(|bar: &BarView| (entry, bar))
+            }) else {
+                return BarSignatures::default();
+            };
+            let in_force: Option<MeterShown> = meter_in_force(entry, strip_bar.bar);
+            let signatures: BarSignatures = if column == 0 {
+                BarSignatures::default()
+            } else {
+                let starts_here: bool = bar.meter_pattern.is_some();
+                BarSignatures {
+                    key: entry.key.filter(|key: &Key| Some(*key) != previous_key),
+                    // C to 4/4 is the same meter: only the meters count.
+                    meter: in_force.clone().filter(|shown: &MeterShown| {
+                        starts_here
+                            && previous_meter.as_ref().map(|previous| &previous.meters)
+                                != Some(&shown.meters)
+                    }),
+                    after_repeat_sign: repeats
+                        .get(column)
+                        .is_some_and(|here: &BarRepeats| here.opens),
+                }
+            };
+            previous_key = entry.key.or(previous_key);
+            previous_meter = in_force;
+            signatures
+        })
+        .collect()
+}
+
+/// A bar's new key signature on each staff, then its new time signatures,
+/// after the barline, or after an opening repeat sign's dots.
+fn draw_bar_signatures(
+    canvas: &mut Canvas<'_>,
+    layout: &TrackLayout,
+    signatures: &BarSignatures,
+    bar_left: f32,
+) -> Result<(), RenderError> {
+    let space: f32 = layout.space;
+    let after_barline: f32 = if signatures.after_repeat_sign {
+        REPEAT_OPENING_SPACES
+    } else {
+        0.4
+    };
+    let key_x: f32 = bar_left + after_barline * space;
+    let time_x: f32 = key_x + signatures.key.map_or(0.0, key_signature_room_spaces) * space;
+    for staff in &layout.staves {
+        if let Some(key) = signatures.key {
+            draw_key_signature(canvas, *staff, key, key_x)?;
+        }
+        if let Some(shown) = &signatures.meter {
+            draw_time_signatures(canvas, *staff, shown, time_x)?;
+        }
+    }
+    Ok(())
+}
+
+/// A meter's time signature, or a pattern's side by side, from `x`.
+fn draw_time_signatures(
+    canvas: &mut Canvas<'_>,
+    staff: Staff,
+    shown: &MeterShown,
+    x: f32,
+) -> Result<(), RenderError> {
+    let mut meter_x: f32 = x;
+    for meter in &shown.meters {
+        draw_time_signature(canvas, staff, *meter, shown.sign, meter_x)?;
+        meter_x += (time_signature_width_spaces(canvas, *meter, shown.sign, staff.space)
+            + TIME_SIGNATURE_GAP_SPACES)
+            * staff.space;
+    }
+    Ok(())
+}
+
+/// A time signature's width, in staff spaces: the wider of its two
+/// numbers, or the C or ¢ sign.
+fn time_signature_width_spaces(
+    canvas: &Canvas<'_>,
+    meter: TimeSignature,
+    sign: MeterSign,
+    space: f32,
+) -> f32 {
+    let em: f32 = TIME_SIGNATURE_EM_SPACES * space;
+    let width_pixels: f32 = match sign {
+        MeterSign::Common => canvas.music_advance(TIME_SIGNATURE_COMMON, em),
+        MeterSign::Cut => canvas.music_advance(TIME_SIGNATURE_CUT, em),
+        MeterSign::Numbers => [meter.pulses_per_bar(), meter.pulses_per_whole_note()]
+            .iter()
+            .map(|number| {
+                number
+                    .to_string()
+                    .chars()
+                    .filter_map(|digit: char| digit.to_digit(10))
+                    .filter_map(|value: u32| char::from_u32(TIME_SIGNATURE_DIGIT_ZERO + value))
+                    .map(|glyph: char| canvas.music_advance(glyph, em))
+                    .sum::<f32>()
+            })
+            .fold(0.0, f32::max),
+    };
+    width_pixels / space
+}
+
 /// The meter's two numbers, centred on the second and fourth lines; or,
 /// where the song writes `meter C` or `meter CC`, the sign C or ¢ on the
 /// middle line.
@@ -2120,7 +2757,7 @@ fn draw_time_signature(
     sign: MeterSign,
     x: f32,
 ) -> Result<(), RenderError> {
-    let em: f32 = 4.0 * staff.space;
+    let em: f32 = TIME_SIGNATURE_EM_SPACES * staff.space;
     let sign_glyph: Option<char> = match sign {
         MeterSign::Numbers => None,
         MeterSign::Common => Some(TIME_SIGNATURE_COMMON),
@@ -2777,6 +3414,70 @@ fn stem_length_spaces(base: Option<BaseValue>) -> f32 {
     }
 }
 
+/// The element's pitches as engraved: under an 8va or 8vb line a note is
+/// engraved where it is written, an octave nearer the staff than it sounds.
+fn written_pitches(element: &ElementView) -> Vec<Pitch> {
+    element
+        .pitches
+        .iter()
+        .map(|pitch: &Pitch| {
+            Pitch::new(
+                pitch.name(),
+                pitch.octave().saturating_sub(element.octave_shift_octaves),
+            )
+        })
+        .collect()
+}
+
+/// Stems go up from notes below the middle line, down from those above. A
+/// whole note has no stem, but its marks take the side one would leave.
+fn stem_goes_up(lowest_step: i32, highest_step: i32) -> bool {
+    lowest_step + highest_step < 2 * MIDDLE_LINE_STEP
+}
+
+/// Whether `staff` holds `pitch`: every pitch on a single staff; on a grand
+/// staff, middle C and up on the treble staff, the rest on the bass staff.
+fn staff_holds(staff: Staff, pitch: Pitch, grand: bool) -> bool {
+    if !grand {
+        return true;
+    }
+    let treble: Staff = Staff {
+        clef: Clef::Treble,
+        bottom_y: 0.0,
+        space: staff.space,
+    };
+    let middle_c: Pitch = Pitch::new(
+        vocabulary::pitch::NoteName::new(NoteLetter::C, Accidental::Natural),
+        4,
+    );
+    let at_or_above_middle_c: bool = treble.step_of(pitch) >= treble.step_of(middle_c);
+    (staff.clef == Clef::Treble) == at_or_above_middle_c
+}
+
+/// The highest point of a note or chord as drawn: the top notehead's upper
+/// edge, half a space above its middle, or the end of a stem drawn up from
+/// it, whichever is higher.
+fn notes_top_y(staff: Staff, highest_step: i32, up: bool, base: Option<BaseValue>) -> f32 {
+    let head_top_y: f32 = staff.step_y(highest_step) - 0.5 * staff.space;
+    if !up || base == Some(BaseValue::Whole) {
+        head_top_y
+    } else {
+        head_top_y.min(staff.step_y(highest_step) - stem_length_spaces(base) * staff.space)
+    }
+}
+
+/// The lowest point of a note or chord as drawn: the bottom notehead's lower
+/// edge, half a space below its middle, or the end of a stem drawn down
+/// from it, whichever is lower.
+fn notes_low_y(staff: Staff, lowest_step: i32, up: bool, base: Option<BaseValue>) -> f32 {
+    let head_low_y: f32 = staff.step_y(lowest_step) + 0.5 * staff.space;
+    if up || base == Some(BaseValue::Whole) {
+        head_low_y
+    } else {
+        head_low_y.max(staff.step_y(lowest_step) + stem_length_spaces(base) * staff.space)
+    }
+}
+
 fn draw_flag(
     canvas: &mut Canvas<'_>,
     base: Option<BaseValue>,
@@ -2907,40 +3608,8 @@ fn draw_notes(
             stem_up: None,
         }));
     }
-    let middle_c: Pitch = Pitch::new(
-        vocabulary::pitch::NoteName::new(NoteLetter::C, Accidental::Natural),
-        4,
-    );
-    let on_this_staff = |pitch: &&Pitch| -> bool {
-        if !grand {
-            return true;
-        }
-        let at_or_above_middle_c: bool = Staff {
-            clef: Clef::Treble,
-            bottom_y: 0.0,
-            space,
-        }
-        .step_of(**pitch)
-            >= Staff {
-                clef: Clef::Treble,
-                bottom_y: 0.0,
-                space,
-            }
-            .step_of(middle_c);
-        (staff.clef == Clef::Treble) == at_or_above_middle_c
-    };
-    // Under an 8va or 8vb line a note is engraved where it is written: an
-    // octave nearer the staff than it sounds.
-    let written: Vec<Pitch> = element
-        .pitches
-        .iter()
-        .map(|pitch: &Pitch| {
-            Pitch::new(
-                pitch.name(),
-                pitch.octave().saturating_sub(element.octave_shift_octaves),
-            )
-        })
-        .collect();
+    let on_this_staff = |pitch: &&Pitch| -> bool { staff_holds(staff, **pitch, grand) };
+    let written: Vec<Pitch> = written_pitches(element);
     let pitches: Vec<&Pitch> = written.iter().filter(on_this_staff).collect();
     if pitches.is_empty() {
         return Ok(None);
@@ -3021,13 +3690,9 @@ fn draw_notes(
     // `pitches` is not empty, so neither falls back.
     let lowest: i32 = steps.iter().copied().min().unwrap_or(MIDDLE_LINE_STEP);
     let highest: i32 = steps.iter().copied().max().unwrap_or(MIDDLE_LINE_STEP);
-    // Stems go up from notes below the middle line, down from those above.
-    // A whole note has no stem, but its marks take the side one would leave.
-    let up: bool = lowest + highest < 2 * MIDDLE_LINE_STEP;
-    // The top notehead's top edge and the bottom one's bottom edge, half a
-    // space from their middles.
-    let mut top_y: f32 = staff.step_y(highest) - 0.5 * space;
-    let mut low_y: f32 = staff.step_y(lowest) + 0.5 * space;
+    let up: bool = stem_goes_up(lowest, highest);
+    let top_y: f32 = notes_top_y(staff, highest, up, base);
+    let low_y: f32 = notes_low_y(staff, lowest, up, base);
     let mut stem_up: Option<bool> = None;
     if base != Some(BaseValue::Whole) {
         let stem_spaces: f32 = stem_length_spaces(base);
@@ -3047,8 +3712,6 @@ fn draw_notes(
         };
         canvas.line((stem_x, from_y), (stem_x, to_y), 1.5, color);
         draw_flag(canvas, base, stem_x, to_y, em, up, color)?;
-        top_y = top_y.min(to_y);
-        low_y = low_y.max(to_y);
         stem_up = Some(up);
     }
     // Ties and slurs are drawn for the whole track at once (`staff_curves`),
@@ -3165,5 +3828,282 @@ mod tests {
             [2, 6, 3, 7, 4, 8, 5]
         );
         assert_eq!(key_signature_steps(Clef::Tenor, Accidental::Flat)[0], 5);
+    }
+
+    #[test]
+    fn a_stem_drawn_down_is_the_lowest_point_when_it_reaches_below_the_head() {
+        // A staff measured in staff spaces, downward from its bottom line.
+        let staff: Staff = Staff {
+            clef: Clef::Treble,
+            bottom_y: 0.0,
+            space: 1.0,
+        };
+        // A half note on the fourth line (step 6), stem down: the stem ends
+        // 3.5 spaces below the head's middle, 0.5 spaces below the staff.
+        let half: Option<BaseValue> = Some(BaseValue::Half);
+        assert!(!stem_goes_up(6, 6));
+        assert!((notes_low_y(staff, 6, false, half) - 0.5).abs() < 1e-6);
+        // A half note two ledger lines below (step -4), stem up: the head's
+        // lower edge, 2.5 spaces below the staff.
+        assert!(stem_goes_up(-4, -4));
+        assert!((notes_low_y(staff, -4, true, half) - 2.5).abs() < 1e-6);
+        // No note in view: the row stays at its usual depth.
+        assert!(
+            (dynamics_baseline_below_staff_spaces(None) - DYNAMICS_BASELINE_BELOW_STAFF_SPACES)
+                .abs()
+                < 1e-6
+        );
+    }
+
+    /// The session of a canonical song; the tests use no library.
+    fn session_of(name: &str, song: &str) -> composer::session::Session {
+        let document: composer::song_document::SongDocument =
+            composer::song_document::SongDocument::new(name, song.to_string()).unwrap();
+        let libraries: composer::library::Libraries =
+            composer::library::Libraries::read("p.library", "", "r.library", "").unwrap();
+        composer::session::Session::new(document, libraries)
+    }
+
+    /// The first `count` bars of `entry`, as the strip shows them.
+    fn first_bars(entry: usize, count: usize) -> Vec<StripBar> {
+        (0..count)
+            .map(|bar: usize| StripBar {
+                entry,
+                pass_number: 1,
+                bar,
+            })
+            .collect()
+    }
+
+    const OCTAVE_SIGNS_SONG: &str =
+        include_str!("../../../songs_canonical/octave_signs/octave_signs.song");
+    const MELODY: usize = 0;
+    const PIANO: usize = 1;
+
+    /// The octave signs of `track` in the first `count` bars of `entry`,
+    /// placed at 100 units per bar plus 1 unit per 1000 ticks, with a staff
+    /// space of 1 unit.
+    fn signs_of(timeline: &Timeline, entry: usize, count: usize, track: usize) -> Vec<OctaveSign> {
+        // Small whole numbers, exact in f32.
+        #[allow(clippy::cast_precision_loss)]
+        let x_of = |column: usize, offset_ticks: u64| -> f32 {
+            column as f32 * 100.0 + offset_ticks as f32 / 1000.0
+        };
+        octave_signs(
+            timeline,
+            &first_bars(entry, count),
+            track,
+            timeline.tracks[track].clef,
+            (x_of, 1.0),
+        )
+    }
+
+    #[test]
+    fn octave_signs_stand_where_composed_clear_of_the_notes() {
+        let session = session_of("octave_signs.song", OCTAVE_SIGNS_SONG);
+        let timeline: &Timeline = session.timeline();
+        assert_eq!(timeline.tracks[MELODY].name, "Melody");
+        assert_eq!(timeline.tracks[PIANO].name, "Piano");
+
+        // "Above": an 8va over C6, D6 and E6, its line running to the end of
+        // the half note on beat 3 (20160 ticks, less the gap before the next
+        // bar), clear above E6's head (7.5 spaces over the bottom line);
+        // then loco at the next bar, beside the line.
+        let above: Vec<OctaveSign> = signs_of(timeline, 0, 2, MELODY);
+        assert_eq!(above.len(), 2, "{above:?}");
+        assert_eq!(above[0].shift_octaves, 1);
+        assert!(above[0].above);
+        assert_eq!(above[0].staff_index, 0);
+        assert!(above[0].start_x.abs() < 1e-6);
+        assert!(
+            (above[0].end_x - (20.16 - OCTAVE_LINE_END_GAP_SPACES)).abs() < 1e-4,
+            "{}",
+            above[0].end_x
+        );
+        assert!((above[0].baseline_spaces - (-7.5 - OCTAVE_CLEARANCE_SPACES)).abs() < 1e-6);
+        assert_eq!(above[1].shift_octaves, 0);
+        assert!((above[1].start_x - 100.0).abs() < 1e-6);
+        assert!(above[1].above);
+
+        // "Again": +8va composed twice is two signs, each with its label.
+        let again: Vec<OctaveSign> = signs_of(timeline, 1, 1, MELODY);
+        assert_eq!(again.len(), 2, "{again:?}");
+        assert!(
+            again
+                .iter()
+                .all(|sign: &OctaveSign| sign.shift_octaves == 1)
+        );
+        assert!((again[1].start_x - 10.08).abs() < 1e-4);
+
+        // "Loco": loco where no sign is in force is still drawn, above the
+        // staff.
+        let loco: Vec<OctaveSign> = signs_of(timeline, 2, 1, MELODY);
+        assert_eq!(loco.len(), 1, "{loco:?}");
+        assert_eq!(loco[0].shift_octaves, 0);
+        assert!(loco[0].above);
+        assert!((loco[0].baseline_spaces - OCTAVE_ABOVE_BASELINE_SPACES).abs() < 1e-6);
+
+        // "Below": an 8vb under A3 and G3. G3's head reaches 3 spaces below
+        // the bottom line; the label's top stays a clearance below it.
+        let below: Vec<OctaveSign> = signs_of(timeline, 3, 1, MELODY);
+        assert_eq!(below.len(), 1, "{below:?}");
+        assert_eq!(below[0].shift_octaves, -1);
+        assert!(!below[0].above);
+        let label_top_spaces: f32 = below[0].baseline_spaces - OCTAVE_LABEL_TOP_SPACES;
+        assert!(
+            label_top_spaces >= 3.0 + OCTAVE_CLEARANCE_SPACES - 1e-6,
+            "{label_top_spaces}"
+        );
+
+        // "Grand": C5 is on the treble staff, so its 8vb is under that
+        // staff, not under the bass staff.
+        let grand: Vec<OctaveSign> = signs_of(timeline, 4, 1, PIANO);
+        assert_eq!(grand.len(), 1, "{grand:?}");
+        assert_eq!(grand[0].shift_octaves, -1);
+        assert_eq!(grand[0].staff_index, 0);
+    }
+
+    #[test]
+    fn the_dynamics_row_stands_below_an_8vb_sign() {
+        // "Below": the f stands under the 8vb's label, a clearance below it.
+        let session = session_of("octave_signs.song", OCTAVE_SIGNS_SONG);
+        let timeline: &Timeline = session.timeline();
+        let below: Vec<OctaveSign> = signs_of(timeline, 3, 1, MELODY);
+        let sign_spaces: f32 = octave_signs_below_spaces(&below, 0).unwrap();
+        let notes_spaces: f32 =
+            lowest_below_staff_spaces(timeline, &first_bars(3, 1), MELODY, Clef::Treble).unwrap();
+        assert!(sign_spaces > notes_spaces);
+        let baseline_spaces: f32 = dynamics_baseline_below_staff_spaces(Some(sign_spaces));
+        assert!(
+            baseline_spaces - DYNAMICS_LETTER_TOP_SPACES
+                >= sign_spaces + DYNAMICS_CLEARANCE_SPACES - 1e-6
+        );
+    }
+
+    #[test]
+    fn a_time_signature_stands_where_the_meter_changes() {
+        const SONG: &str =
+            include_str!("../../../songs_canonical/time_signatures/time_signatures.song");
+        let session = session_of("time_signatures.song", SONG);
+        let timeline: &Timeline = session.timeline();
+        // Every bar of the four sections, in order.
+        let shown: Vec<StripBar> = [(0, 2), (1, 2), (2, 2), (3, 1)]
+            .iter()
+            .flat_map(|(entry, count): &(usize, usize)| first_bars(*entry, *count))
+            .collect();
+        let no_repeats: Vec<BarRepeats> = vec![BarRepeats::default(); shown.len()];
+        let signatures: Vec<BarSignatures> = bar_signatures(timeline, &shown, &no_repeats);
+        let meter = |upper: u8, lower: u8| TimeSignature::new(upper, lower).unwrap();
+        let numbers = |meters: Vec<TimeSignature>| -> Option<MeterShown> {
+            Some(MeterShown {
+                meters,
+                sign: MeterSign::Numbers,
+            })
+        };
+        let none: BarSignatures = BarSignatures::default();
+        // The first bar's signatures are in the header; C to 4/4 is no
+        // change of meter.
+        assert_eq!(signatures[0], none);
+        assert_eq!(signatures[1], none);
+        assert_eq!(signatures[2], none);
+        // The 5/4 bar, in numbers.
+        assert_eq!(
+            signatures[3],
+            BarSignatures {
+                key: None,
+                meter: numbers(vec![meter(5, 4)]),
+                after_repeat_sign: false,
+            }
+        );
+        // "Waltz": G major and 3/4, key first.
+        assert_eq!(signatures[4].meter, numbers(vec![meter(3, 4)]));
+        assert_eq!(
+            signatures[4].key.map(|key: Key| key.to_string()),
+            Some("G major".to_string())
+        );
+        // Its second bar, and "Waltz again", change nothing.
+        assert_eq!(signatures[5], none);
+        assert_eq!(signatures[6], none);
+        // A key of one sharp takes one accidental's room and the gap.
+        let g_major: Key = signatures[4].key.unwrap();
+        assert!((key_signature_room_spaces(g_major) - (ACCIDENTAL_STEP_SPACES + 0.6)).abs() < 1e-6);
+
+        // "Alternating": 4/4 then 3/4 from bar 2, drawn once there, side by
+        // side; the bars after draw nothing though their meters alternate.
+        let alternating: Vec<StripBar> = first_bars(4, 4);
+        let no_repeats: Vec<BarRepeats> = vec![BarRepeats::default(); alternating.len()];
+        let signatures: Vec<BarSignatures> = bar_signatures(timeline, &alternating, &no_repeats);
+        assert_eq!(signatures[1].meter, numbers(vec![meter(4, 4), meter(3, 4)]));
+        assert_eq!(signatures[2], none);
+        assert_eq!(signatures[3], none);
+        assert_eq!(
+            timeline.entries[4]
+                .bars
+                .iter()
+                .map(|bar: &BarView| bar.meter.to_string())
+                .collect::<Vec<String>>(),
+            ["4/4", "4/4", "3/4", "4/4"]
+        );
+    }
+
+    #[test]
+    fn a_time_signature_after_an_opening_repeat_sign_stands_after_its_dots() {
+        const SONG: &str =
+            include_str!("../../../songs_canonical/time_signatures/time_signatures.song");
+        let session = session_of("time_signatures.song", SONG);
+        let timeline: &Timeline = session.timeline();
+        // "Repeat" bar 2 opens repeat signs and changes to 3/4.
+        let shown: Vec<StripBar> = first_bars(5, 2);
+        let repeats: Vec<BarRepeats> = shown
+            .iter()
+            .map(|strip_bar: &StripBar| bar_repeats(timeline, strip_bar))
+            .collect();
+        let signatures: Vec<BarSignatures> = bar_signatures(timeline, &shown, &repeats);
+        assert!(signatures[1].after_repeat_sign);
+        assert!(signatures[1].meter.is_some());
+    }
+
+    #[test]
+    fn the_dynamics_row_stands_below_the_lowest_note_in_view() {
+        const SONG: &str =
+            include_str!("../../../songs_canonical/dynamics_placement/dynamics_placement.song");
+        const LOW: usize = 0;
+        const INSIDE: usize = 1;
+        const BASS: usize = 1;
+        let session = session_of("dynamics_placement.song", SONG);
+        let timeline: &Timeline = session.timeline();
+        assert_eq!(timeline.tracks[BASS].name, "Bass");
+        let bars_of = |entry: usize| -> Vec<StripBar> { first_bars(entry, 2) };
+
+        // "Low": E1, below the bass staff's bottom line (G2) by 9 steps, its
+        // fourth ledger line 4 spaces down; the whole note's lower edge is
+        // half a space below that line's E1.
+        let lowest_spaces: f32 =
+            lowest_below_staff_spaces(timeline, &bars_of(LOW), BASS, Clef::Bass).unwrap();
+        assert!((lowest_spaces - 5.0).abs() < 1e-6, "{lowest_spaces}");
+        let baseline_spaces: f32 = dynamics_baseline_below_staff_spaces(Some(lowest_spaces));
+        // The tallest letter (f) and the hairpins' open end stay a clearance
+        // below the note.
+        let letter_top_spaces: f32 = baseline_spaces - DYNAMICS_LETTER_TOP_SPACES;
+        let hairpin_top_spaces: f32 = baseline_spaces - 0.6 - HAIRPIN_OPENING_SPACES / 2.0;
+        assert!(
+            letter_top_spaces >= lowest_spaces + DYNAMICS_CLEARANCE_SPACES - 1e-6,
+            "{letter_top_spaces}"
+        );
+        assert!(
+            hairpin_top_spaces >= lowest_spaces + DYNAMICS_CLEARANCE_SPACES - 1e-6,
+            "{hairpin_top_spaces}"
+        );
+
+        // "Inside": every note on the staff; the row keeps its usual depth.
+        let inside_spaces: f32 =
+            lowest_below_staff_spaces(timeline, &bars_of(INSIDE), BASS, Clef::Bass).unwrap();
+        assert!((inside_spaces - 0.5).abs() < 1e-6, "{inside_spaces}");
+        assert!(
+            (dynamics_baseline_below_staff_spaces(Some(inside_spaces))
+                - DYNAMICS_BASELINE_BELOW_STAFF_SPACES)
+                .abs()
+                < 1e-6
+        );
     }
 }

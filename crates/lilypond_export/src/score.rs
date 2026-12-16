@@ -149,7 +149,7 @@ fn plan_tracks(song: &Song, spelled: &SpelledSong) -> Vec<TrackPlan> {
             })
             .collect();
         match track.kind() {
-            TrackKind::ClockAndTransport | TrackKind::MeterControl => {}
+            TrackKind::ClockAndTransport => {}
             TrackKind::CueControl { .. } => plans.push(TrackPlan {
                 name: track.name().to_string(),
                 piano: false,
@@ -492,7 +492,7 @@ fn rest_bars(section: &Section, visible: bool) -> String {
         let pulses: u64 = u64::from(meter.pulses_per_bar()) * u64::from(section.bar_count());
         return format!("{rest}1*{pulses}/{} |", meter.pulses_per_whole_note());
     }
-    // A meter pattern: one rest per bar, with the time signature where it changes.
+    // Meters that change: one rest per bar, with the time signature where it changes.
     let mut text: String = String::new();
     for bar_index in 0..section.bar_count() as usize {
         let bar_meter: TimeSignature = section.bar_meters().meter_of_bar(bar_index);

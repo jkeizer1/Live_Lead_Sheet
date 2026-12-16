@@ -1,5 +1,9 @@
 # Live Lead Sheet — Editor Cheat Sheet
 
+Revision 25 — 16 Dec 2026 (F3: Ins and Delete for cue lines)
+
+Revision 24 — 16 Dec 2026 (F3: 1 2 4 8 6 3 compose the note with no dot; Q7 closed on option (a))
+
 Revision 23 — 14 Dec 2026 (F3: B Y the dynamics dialog)
 
 Revision 22 — 14 Dec 2026 (F3: B T the tempo mark dialog, T the section tempo dialog, K the section's key grid)
@@ -145,8 +149,8 @@ Sections and lines:
 | F / Shift+F | Section key up / down round the circle of fifths, its notes with it |
 | T / Shift+T | F2: section tempo up / down 5 beats/min. F3: the section tempo dialog, for the section's own tempo however the section was reached (F1: T opens the tempo dialog, see below; see Q42) |
 | Shift+Delete | Any mode: go to F1 on the selected entry and ask whether to delete its section and its entries; Esc goes back to the mode it was asked from. Delete alone does nothing outside F1 and F3 |
-| Ins | F3: Insert a line in the section. A short menu lists the line types: a voice layer or a dynamics line for the selected voice track, and a cue or meter control line, named by its track, where this section has none. Up / Down, then Enter; Esc cancels. Each line is drawn in its track's place; a new voice layer takes its track's next free number. Nothing is renumbered |
-| Delete | F3: Delete the selected line. Asks first; on the lead line, the question says its tempo marks and chord symbols go with it. Refused on a voice track's only line: "A voice track keeps one line." |
+| Ins | F3: Insert a cue line in the section, from a menu of the cue control tracks with no line here (EFS-5.14) |
+| Delete | F3: Delete the selected cue line, asking first. Refused on a voice track's only line: "A voice track keeps one line." |
 
 The composition (F1). The rows are the lines of `song_composition` in the
 order written: "Song starts in", "From here on" (a key or tempo change for
@@ -279,7 +283,7 @@ and F5, which work bar by bar, Shift+Left / Right still widens by bars.
 
 | Key | Does |
 |---|---|
-| 1 2 4 8 6 3 | The selected notes become whole, half, quarter, eighth, sixteenth, thirty-second, keeping their dots (a dotted half becomes a dotted quarter) |
+| 1 2 4 8 6 3 | 1 whole note, 2 half note, 4 quarter note, 8 eighth note, 6 sixteenth note, 3 thirty-second note; `.` adds a dot |
 | `.` | Dots: none, one, two, three, round again |
 | `-` / `=` | Half / twice as long |
 
@@ -587,13 +591,16 @@ note is inserted or pasted, where does the extra time in the bar come from?
   means there must be a delete key not just the ability to change a note
   to a rest and vice versa. I didn't find a working delete key in testing so
   this could be just a bug or missing feature.
-**Q7 (CLOSED, Jim, 4 Dec 2026):** When a length key (1 2 4 8 6 3)
+**Q7 (CLOSED, Jim, 16 Dec 2026):** When a length key (1 2 4 8 6 3)
 is pressed on a dotted note, does the note keep its dot?
-- **Conclusion:** yes, option (b): a dotted half becomes a dotted quarter.
+- **Conclusion:** no, option (a): 4 on a dotted half note composes a
+  quarter note; `.` adds a dot.
+- 16 Dec Jim: option (a). With option (b), entering a quarter note after a
+  dotted half note in 3/4 took 4 and then `.` three times.
 - The issue: on a dotted half note, pressing 4 can give a plain quarter or
   a dotted quarter. The "Lengths" section does not say which.
-- Option (a), as built: a plain quarter; `.` adds the dot back.
-  Meaning: a length key always gives the value printed on it.
+- Option (a): 4 makes a dotted half note a quarter note, with no dot;
+  `.` adds a dot.
 - Option (b): keep the dot, so a dotted half becomes a dotted quarter;
   `.` cycles round to no dot. Meaning: one key press when changing
   between dotted values.

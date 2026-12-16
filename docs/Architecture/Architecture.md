@@ -1,5 +1,9 @@
 # Live Lead Sheet — Architecture
 
+Revision 29 — 16 Dec 2026
+A meter change inside a section is a mark on the lead line; the meter
+control track type is gone.
+
 Revision 28 — 7 Dec 2026
 D-12 is added: what plays is the section as composed, changed by its
 entry's modifiers.
@@ -539,7 +543,7 @@ an accent) belong to the device, not to the music. Ports and channels in
 the song tied it to one studio.
 
 - **Two kinds of file.** The *song* names tracks, with a type and a clef,
-  and holds sections, lines, cues, meter patterns inside a section (a `meter_control` line) and tempo marks on the lead line; no port,
+  and holds sections, lines, cues, and meter and tempo marks on the lead line; no port,
   channel, velocity number or device. The *studio configuration* declares
   the ports, and for each track of a song, by name: port, channel,
   octave offset, velocity levels and device timing; and maps each cue
@@ -548,14 +552,14 @@ the song tied it to one studio.
   vocabulary, so the configuration's type lives outside it; the parser
   for all the files is one adapter crate, `song_text` (A-3).
 - **Track types** say what a track can do and so what the receiver must
-  be able to do: poly voice, mono voice, clock and transport, cue control and meter control (a line of a section) in V1 (a beat pulse is a mono voice); musician voice and automation control deferred (Song Notation, section 5). Clock and transport has a port and no
+  be able to do: poly voice, mono voice, clock and transport, and cue control in V1 (a beat pulse is a mono voice); musician voice and automation control deferred (Song Notation, section 5). Clock and transport has a port and no
   channel.
 - **Pitch** is stored as the staff pitch in the track's clef; the
   octave offset in the configuration corrects the device (musician voices,
   later, store sounding pitch and draw transposed).
 - **Marks** (accent, Marcato (meaning: strong accent), staccato, legato) are written
   on elements; how hard an accent plays is the configuration's.
-- **Cues are rhythm lines**, so authors count note values, not bar numbers across repeats. A meter pattern is a `meter_control` line and a tempo change is a mark on the lead line, both inside the section (Song Notation, section 5), so they repeat with it.
+- **Cues are rhythm lines**, so authors count note values, not bar numbers across repeats. A meter change and a tempo change are marks on the lead line, inside the section (Song Notation, section 5), so they repeat with it.
 - **A file with errors** does not load, not even partly, but the program
   starts and shows the errors; the last good song keeps playing.
 - **Deferred:** true polymeter (lines of different lengths in a section). Tempo ramps are required and are designed in Musical Time and Clock.

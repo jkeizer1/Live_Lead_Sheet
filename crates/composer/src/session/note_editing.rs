@@ -241,9 +241,9 @@ impl Session {
 
     // ---- Editing ---------------------------------------------------------
 
-    /// The Section Editor's edits of notes and bars.
-    pub(super) fn note_command(&mut self, command: Command) {
-        self.drop_preview();
+    /// An edit of notes or bars outside the Section Editor, or there while
+    /// a line other than notes is selected: refused, saying why (true).
+    fn note_command_refused(&mut self, command: Command) -> bool {
         if self.mode != Mode::SectionEditor
             && !matches!(command, Command::HeldCut | Command::HeldUndo)
         {
@@ -251,6 +251,15 @@ impl Session {
                 MessageKind::Problem,
                 String::from("Notes and bars are edited in F3 Section Editor."),
             );
+            return true;
+        }
+        self.refused_off_the_notes()
+    }
+
+    /// The Section Editor's edits of notes and bars.
+    pub(super) fn note_command(&mut self, command: Command) {
+        self.drop_preview();
+        if self.note_command_refused(command) {
             return;
         }
         if let Some(bar_index) = self.selected_bar_again() {
@@ -580,6 +589,12 @@ impl Session {
         }
         if self.dynamics.is_some() {
             return self.dynamics_takes(command);
+        }
+        if self.meter.is_some() {
+            return self.meter_takes(command);
+        }
+        if self.line_menu.is_some() {
+            return self.line_menu_takes(command);
         }
         if self.entry.is_some() {
             return self.entry_takes(command);

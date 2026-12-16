@@ -51,7 +51,7 @@ use composer::arrange_editor::ArrangeKey;
 use composer::folder_browser::{BrowserEntry, BrowserEntryKind};
 use composer::library::{Libraries, LibraryTab};
 use composer::repair::{Repair, RepairFile, RepairFileKind};
-use composer::session::{Command, Mode, Session};
+use composer::session::{Command, MeterRow, Mode, Session};
 use composer::shell::{Confirmation, Pending, Shell, ShellKey};
 use composer::song_document::SongDocument;
 use render::canvas::Frame;
@@ -423,6 +423,14 @@ fn run() -> Result<(), String> {
                 }
                 None
             }
+            "meter" => Some(Command::OpenMeter),
+            "addmeter" => Some(Command::MeterClick(MeterRow::AddMeter)),
+            other if other.starts_with("bar=") => {
+                for _ in 1..number(other, "bar=")? {
+                    session.handle(Command::StepBar(1));
+                }
+                None
+            }
             "insert" => Some(Command::InsertNote { before: false }),
             "wrap" => Some(Command::WrapFunction),
             "text" => Some(Command::EditAsText),
@@ -507,6 +515,7 @@ fn run() -> Result<(), String> {
     for (lines, glyphs) in [
         (&frame.lines, &frame.glyphs),
         (&frame.overlay_lines, &frame.overlay_glyphs),
+        (&frame.top_lines, &frame.top_glyphs),
     ] {
         for line in lines {
             image.draw_line(line);

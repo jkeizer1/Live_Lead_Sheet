@@ -180,11 +180,15 @@ impl Session {
         self.dynamics.as_ref()
     }
 
-    /// Whether one of the Section Editor's dialogs is open (B T, T, B Y):
-    /// it takes the keys.
+    /// Whether one of the Section Editor's dialogs is open (B T, T, B Y,
+    /// Ins): it takes the keys.
     #[must_use]
     pub fn section_editor_dialog_open(&self) -> bool {
-        self.tempo_mark.is_some() || self.section_tempo.is_some() || self.dynamics.is_some()
+        self.tempo_mark.is_some()
+            || self.section_tempo.is_some()
+            || self.dynamics.is_some()
+            || self.meter.is_some()
+            || self.line_menu.is_some()
     }
 
     /// B Y: the dialog for the selected bar of the selected track, holding

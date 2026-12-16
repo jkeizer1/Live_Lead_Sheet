@@ -289,7 +289,7 @@ pub fn write_arrange_edit(
             section_name,
             meter,
         } => Ok((
-            set_section_meter(text, source, song, section_name, *meter)?,
+            set_section_meter(text, source, song, section_name, (*meter, &[]))?,
             format!("Section \"{section_name}\" is in {}", meter.words()),
         )),
         ArrangeEdit::Rename { old_name, new_name } => Ok((

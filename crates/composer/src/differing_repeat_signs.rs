@@ -7,7 +7,6 @@
 //! the signs out the same way when it reads the song.
 
 use song_text::repeat_signs::write_out_repeat_signs;
-use vocabulary::song::{Song, Track, TrackKind};
 
 use crate::composed_bars::BarsAsComposed;
 use crate::line_edit::{PartInText, TextEdit, apply_edits, parts_of};
@@ -106,7 +105,6 @@ pub fn play_refusal(timeline: &Timeline) -> Option<String> {
 pub fn write_out_section_repeat_signs(
     text: &str,
     source: &SongSource,
-    song: &Song,
     section_name: &str,
 ) -> Result<(String, Vec<String>), String> {
     let section: &SectionSource = source
@@ -115,17 +113,6 @@ pub fn write_out_section_repeat_signs(
     let mut edits: Vec<TextEdit> = Vec::new();
     let mut changed_tracks: Vec<String> = Vec::new();
     for line in &section.lines {
-        // A meter_control line's one bar holds the meter pattern of the
-        // whole section, not bars of music; it has no repeat signs to
-        // write out.
-        let meter_control: bool = song
-            .tracks()
-            .iter()
-            .find(|track: &&Track| track.name() == line.track_name)
-            .is_some_and(|track: &Track| matches!(track.kind(), TrackKind::MeterControl));
-        if meter_control {
-            continue;
-        }
         let line_edits: Vec<TextEdit> = written_out_parts(text, line)?;
         if !line_edits.is_empty() && !changed_tracks.contains(&line.track_name) {
             changed_tracks.push(line.track_name.clone());
@@ -174,6 +161,7 @@ mod tests {
     use super::*;
     use crate::song_document::read_song;
     use crate::timeline::BarView;
+    use vocabulary::song::Song;
 
     const SONG: &str =
         include_str!("../../../songs_canonical/differing_repeat_signs/differing_repeat_signs.song");
@@ -217,9 +205,8 @@ mod tests {
 
     #[test]
     fn repeat_signs_are_replaced_with_the_bars_written_out() {
-        let song: Song = read_song("differing_repeat_signs.song", SONG).unwrap();
         let (written, tracks): (String, Vec<String>) =
-            write_out_section_repeat_signs(SONG, &SongSource::read(SONG), &song, "Differ").unwrap();
+            write_out_section_repeat_signs(SONG, &SongSource::read(SONG), "Differ").unwrap();
         assert_eq!(tracks, vec![String::from("Keys"), String::from("Bass")]);
         assert!(
             written.contains("line \"Keys\"  | I:w   | IV:w | V:w  | IV:w | V:w  | I:w  |"),

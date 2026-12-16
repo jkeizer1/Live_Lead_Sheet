@@ -1,5 +1,7 @@
 # Live Lead Sheet — Editor, first draft
 
+Revision 23 — 16 Dec 2026 (F3: Ins and Delete for cue lines; B M for meter changes, as meter marks on the lead line)
+
 Revision 22 — 14 Dec 2026 (F3: the dynamics line drawn, B Y)
 
 Revision 21 — 14 Dec 2026 (F3: the key and tempo in the left column, an entry played several times drawn once, tempo marks over the first note, B T, T and K dialogs)
@@ -63,8 +65,10 @@ tempo and count-in; each value that changed is written where it stands, and
 the meter changes only while the section holds nothing but rests. Shift+Delete
 deletes a section and every entry that plays it, asking first. Its bars
 belong to the Section Editor (F3) ("Bars", below). Its lines other than
-each voice track's own (voice layers above 1, dynamics and cue placement
-lines) belong to F3 too (Ins and Delete) and are not built yet.
+each voice track's own (voice layers above 1, dynamics and cue lines), and
+its meter changes, belong to F3 too: B Y makes and changes a dynamics line;
+Ins and Delete add and remove cue lines; B M changes the meter from a bar,
+as a meter mark on the lead line; voice layers wait on their design.
 
 **Every voice track has a line in every section.** The musician sees what
 every track does in every section, silence included, as in a band score,
@@ -316,9 +320,9 @@ written by hand in the song file):
 
 - A track's cue definitions (name, destination, message), and a track's
   notes once its lines hold notes or chords.
-- A section's lines other than each voice track's own: voice layers above
-  1, dynamics lines, cue placement lines and the meter control pattern;
-  the meter of a section that has music; beat grouping.
+- Voice layers above 1; beat grouping. (Cue lines: Ins and Delete in F3;
+  dynamics: B Y; the meter of bars that hold music: B M, Meter Change
+  Heuristic.)
 - An entry's section, changed in place (remove the entry and add another).
 
 ## Open questions

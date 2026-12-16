@@ -6,6 +6,7 @@
 //! Nothing here touches the text.
 
 use song_text::contents_text::parse_key;
+use song_text::text_line::{is_meter_figures, parse_meter};
 use vocabulary::key::{Key, Mode};
 use vocabulary::pitch::{Accidental, NoteLetter, NoteName};
 use vocabulary::time_signature::{MeterSign, TimeSignature};
@@ -111,6 +112,9 @@ pub enum ArrangeTarget {
 pub enum FormField {
     Name,
     Meter,
+    /// The meters after the first of a pattern the bars take in turn, as
+    /// typed (`3/4`, `3/4 5/4`); empty for one meter.
+    ThenMeters,
     /// How many empty bars a new section starts with.
     Bars,
     Key,
@@ -120,9 +124,10 @@ pub enum FormField {
     Cancel,
 }
 
-const FORM_FIELDS: [FormField; 8] = [
+const FORM_FIELDS: [FormField; 9] = [
     FormField::Name,
     FormField::Meter,
+    FormField::ThenMeters,
     FormField::Bars,
     FormField::Key,
     FormField::Tempo,
@@ -773,6 +778,8 @@ impl EntryKeyDialog {
 pub struct NewSectionForm {
     pub name: TextField,
     pub meter: MeterChoice,
+    /// The meters after the first of a pattern, as typed (`3/4 5/4`).
+    pub then_meters: TextField,
     /// A new section's empty bars, as typed; a section's settings do not
     /// change its bars (F3 does).
     pub bars: TextField,
@@ -1392,12 +1399,17 @@ impl ArrangeEditor {
         else {
             return say_problem(&format!("The song has no section \"{name}\"."));
         };
-        let Some(meter_choice) = section.meter_words.as_deref().and_then(meter_from_words) else {
+        // The first meter, and the meters of a pattern after it.
+        let meter_words: Vec<&str> = section
+            .meter_words
+            .as_deref()
+            .map_or_else(Vec::new, |words: &str| words.split_whitespace().collect());
+        let Some(meter_choice) = meter_words.first().copied().and_then(meter_from_words) else {
             return say_problem(&format!(
-                "\"{name}\" takes its meters from a meter_control line. Change them in the \
-                 Section Editor."
+                "\"{name}\" writes no meter. Add one, e.g. meter 4/4."
             ));
         };
+        let then_meters: String = meter_words.get(1..).unwrap_or_default().join(" ");
         // The number alone when it is in beats/min, as it is typed.
         let tempo_text: String = section
             .tempo_words
@@ -1411,6 +1423,7 @@ impl ArrangeEditor {
         self.dialog = Some(ArrangeDialog::NewSection(NewSectionForm {
             name: TextField::new(&name),
             meter: meter_choice,
+            then_meters: TextField::new(&then_meters),
             key: section
                 .key_words
                 .as_deref()
@@ -1437,6 +1450,7 @@ impl ArrangeEditor {
         self.dialog = Some(ArrangeDialog::NewSection(NewSectionForm {
             name: TextField::new(""),
             meter: MeterChoice::FOUR_FOUR,
+            then_meters: TextField::new(""),
             // Every section but the count-in writes a key of its own: the
             // form shows the one it will write, the key in force there.
             key: context.key_at(self.row).map(KeyChoice::of),
@@ -1802,6 +1816,14 @@ impl ArrangeEditor {
                     }
                 }
                 FormField::Tempo => type_tempo(&mut form.tempo, typed),
+                // Figures, slashes and spaces: `3/4 5/4`.
+                FormField::ThenMeters => {
+                    if typed.chars().all(|character: char| {
+                        character.is_ascii_digit() || matches!(character, '/' | ' ')
+                    }) {
+                        form.then_meters.insert(typed);
+                    }
+                }
                 FormField::Meter => match typed {
                     "+" => form.meter.upper(1),
                     "-" => form.meter.upper(-1),
@@ -2166,7 +2188,10 @@ impl ArrangeEditor {
     /// Enter in the section form: a new section, or an existing one's
     /// settings.
     fn confirm_section_form(&mut self, form: NewSectionForm) -> Option<ArrangeRequest> {
-        let meter: Result<WrittenMeter, String> = form.meter.meter();
+        let meter: Result<(WrittenMeter, Vec<TimeSignature>), String> =
+            form.meter.meter().and_then(|first: WrittenMeter| {
+                then_meters_of(form.then_meters.text(), first.sign).map(|more| (first, more))
+            });
         let tempo: Result<Option<String>, String> = match &form.editing {
             // Left as it opened: the tempo as written.
             Some(edited) if form.tempo.text() == edited.tempo_text => {
@@ -2176,7 +2201,7 @@ impl ArrangeEditor {
             _ => tempo_words_from_typed(form.tempo.text()).map(Some),
         };
         match (meter, tempo) {
-            (Ok(meter), Ok(tempo_words)) if form.editing.is_some() => {
+            (Ok((meter, meter_more)), Ok(tempo_words)) if form.editing.is_some() => {
                 let section_name: String = form
                     .editing
                     .as_ref()
@@ -2184,6 +2209,7 @@ impl ArrangeEditor {
                 let section: NewSection = NewSection {
                     name: form.name.text().to_string(),
                     meter,
+                    meter_more,
                     // `None`: the section writes no key of its own.
                     key: form.key.map(KeyChoice::key),
                     tempo_words,
@@ -2200,7 +2226,7 @@ impl ArrangeEditor {
                     None,
                 )
             }
-            (Ok(meter), Ok(tempo_words)) => {
+            (Ok((meter, meter_more)), Ok(tempo_words)) => {
                 let after_row: usize = form.after_row;
                 let Some(bar_count) = form
                     .bars
@@ -2216,6 +2242,7 @@ impl ArrangeEditor {
                 let section: NewSection = NewSection {
                     name: form.name.text().to_string(),
                     meter,
+                    meter_more,
                     // A section with a pitched line writes its own
                     // key (Song Notation, section 5): left as the
                     // composition's, it is written as the key in force
@@ -2666,6 +2693,34 @@ fn edit_field(field: &mut TextField, key: ArrangeKey) {
     }
 }
 
+/// The meters typed after the first (`3/4 5/4`), which the bars take in
+/// turn after it; none when nothing is typed.
+///
+/// # Errors
+///
+/// When a word is not a meter in figures, or the first meter is written as
+/// C or ¢: a pattern is written in numbers.
+fn then_meters_of(typed: &str, first_sign: MeterSign) -> Result<Vec<TimeSignature>, String> {
+    let meters: Vec<TimeSignature> = typed
+        .split_whitespace()
+        .map(|word: &str| {
+            if is_meter_figures(word) {
+                parse_meter(word).map_err(|why| format!("Then, in turn: {word}: {why}"))
+            } else {
+                Err(format!(
+                    "Then, in turn: \"{word}\" is not a meter. Type meters such as 3/4 5/4"
+                ))
+            }
+        })
+        .collect::<Result<_, String>>()?;
+    if !meters.is_empty() && first_sign != MeterSign::Numbers {
+        return Err(String::from(
+            "A meter pattern is written in numbers: choose 4/4 or 2/2, not C or cut time",
+        ));
+    }
+    Ok(meters)
+}
+
 fn form_key(form: &mut NewSectionForm, key: ArrangeKey) {
     // A section's settings do not change its bars, so there the Bars field
     // is passed over.
@@ -2695,6 +2750,7 @@ fn form_key(form: &mut NewSectionForm, key: ArrangeKey) {
             FormField::Name => edit_field(&mut form.name, key),
             FormField::Bars => edit_field(&mut form.bars, key),
             FormField::Tempo => edit_field(&mut form.tempo, key),
+            FormField::ThenMeters => edit_field(&mut form.then_meters, key),
             FormField::Meter => match key {
                 ArrangeKey::Left => form.meter.lower(-1),
                 ArrangeKey::Right => form.meter.lower(1),

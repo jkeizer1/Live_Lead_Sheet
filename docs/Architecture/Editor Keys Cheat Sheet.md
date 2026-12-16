@@ -1,4 +1,16 @@
 # Live Lead Sheet — Editor Keys
+Revision 49 — 16 Dec 2026 (meter patterns: B M Add meter and Drop meter; "Then, in turn" in the section forms)
+
+Revision 48 — 16 Dec 2026 (B M: the meter dialog's keys)
+
+Revision 47 — 16 Dec 2026 (B M: change the meter from the selected bar; Ins and Delete: cue lines)
+
+Revision 46 — 16 Dec 2026 (Ins: a cue or meter control line only; B Y keeps the dynamics line)
+
+Revision 45 — 16 Dec 2026 (Ins: insert a dynamics, cue or meter control line; the Ins and Delete rows say only what each key does)
+
+Revision 44 — 16 Dec 2026 (1 2 4 8 6 3 compose the note with no dot; `.` adds a dot)
+
 Revision 43 — 14 Dec 2026 ("or" in place of "/" between keys and between tasks)
 
 Revision 42 — 14 Dec 2026 (B + or B −: increase or decrease the number of repeats played)
@@ -239,6 +251,7 @@ Either may be left empty, not both. Nothing is written until Accept.
 | New section and section settings forms | Delete on Key | No key (count-in only) |
 | New section form | Digits on Bars | How many empty bars the section starts with (1 or more). The settings form has no Bars field: bars change in F3 |
 | New section and section settings forms | ← → and + − on Meter | As in the meter picker |
+| New section and section settings forms | Meters typed on "Then, in turn" | A meter pattern: 3/4 after 4/4 makes the bars 4/4, 3/4, 4/4, 3/4 |
 | Delete section question | ← → or ↑ ↓ | Between Delete and Cancel; it opens on Delete |
 | Delete section question | Enter | On Delete: deletes the section and its entries. On Cancel: keeps it (so does Esc) |
 | Name and tempo fields | Typing, Backspace, Delete, ← → Home End | Edit the text |
@@ -279,7 +292,7 @@ Either may be left empty, not both. Nothing is written until Accept.
 | Delete | D | The notes after move earlier; a whole function goes. On rests after the last note, the rest of the bar is written again on the beat |
 | Delete, then select the note before | Backspace | |
 | **Lengths** | | |
-| Whole, half, quarter, eighth, sixteenth, thirty-second | 1 2 4 8 6 3 | Keeps the dots |
+| Whole, half, quarter, eighth, sixteenth, thirty-second note | 1 2 4 8 6 3 | `.` adds a dot |
 | Dots: none, one, two, three | . | |
 | Half or twice as long | − or = | |
 | **Pitch** | | |
@@ -312,6 +325,7 @@ Either may be left empty, not both. Nothing is written until Accept.
 | The selected bars play the bar before them again | B / | In this line only. Each bar is drawn as the one-bar repeat sign (`%` in the song text), steps as one place under ← →, and follows the bar before it when that bar is edited. Refused on a section's first bar, and on the first bar inside or after repeat signs. R renders its notes again |
 | A tempo mark at the selected bar, a ramp, or none | B T | The tempo mark dialog, below. Written on the lead line, whichever line is selected; on a bar inside a ramp, it edits that ramp |
 | Dynamics in the selected bar of the selected track | B Y | The dynamics dialog, below. A track with no dynamics line gets one |
+| Change the meter from the selected bar | B M | |
 | **Copy** | | |
 | Copy, cut or paste | Ctrl+C, Ctrl+X or Ctrl+V | Cut removes; paste goes in after the selected note |
 | **The line and the section** | | |
@@ -330,8 +344,8 @@ Either may be left empty, not both. Nothing is written until Accept.
 | Undo the changes to the bar | U | |
 | Keep editing | Esc | |
 | **Lines** | | |
-| Insert a line in the section | Ins | A short menu lists the line types: a voice layer or a dynamics line for the selected voice track, and a cue or meter control line, named by its track, where this section has none. ↑ ↓, then Enter; Esc cancels. Each line is drawn in its track's place; a new voice layer takes its track's next free number. Nothing is renumbered |
-| Delete the selected line | Delete | Asks first; on the lead line, the question says its tempo marks and chord symbols go with it. Refused on a voice track's only line: "A voice track keeps one line." |
+| Insert a cue line in the section | Ins | |
+| Delete the selected cue line | Delete | |
 
 ### Key B T: the tempo mark dialog
 
@@ -404,6 +418,29 @@ Accept replaces it.
 | Choose in a row, or between the buttons | ← →, or a click | |
 | Write the bar and close | Enter on Accept, or a click on it | Ctrl+Z undoes it |
 | Make the bar a stretch with no change | Enter on Remove | |
+| Close without writing | Enter on Cancel, or Esc | |
+
+### Key B M: the meter dialog
+
+```
+ Meter from bar 3
+   Meters in turn: 4/4 [3/4]
+   Upper figure:   [3]
+   Lower figure:   [4]
+   Written as:     [numbers]
+   In force now: 4/4   Chosen: 4/4 3/4
+   [Accept]  [Add meter]  [Drop meter]  [Remove]  [Cancel]
+```
+
+| Task | Keys | Result |
+|---|---|---|
+| Move between the rows and the buttons | ↑ ↓ | |
+| Choose which meter of the pattern to change | ← → on Meters in turn | |
+| Change the figure, or how the meter is written | ← → | |
+| Add a meter to the pattern | Enter on Add meter | The bars take the meters in turn |
+| Take the chosen meter out of the pattern | Enter on Drop meter | |
+| Write the meter from this bar and close | Enter, or a click on Accept | U undoes it |
+| Take off this bar's meter mark | Enter on Remove | |
 | Close without writing | Enter on Cancel, or Esc | |
 
 ## F4 Song Harmony
