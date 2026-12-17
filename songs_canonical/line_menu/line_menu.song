@@ -1,4 +1,4 @@
-# Read by crates/composer (session/line_menu_tests.rs, the tests of Ins and Delete for cue lines in F3).
+# Read by crates/composer (session/line_menu_tests.rs, the tests of Ins and Delete for cue lines in F3, and of R and E on a cue line's bar).
 # One section per case: "Plain" in 3/4 with only its voice lines; "Full" with a cue line; "Repeats" whose cue line repeats its first bar.
 song "Line menu"
 chord_numeral_standard key_dependent

@@ -1,5 +1,7 @@
 # Live Lead Sheet — Song Notation
 
+Revision 59 — 16 Dec 2026 (Q44 opened: a cue whose controller value changes, ramps)
+
 Revision 58 — 16 Dec 2026 (meter patterns: a section's `meter` or a meter mark may name several meters the bars take in turn; a meter mark takes no beat grouping)
 
 Revision 57 — 16 Dec 2026 (meter marks on the lead line in place of the `meter_control` track and its pattern; a section's meters may mix beats)
@@ -2130,6 +2132,13 @@ composition entry play at: the song's, its section's, or its own?
 - The option: let a sixth chord follow its triad into the new scale. `I6` would become `i6` in minor, and `iv6`, and the reverse into major. The difficulty: the minor sixth chord `i6` (C E♭ G A) takes its A♮ from melodic minor. Over natural minor the chord would be C E♭ G A♭, which is a major seventh chord on A♭ with C in the bass, not a sixth chord. So the option needs a decision on which sixth a minor-key sixth chord takes. The same question applies to `add9` over a minor triad, for which the notation has no kind.
 - Jim has no clear preference; the option is kept so it is not lost. Nothing is blocked by it.
 - Raised 7 Dec 2026 while building step 1 of the cross-mode transposition (vocabulary crate).
+
+**OPEN_QUESTION Q44 (raised 16 Dec 2026 23:45):** How does a cue send a controller value that changes, such as a ramp of CC 74 from 20 to 100?
+- Context: a cue declaration fixes the whole message, controller and value: `cue "cue_74"  destination "SQ1"  cc 74 value 64` always sends 64 ("Cues, in rhythm notation"). A ramp needs a value that changes over time, which a fixed cue cannot describe; one declared cue per value is not workable.
+- Proposal (Claude): follow the dynamics and tempo lines. The declaration names the control only, `cue "Cutoff"  destination "SQ1"  cc 74`; the cue line gives the value where the cue is placed, `| "Cutoff" 64:q r:h. |`; a ramp runs from one value to the next as a hairpin does, `| "Cutoff" 20:h < | "Cutoff" 100:w |`, and the player sends a series of CC 74 messages from 20 to 100 across the bars between. Messages whose value is their meaning (`start`, `stop`, `program 3`, a `note` trigger) keep it in the declaration; `cc 74 value 64` may stay valid as a fixed preset.
+- Still open: the exact syntax; how often a ramp sends a step (each tick, each clock pulse, or a set rate); whether a ramp has only a straight line or also curves.
+- Found: F3 E on a cue line (16 Dec 2026) declares a cue named by its message (`"cc 74 value 64"`), which assumes the fixed-value form; it changes with the syntax chosen here.
+- Raised: Jim, on cue editing, 16 Dec 2026.
 
 ### Deferred (Jim, 11 Nov 2026)
 

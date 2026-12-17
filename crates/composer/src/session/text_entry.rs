@@ -7,6 +7,7 @@ use super::{Command, Session};
 use crate::function_text::{
     FunctionName, element_stands_alone, element_token_text, replace_element_token, wrap_in_function,
 };
+use crate::section_lines::{CueLine, set_cue_bar, toggle_cue_rest};
 use crate::session::MessageKind;
 use crate::text_field::TextField;
 use crate::work_music::put_typed_elements;
@@ -32,6 +33,12 @@ pub enum TextEntry {
     EuclidSteps { field: TextField },
     /// E: the selected element's text, or the whole function it is in.
     ElementText { field: TextField, element: usize },
+    /// E on a cue line: the selected bar's cues and rests, as written.
+    CueBarText {
+        field: TextField,
+        line: CueLine,
+        played_bar: usize,
+    },
 }
 
 impl TextEntry {
@@ -49,6 +56,9 @@ impl TextEntry {
             }
             TextEntry::EuclidSteps { .. } => "euclid hits,steps (Enter, Esc):",
             TextEntry::ElementText { .. } => "Element as text (Enter writes it, Esc drops it):",
+            TextEntry::CueBarText { .. } => {
+                "Cue bar, e.g. \"cc 74 value 64\":q r:h. (Enter writes it, Esc drops it):"
+            }
         }
     }
 
@@ -57,14 +67,18 @@ impl TextEntry {
     pub fn field(&self) -> Option<&TextField> {
         match self {
             TextEntry::FunctionChooser { .. } => None,
-            TextEntry::EuclidSteps { field } | TextEntry::ElementText { field, .. } => Some(field),
+            TextEntry::EuclidSteps { field }
+            | TextEntry::ElementText { field, .. }
+            | TextEntry::CueBarText { field, .. } => Some(field),
         }
     }
 
     fn field_mut(&mut self) -> Option<&mut TextField> {
         match self {
             TextEntry::FunctionChooser { .. } => None,
-            TextEntry::EuclidSteps { field } | TextEntry::ElementText { field, .. } => Some(field),
+            TextEntry::EuclidSteps { field }
+            | TextEntry::ElementText { field, .. }
+            | TextEntry::CueBarText { field, .. } => Some(field),
         }
     }
 }
@@ -239,7 +253,79 @@ impl Session {
                 }
                 None
             }
+            TextEntry::CueBarText {
+                field,
+                line,
+                played_bar,
+            } => {
+                let typed: String = field.text().trim().to_string();
+                let before: String = self.document.text().to_string();
+                let result: Result<String, String> = self.cue_section_name().and_then(|name| {
+                    set_cue_bar(
+                        self.document.text(),
+                        self.document.source(),
+                        self.document.song(),
+                        (&name, &line, played_bar),
+                        &typed,
+                    )
+                });
+                self.keep_text(
+                    result,
+                    &format!("Cue bar {} written: {typed}", played_bar + 1),
+                );
+                if self.document.text() == before {
+                    // Not accepted: keep the text to fix.
+                    return Some(TextEntry::CueBarText {
+                        field,
+                        line,
+                        played_bar,
+                    });
+                }
+                None
+            }
         }
+    }
+
+    /// E on a cue line: the selected bar's text, to edit.
+    pub(super) fn edit_cue_bar(&mut self, line: CueLine) {
+        let played_bar: usize = self.selection.first_bar;
+        let bars: Result<Vec<String>, String> = self.section_cue_bars(&line);
+        match bars.and_then(|bars: Vec<String>| {
+            bars.get(played_bar)
+                .cloned()
+                .ok_or_else(|| format!("bar {} is not in the section", played_bar + 1))
+        }) {
+            Ok(text) => self.open_entry(TextEntry::CueBarText {
+                field: TextField::new(&text),
+                line,
+                played_bar,
+            }),
+            Err(why) => self.say(MessageKind::Problem, format!("{why}.")),
+        }
+    }
+
+    /// R on a cue line: the selected bar's first rest made a cue, or its
+    /// first cue a rest.
+    pub(super) fn toggle_cue_rest_here(&mut self, line: &CueLine) {
+        let played_bar: usize = self.selection.first_bar;
+        let result: Result<String, String> = self.cue_section_name().and_then(|name| {
+            toggle_cue_rest(
+                self.document.text(),
+                self.document.source(),
+                self.document.song(),
+                (&name, line, played_bar),
+            )
+        });
+        self.keep_text(
+            result,
+            &format!("Cue bar {}: rest and cue changed over", played_bar + 1),
+        );
+    }
+
+    fn cue_section_name(&self) -> Result<String, String> {
+        self.selected_section()
+            .map(|section| section.name().to_string())
+            .ok_or_else(|| String::from("no section is selected"))
     }
 
     /// Takes a new text, or says why there is none.

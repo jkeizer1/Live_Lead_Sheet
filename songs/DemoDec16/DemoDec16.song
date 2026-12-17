@@ -24,6 +24,10 @@ track "Beat"
 track "Clock"
   type clock_and_transport
 
+track "my_cue_ctl_track"
+  type cue_control
+  cue "Start SQ-1"  destination "SQ1"  start
+  cue "cue_74"  destination "SQ1"  cc 74 value 64
 #track "Cues"
 #  type cue_control
 #  cue "Start SQ-1"  destination "SQ-1"  start
@@ -72,3 +76,4 @@ section "S3"
                | r:h | r:w | r:h. | r:h |
                | r:w | r:h. | r:h | r:w |
                | r:h. | r:h | r:w | r:h. |
+  line "my_cue_ctl_track"  | r:w | "cue_74":h. | r:h | r:w | r:h. | r:h | r:w | r:h. | r:h | r:w | r:h. | r:h | r:w | r:h. | r:h | r:w | r:h. | r:h | r:w | r:h. |

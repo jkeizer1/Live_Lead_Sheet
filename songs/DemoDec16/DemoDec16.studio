@@ -8,6 +8,7 @@ port "Clock"
 port "Harmony"
 port "Bass"
 port "Beat pulse"
+port "SQ1"
 
 track "Clock"
   port "Clock"
@@ -24,3 +25,6 @@ track "Bass"
   port "Bass"  channel 2
   velocity minimum 32  mezzo_forte 64  accent 115  maximum 127
   retrigger_gap 18 ms
+
+destination "SQ1"
+  port "SQ1"  channel 1

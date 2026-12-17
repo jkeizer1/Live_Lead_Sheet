@@ -241,6 +241,23 @@ impl Session {
 
     // ---- Editing ---------------------------------------------------------
 
+    /// On a cue line, E types the selected bar and R changes its first rest
+    /// and cue over: carried out, and true.
+    fn cue_line_takes(&mut self, command: Command) -> bool {
+        if self.mode != Mode::SectionEditor {
+            return false;
+        }
+        let Some(line) = self.selected_cue_line() else {
+            return false;
+        };
+        match command {
+            Command::EditAsText => self.edit_cue_bar(line),
+            Command::ToggleRest => self.toggle_cue_rest_here(&line),
+            _ => return false,
+        }
+        true
+    }
+
     /// An edit of notes or bars outside the Section Editor, or there while
     /// a line other than notes is selected: refused, saying why (true).
     fn note_command_refused(&mut self, command: Command) -> bool {
@@ -259,7 +276,7 @@ impl Session {
     /// The Section Editor's edits of notes and bars.
     pub(super) fn note_command(&mut self, command: Command) {
         self.drop_preview();
-        if self.note_command_refused(command) {
+        if self.cue_line_takes(command) || self.note_command_refused(command) {
             return;
         }
         if let Some(bar_index) = self.selected_bar_again() {

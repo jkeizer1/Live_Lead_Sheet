@@ -1,4 +1,6 @@
 # Live Lead Sheet — Editor Keys
+Revision 50 — 16 Dec 2026 (R and E on a cue line's bar)
+
 Revision 49 — 16 Dec 2026 (meter patterns: B M Add meter and Drop meter; "Then, in turn" in the section forms)
 
 Revision 48 — 16 Dec 2026 (B M: the meter dialog's keys)
@@ -346,6 +348,9 @@ Either may be left empty, not both. Nothing is written until Accept.
 | **Lines** | | |
 | Insert a cue line in the section | Ins | |
 | Delete the selected cue line | Delete | |
+| Select a cue line | ↑ from the top voice track | |
+| Change a cue bar's first rest to a cue, or its cue to a rest | R on the cue line | The cue is the track's first |
+| Type a cue bar | E on the cue line | e.g. `"cc 74 value 64":q r:h.`; a cue named by its message is declared on the track |
 
 ### Key B T: the tempo mark dialog
 

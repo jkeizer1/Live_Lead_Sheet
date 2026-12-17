@@ -611,7 +611,9 @@ fn entry_text(entry: &TextEntry) -> String {
                 .collect();
             format!("{}  {}", entry.prompt(), names.join("  "))
         }
-        TextEntry::EuclidSteps { field } | TextEntry::ElementText { field, .. } => format!(
+        TextEntry::EuclidSteps { field }
+        | TextEntry::ElementText { field, .. }
+        | TextEntry::CueBarText { field, .. } => format!(
             "{}  {}|{}",
             entry.prompt(),
             field.text_before_cursor(),

@@ -3,11 +3,11 @@
 //! about; the document reads the result back before it accepts it.
 
 use song_text::line_places::{BarPlace, LinePlaces, bar_layout};
-use vocabulary::song::{Song, Track, TrackKind};
+use vocabulary::song::{CueDefinition, CueDestination, Song, Track, TrackKind};
 
 use crate::dynamics_edit::rest_line_like_voice;
 use crate::edits::TextLines;
-use crate::line_edit::{PartInText, bars_texts, parts_of};
+use crate::line_edit::{PartInText, TextEdit, apply_edits, bars_texts, parts_of};
 use crate::session_music::Target;
 use crate::song_source::{LineSource, SectionSource, SongSource};
 
@@ -116,6 +116,169 @@ pub fn remove_cue_line(
     let last_index: usize = written.last_index.min(lines.lines.len().saturating_sub(1));
     lines.lines.drain(written.first_index..=last_index);
     Ok(lines.joined())
+}
+
+/// The words that start a cue message (Song Notation, "Cues, in rhythm
+/// notation"): a cue named by its message is declared when it is typed.
+const MESSAGE_WORDS: [&str; 6] = ["cc", "program", "note", "start", "stop", "continue"];
+
+/// The text with bar `played_bar` (as played, from 0) of the section's cue
+/// line `line` written as `bar_text` (`"Start SQ-1":q r:h.`). A quoted
+/// cue name the track does not declare, but that is a cue message
+/// (`"cc 74 value 64":q`), is declared on the track, with the destination
+/// of the track's first cue. The document reads the result back before it
+/// accepts it.
+///
+/// # Errors
+///
+/// When the line or bar is not in the text, or a new cue needs a
+/// destination the track has none of.
+pub fn set_cue_bar(
+    text: &str,
+    source: &SongSource,
+    song: &Song,
+    (section_name, line, played_bar): (&str, &CueLine, usize),
+    bar_text: &str,
+) -> Result<String, String> {
+    let written: &LineSource = written_line(source, section_name, line)?;
+    let parts: Vec<PartInText> = parts_of(text, written);
+    let layout: LinePlaces = bar_layout(&bars_texts(&parts))?;
+    let written_bar: usize = *layout
+        .played_bars
+        .get(played_bar)
+        .ok_or_else(|| format!("bar {} is not in the section", played_bar + 1))?;
+    let bar: &BarPlace = &layout.bars[written_bar];
+    let part: &PartInText = &parts[bar.part_index];
+    let edit: TextEdit = TextEdit {
+        text_index: part.text_index,
+        range: part.offset + bar.content.start..part.offset + bar.content.end,
+        text: format!(" {} ", bar_text.trim()),
+    };
+    let new_text: String = apply_edits(text, vec![edit])?;
+    declare_typed_cues(&new_text, song, &line.track_name, bar_text)
+}
+
+/// Each quoted name in `bar_text` that `track_name` does not declare but
+/// that is a cue message, declared at the end of the track's block.
+fn declare_typed_cues(
+    text: &str,
+    song: &Song,
+    track_name: &str,
+    bar_text: &str,
+) -> Result<String, String> {
+    let cues: &[CueDefinition] = song
+        .tracks()
+        .iter()
+        .find_map(|track: &Track| match track.kind() {
+            TrackKind::CueControl { cues } if track.name() == track_name => Some(cues.as_slice()),
+            _ => None,
+        })
+        .ok_or_else(|| format!("the song has no cue track \"{track_name}\""))?;
+    let mut new_names: Vec<String> = Vec::new();
+    for name in quoted_names(bar_text) {
+        let declared: bool = cues.iter().any(|cue: &CueDefinition| cue.name() == name);
+        let is_message: bool = name
+            .split_whitespace()
+            .next()
+            .is_some_and(|word: &str| MESSAGE_WORDS.contains(&word));
+        if !declared && is_message && !new_names.contains(&name) {
+            new_names.push(name);
+        }
+    }
+    if new_names.is_empty() {
+        return Ok(text.to_string());
+    }
+    let destination: String = match cues.first().map(CueDefinition::destination) {
+        Some(CueDestination::Named(device)) => format!("\"{device}\""),
+        Some(CueDestination::VoiceTrack(voice)) => format!("track \"{voice}\""),
+        None => {
+            return Err(format!(
+                "\"{track_name}\" declares no cue to take a destination from. Declare one first, \
+                 e.g. cue \"Start SQ-1\"  destination \"SQ-1\"  start"
+            ));
+        }
+    };
+    let source: SongSource = SongSource::read(text);
+    let block = source
+        .track(track_name)
+        .ok_or_else(|| format!("could not find track \"{track_name}\" in the text"))?;
+    let mut lines: TextLines = TextLines::of(text);
+    let at: usize = (block.last_index + 1).min(lines.lines.len());
+    for (offset, name) in new_names.iter().enumerate() {
+        lines.lines.insert(
+            at + offset,
+            format!("  cue \"{name}\"  destination {destination}  {name}"),
+        );
+    }
+    Ok(lines.joined())
+}
+
+/// The names in double quotes in `bar_text`, in order.
+fn quoted_names(bar_text: &str) -> Vec<String> {
+    bar_text
+        .split('"')
+        .skip(1)
+        .step_by(2)
+        .map(str::to_string)
+        .collect()
+}
+
+/// R on a cue line: the first element of bar `played_bar` changed over. A
+/// rest becomes the track's first cue, of the same length; a cue becomes a
+/// rest.
+///
+/// # Errors
+///
+/// When the bar cannot be read, or the track declares no cue.
+pub fn toggle_cue_rest(
+    text: &str,
+    source: &SongSource,
+    song: &Song,
+    (section_name, line, played_bar): (&str, &CueLine, usize),
+) -> Result<String, String> {
+    let bar_text: String = cue_bars_as_played(text, source, section_name, line)?
+        .get(played_bar)
+        .cloned()
+        .ok_or_else(|| format!("bar {} is not in the section", played_bar + 1))?;
+    let first_cue: Option<String> =
+        song.tracks()
+            .iter()
+            .find_map(|track: &Track| match track.kind() {
+                TrackKind::CueControl { cues } if track.name() == line.track_name => cues
+                    .first()
+                    .map(|cue: &CueDefinition| cue.name().to_string()),
+                _ => None,
+            });
+    let trimmed: &str = bar_text.trim();
+    let changed: String = if let Some(after_rest) = trimmed.strip_prefix("r:") {
+        let name: String = first_cue.ok_or_else(|| {
+            format!(
+                "\"{}\" declares no cue. Press E and type one, e.g. \"cc 74 value 64\":q",
+                line.track_name
+            )
+        })?;
+        format!("\"{name}\":{after_rest}")
+    } else if let Some(after_quote) = trimmed.strip_prefix('"') {
+        let (_, after_name): (&str, &str) = after_quote
+            .split_once('"')
+            .ok_or_else(|| format!("bar {}: a cue name has no closing quote", played_bar + 1))?;
+        let length: &str = after_name
+            .strip_prefix(':')
+            .ok_or_else(|| format!("bar {}: the cue has no length", played_bar + 1))?;
+        format!("r:{length}")
+    } else {
+        return Err(format!(
+            "bar {} does not start with a rest or a cue. Press E to change it",
+            played_bar + 1
+        ));
+    };
+    set_cue_bar(
+        text,
+        source,
+        song,
+        (section_name, line, played_bar),
+        &changed,
+    )
 }
 
 /// What F3 shows in a cue line's row for each bar of the section as

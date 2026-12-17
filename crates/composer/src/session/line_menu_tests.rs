@@ -149,7 +149,7 @@ fn delete_keeps_a_voice_tracks_only_line_and_note_keys_need_the_notes() {
     let mut full: Session = session_on(FULL, KEYS);
     full.handle(Command::Up);
     let before: String = text(&full).to_string();
-    full.handle(Command::ToggleRest);
+    full.handle(Command::Length(LengthKey::Double));
     assert_eq!(text(&full), before);
     assert!(
         message(&full).contains("Select a line of notes first"),
@@ -173,4 +173,53 @@ fn ins_without_a_cue_track_says_to_add_one() {
         message(&session),
         "The song has no cue control track. Add one in Song Settings (F6) first."
     );
+}
+
+#[test]
+fn r_and_e_edit_a_bar_of_the_cue_line() {
+    // "Full", bar 2 of the cue line, which rests.
+    let mut session: Session = session_on(FULL, KEYS);
+    session.handle(Command::SelectElement {
+        entry: FULL,
+        bar: 1,
+        track: KEYS,
+        element: 1,
+        pass_number: 1,
+    });
+    session.handle(Command::Up);
+    assert_eq!(session.selection.line, SelectedLine::Cue(0));
+    // R: the rest becomes the track's first cue, and back.
+    session.handle(Command::ToggleRest);
+    assert!(
+        text(&session).contains("line \"Cues\"  | \"Start SQ-1\":w | \"Start SQ-1\":w |"),
+        "{}\n{}",
+        message(&session),
+        text(&session)
+    );
+    session.handle(Command::ToggleRest);
+    assert!(text(&session).contains("line \"Cues\"  | \"Start SQ-1\":w | r:w |"));
+    // E: the bar typed, a controller cue named by its message, which is
+    // declared on the track with the destination of its first cue.
+    session.handle(Command::EditAsText);
+    for _ in 0.."r:w".len() {
+        session.handle(Command::EntryKey(EntryKey::Backspace));
+    }
+    session.type_text("\"cc 74 value 64\":h r:h");
+    session.handle(Command::Commit);
+    assert!(
+        text(&session).contains("line \"Cues\"  | \"Start SQ-1\":w | \"cc 74 value 64\":h r:h |"),
+        "{}\n{}",
+        message(&session),
+        text(&session)
+    );
+    assert!(
+        text(&session).contains("  cue \"cc 74 value 64\"  destination \"SQ-1\"  cc 74 value 64\n")
+    );
+    assert!(session.text_entry().is_none());
+    // A name that is neither declared nor a message is refused; the field
+    // stays open.
+    session.handle(Command::EditAsText);
+    session.type_text(" \"Nothing\":q");
+    session.handle(Command::Commit);
+    assert!(session.text_entry().is_some(), "{}", message(&session));
 }

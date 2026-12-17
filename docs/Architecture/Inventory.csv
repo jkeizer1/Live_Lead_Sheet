@@ -1,5 +1,5 @@
-"Dec 12 Inventory — F3 marks to-do list"
-"Revision 14 — 16 Dec 2026"
+"Inventory — F3 marks to-do list"
+"Revision 16 — 16 Dec 2026"
 Step,Key,What it does,Status
 3,B Y,"dynamics levels pp to ff — italic letters below the staff, between the staves of a grand staff",Done
 3,B Y,"crescendo hairpin — below the staff, may run across bars",Done
@@ -27,6 +27,8 @@ Step,Key,What it does,Status
 13,"S, N","meter pattern in the new section and section settings forms (""Then, in turn"")",Done
 7,none,"time signatures smaller and thinner; after an opening repeat sign they stand after its dots",Done
 14,Space,"F3 while playing: the playhead runs to the last bar in view, then the next page of the section turns in",Done
+12,"↑, R, E on a cue line","basic cue editing by bar: R changes the bar's first rest to the track's first cue and back; E types the bar, declaring a cue named by its message (""cc 74 value 64"")","Built, to try"
+—,"Alt+↑ or Alt+↓, O","octave shifts on lead chords — some lead chords start too low, and the 8va sign adds only one octave; Alt+↑ or Alt+↓ writes the chord's shift in its brackets (vi[+P8]) and refuses more than one octave from the clef's place. Where it goes in the order: ask Jim; check how standard notation and lead sheets place such chords before proposing",Not Done
 12,"Ins, Delete","insert and delete voice layers — waits on the voice layer design (step 8)",Not Done
 —,~,"tie inside a bar — curve, away from the stem",Done
 —,~ on the bar's last note,tie across a barline — curve to the next bar's note,Done
