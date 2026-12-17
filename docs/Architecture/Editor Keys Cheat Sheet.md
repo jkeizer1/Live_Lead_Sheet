@@ -1,4 +1,6 @@
 # Live Lead Sheet — Editor Keys
+Revision 51 — 16 Dec 2026 (F3: Changed S key; E now edits the Section (was enter); and ESC or enter or ESC returns 
+
 Revision 50 — 16 Dec 2026 (R and E on a cue line's bar)
 
 Revision 49 — 16 Dec 2026 (meter patterns: B M Add meter and Drop meter; "Then, in turn" in the section forms)

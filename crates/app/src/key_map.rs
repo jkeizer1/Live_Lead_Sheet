@@ -255,7 +255,9 @@ fn operator_key(operator: Operator, code: KeyCode, shift: bool) -> Option<Comman
         Operator::Section => match code {
             KeyCode::ArrowLeft => Some(Command::StepSection(-1)),
             KeyCode::ArrowRight => Some(Command::StepSection(1)),
-            KeyCode::Enter | KeyCode::NumpadEnter => Some(Command::AskSectionSettings),
+            KeyCode::KeyE => Some(Command::AskSectionSettings),  // Dec 17 Chnage from S to E; updated text in Session.rs Operator::Section Jim
+            KeyCode::Enter | KeyCode::NumpadEnter => Some(Command::EndOperator { escape: true }),
+//            KeyCode::Enter | KeyCode::NumpadEnter => Some(Command::AskSectionSettings),
             _ => None,
         },
     };

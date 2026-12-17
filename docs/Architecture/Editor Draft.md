@@ -1,4 +1,5 @@
 # Live Lead Sheet — Editor, first draft
+Revision 24 — 17 Dec 2026 (F3: Changed S key; E now edits the Section (was enter); and ESC or enter or ESC returns; unclear if there is content below in Claude's verbosity
 
 Revision 23 — 16 Dec 2026 (F3: Ins and Delete for cue lines; B M for meter changes, as meter marks on the lead line)
 

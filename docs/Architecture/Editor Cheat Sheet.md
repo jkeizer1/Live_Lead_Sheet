@@ -1,4 +1,5 @@
 # Live Lead Sheet — Editor Cheat Sheet
+Revision 26 — 17 Dec 2026 (F3: Changed S key; E now edits the Section (was enter); and ESC or enter or ESC returns 
 
 Revision 25 — 16 Dec 2026 (F3: Ins and Delete for cue lines)
 
@@ -173,7 +174,7 @@ section as composed.
 | Delete | On an entry's key or tempo: take off its own value, or its use of the section's, so it follows the current song key or tempo. On a change line's value: take it off (with neither left, the line goes). On a name: remove the row; the section is kept |
 | Alt+Up / Down | Move the row up / down |
 | N | The new-section form: name, meter, its own key and tempo (or the composition's), count-in. The section gets a line for every voice track, each one bar of rest, and an entry after the selected row; its bars are composed in the Section Editor (F3) |
-| S | The section settings form for the selected entry's section, or the section of the selected row of the sections list, as written: name, meter, its own key, its own tempo, count-in. Enter writes what changed; the meter changes only while the section holds rests. A new key, major or minor, moves the section's notes and chord numerals with it, as the key dialog does; giving a key to a section that had none, or taking its key off, writes only the key. S then Enter opens the same form in the Section Editor (F3) |
+| S | The section settings form for the selected entry's section, or the section of the selected row of the sections list, as written: name, meter, its own key, its own tempo, count-in. Enter writes what changed; the meter changes only while the section holds rests. A new key, major or minor, moves the section's notes and chord numerals with it, as the key dialog does; giving a key to a section that had none, or taking its key off, writes only the key. S then E opens the same form in the Section Editor (F3) |
 | Shift+Delete | Delete the selected entry's section and every entry that plays it (asks first) |
 | E | Add an entry for a section the song already has |
 | K / T | The selected row's key or tempo dialog. On an entry, Up/Down chooses: Entry Key or Tempo (its own: pick the key, major or minor, or type the tempo, fractions allowed, + and − by 1), Section Key or Tempo (`use_section_key_default`, `use_section_tempo_default`; closed when the section has none; a new Section Key, major or minor, moves the section with its notes and chord numerals, and no copy of the section is made), Current Song Key or Tempo (nothing on the entry), or Song Key or Tempo from here (the key or tempo line just above the entry, written or added; the entry's own value goes). No Song Key from here on the first entry, since the start's key transposes no entry; its Song Tempo from here is the start's tempo. On the start or a change line: its key or tempo. On a section row: the section settings form, on Key or Tempo |

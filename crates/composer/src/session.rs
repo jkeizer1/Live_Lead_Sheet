@@ -533,7 +533,7 @@ impl Operator {
             Operator::Bars => {
                 "B:   <- -> move   I insert   D delete   \" duplicate   % repeat   + - plays   / bar again   R roots   T tempo   Y dynamics   M meter   Esc cancel"
             }
-            Operator::Section => "S:   <- -> section   Enter settings   Esc cancel",
+            Operator::Section => "S:   <- -> section   E edit settings   Esc or Enter cancel",
             Operator::InsertBar => "B I:   <- before   -> after   Home start   End end   Esc done",
             Operator::RepeatEdge { .. } => "Repeat edge:   % inside   Enter outside   Esc cancel",
             Operator::CopyNote => "\":   <- before   -> after   Esc cancel",

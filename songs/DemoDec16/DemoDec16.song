@@ -33,16 +33,17 @@ track "my_cue_ctl_track"
 #  cue "Start SQ-1"  destination "SQ-1"  start
 
 song_composition
-  key C major  meter 4/4  tempo 140 beats/min
+  key C major  meter 4/4  tempo 190 beats/min
+  "My Count In"
   "S1"  use_section_key_default  use_section_tempo_default
-  "S2"  repeat 3  use_section_tempo_default
+  "S2"  repeat 2  use_section_tempo_default
   "S3"  use_section_tempo_default
 song_composition_close
 
 # C – G – Am – F
 section "S1"
   key C major  meter 4/4  tempo 190 beats/min
-  line "Keys"  | I:q r:q r:h |% V:h V7:h | vi7:w %|% r:w %| +8va I:w |
+  line "Keys"  | I:q r:q r:h |% -8va V:h V7:h | vi7:w %|% loco r:w %| +8va I:w |
   line "Bass"  | C2:q.>> C2:e r:h |% G2:q B2:q B2:q B2:q | C3:q E3:q E3:q E3:q %|% C3:q> C3:q E3:q> E3:e E3:e %| C2:w |
   line "Bass"  dynamics  | r:w |% pp < | r:h r:q ff:q %|% mp:w %| pp:w |
   line "Beat"  | C3:q>> C3:q F3:q> F3:q |% C3:q>> C3:q F3:q> F3:q | C3:q>> C3:q F3:q> F3:q %|% C3:q C3:q F3:q F3:q %| r:w |
@@ -51,29 +52,35 @@ section "S1"
 # G – Am
 
 section "S2"
-  meter 3/8  key C minor  tempo 190 beats/min
-  line "Keys"  | i:q. |% i:q. %| meter 4/4 3/4 v:w |% IV:h. %|
-               |% VII:w | IV:h. %|
+  meter 3/8  key C minor  tempo 280 beats/min
+  line "Keys"  | i:q. |% i:q. %| meter 4/4 3/4 -8va v:q iv:q VI:q iv:q |% +8va IV:h. %|
+               |% loco VII:w | IV:h. %|
   line "Bass"  | C2:q r:e |% Eb2:q r:e %| G1:q> r:q G1:q r:q |% F2:q r:q C3:q %|
                |% Bb2:q D2:q G2:q r:q | F2:q D2:q F2:q %|
-  line "Beat"  | D3:q> r:e |% C2:q> r:e %| C2:q> r:q C2:q r:q |% C2:q> r:q C2:q %|
+  line "Beat"  | D3:e> C2:e C2:e |% C2:q> r:e %| C2:q> r:q C2:q r:q |% C2:q> r:q C2:q %|
                |% C2:q> r:q C2:q r:q | G2:h. %|
 
 section "S3"
-  meter 4/4 3/4 2/4  key C major  tempo 400 beats/min
-  line "Keys"  | I7:w | I7:h. | I7:h | I7:w |
-               | I7:h. | I7:h | I7:w | I7:h. |
-               | I7:h | I7:w | I7:h. | I7:h |
-               | I7:w | I7:h. | I7:h | I7:w |
-               | I7:h. | I7:h | I7:w | I7:h. |
+  meter 4/4 3/4 2/4  key C major  tempo 250 beats/min
+  line "Keys"  | ii7:w | viiø7:h. | ii7:h | iii7:w |
+               | IVM7:h. | ii7:h | ii7:w | viiø7:h. |
+               | ii7:h | iii7:w | IVM7:h. | -8va IM7:h |
+               | IM7:w | iii7:h. | ii7:h | V7:w |
+               | vi7:h. | ii7:h | ii7:w | meter 4/4 IM7[-P8]:w | r:w |
   line "Bass"  | r:w | r:h. | r:h | r:w |
                | r:h. | r:h | r:w | r:h. |
                | r:h | r:w | r:h. | r:h |
                | r:w | r:h. | r:h | r:w |
-               | r:h. | r:h | r:w | r:h. |
-  line "Beat"  | r:w | r:h. | r:h | r:w |
-               | r:h. | r:h | r:w | r:h. |
-               | r:h | r:w | r:h. | r:h |
-               | r:w | r:h. | r:h | r:w |
-               | r:h. | r:h | r:w | r:h. |
-  line "my_cue_ctl_track"  | r:w | "cue_74":h. | r:h | r:w | r:h. | r:h | r:w | r:h. | r:h | r:w | r:h. | r:h | r:w | r:h. | r:h | r:w | r:h. | r:h | r:w | r:h. |
+               | r:h. | r:h | r:w | r:h. r:q | C2:h. r:q |
+  line "Beat"  | D2:q> r:q D2:q D2:q | A2:h C4:q | r:e D2:e r:e D2:e | D2:q.> D2:q. D2:q |
+               | A2:h C4:q | D2:q D2:q | D2:q> r:q D2:q D2:q | A2:h C4:q |
+               | D2:q D2:q | D2:q.> D2:q. D2:q | A2:h C4:q | D2:q D2:q |
+               | D2:q.> D2:q. D2:q | A2:h C4:q | D2:q D2:q | D2:q> r:q D2:q D2:q |
+               | A2:h C4:q | D2:q D2:q | D2:q> r:q D2:q D2:q | r:h. r:q | r:h. C4:q |
+  line "my_cue_ctl_track"  | r:w | "cue_74":h. | r:h | r:w | r:h. | r:h | r:w | r:h. | r:h | r:w | r:h. | r:h | r:w | r:h. | r:h | r:w | r:h. | r:h | r:w | r:h. r:q | r:w |
+
+section "My Count In"  count-in
+  meter 4/4
+  line "Keys"  | r:w |
+  line "Bass"  | C4:q F3:q C3:q C2:q |
+  line "Beat"  | r:w |
