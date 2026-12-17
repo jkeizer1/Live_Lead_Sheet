@@ -20,6 +20,11 @@
 //! | `enter` | keeps the preview |
 //! | `right=N` | moves the selection right N times (the next note on the staff) |
 //! | `tone=N` | moves the selected notes N chord tones (negative: down) |
+//! | `extend=N` | adds the next N notes to the selection (Shift+Right) |
+//! | `insert` | inserts a copy of the selected note after it (I); in a full bar, the bar is held over full |
+//! | `wrap` | opens the function chooser for the selected notes (`(`) |
+//! | `text` | opens the selected element's text to edit (E) |
+//! | `leave` | Ctrl+Right: with a bar held, asks before leaving it |
 //! | `convert` | changes the selected line between coupled and sampled (twice: ask, then do) |
 //! | `barwidth=N` | the staff's bars N steps wider (negative: narrower, more across) |
 //! | `playing=TICKS` | draws the playhead at TICKS from the song's start |
@@ -36,7 +41,7 @@
 //! | `browser_down=N` | moves the browser's selection down N rows |
 //! | `browser_wheel=N` | scrolls the browser's view down N rows, as the wheel does |
 //! | `confirm` | asks the quit question |
-//! | `f1=KEYS` | F1 keys, comma separated: `up`, `down`, `left`, `right`, `enter`, `esc`, `plus`, `minus`, `delete`, `tab`, `new`, `entry`, `change`, `section` (the section settings form), `deletesection` |
+//! | `f1=KEYS` | F1 keys, comma separated: `up`, `down`, `left`, `right`, `enter`, `esc`, `plus`, `minus`, `delete`, `tab`, `new`, `entry`, `key` (the key dialog, K), `tempo` (the tempo dialog, T), `section` (the section settings form, S), `deletesection` |
 //! | `type=TEXT` | types TEXT into the open F1 dialog |
 
 use std::path::{Path, PathBuf};
@@ -46,7 +51,7 @@ use composer::arrange_editor::ArrangeKey;
 use composer::folder_browser::{BrowserEntry, BrowserEntryKind};
 use composer::library::{Libraries, LibraryTab};
 use composer::repair::{Repair, RepairFile, RepairFileKind};
-use composer::session::{Command, Mode, Session};
+use composer::session::{Command, MeterRow, Mode, Session};
 use composer::shell::{Confirmation, Pending, Shell, ShellKey};
 use composer::song_document::SongDocument;
 use render::canvas::Frame;
@@ -126,6 +131,8 @@ fn run() -> Result<(), String> {
         playing: false,
         looping: false,
         position_ticks: None,
+        // The preview draws one frame, as if played from the song's start.
+        start_ticks: Some(0),
         status: String::from("preview: no MIDI output"),
     };
     let mut shell: Shell = Shell::new();
@@ -412,6 +419,25 @@ fn run() -> Result<(), String> {
                 None
             }
             "convert" => Some(Command::ConvertLineForm),
+            other if other.starts_with("extend=") => {
+                for _ in 0..number(other, "extend=")? {
+                    session.handle(Command::ExtendRight);
+                }
+                None
+            }
+            "meter" => Some(Command::OpenMeter),
+            "addmeter" => Some(Command::MeterClick(MeterRow::AddMeter)),
+            other if other.starts_with("bar=") => {
+                for _ in 1..number(other, "bar=")? {
+                    session.handle(Command::StepBar(1));
+                }
+                None
+            }
+            "insert" => Some(Command::InsertNote { before: false }),
+            "wrap" => Some(Command::WrapFunction),
+            "text" => Some(Command::EditAsText),
+            "rest" => Some(Command::ToggleRest),
+            "leave" => Some(Command::StepSection(1)),
             other if other.starts_with("f1=") => {
                 for name in other["f1=".len()..].split(',') {
                     let key: ArrangeKey = match name {
@@ -427,7 +453,8 @@ fn run() -> Result<(), String> {
                         "tab" => ArrangeKey::NextField,
                         "new" => ArrangeKey::NewSection,
                         "entry" => ArrangeKey::AddEntry,
-                        "change" => ArrangeKey::AddChange,
+                        "key" => ArrangeKey::KeyDialog,
+                        "tempo" => ArrangeKey::TempoDialog,
                         "section" => ArrangeKey::SectionSettings,
                         "deletesection" => ArrangeKey::DeleteSection,
                         _ => return Err(format!("{name:?} is not an F1 key in {other:?}")),
@@ -478,6 +505,7 @@ fn run() -> Result<(), String> {
             (None, false) => Content::Empty,
         },
         &shell,
+        None,
         &play,
         &atlas,
         width_pixels as f32,
@@ -489,6 +517,7 @@ fn run() -> Result<(), String> {
     for (lines, glyphs) in [
         (&frame.lines, &frame.glyphs),
         (&frame.overlay_lines, &frame.overlay_glyphs),
+        (&frame.top_lines, &frame.top_glyphs),
     ] {
         for line in lines {
             image.draw_line(line);

@@ -39,9 +39,10 @@ fn changes() -> Vec<(u64, u64)> {
 
 #[test]
 fn a_step_changes_the_tempo_at_its_bar() {
-    // "Steps" has 4/4 bars of 20160 ticks; the mark is in bar 3.
+    // "Steps" has 4/4 bars; the mark is at the start of bar 3.
+    let bar_3_ticks: u64 = 2 * vocabulary::ticks::TICKS_PER_WHOLE_NOTE;
     assert_eq!(plan().tempo.milli_quarters_per_minute(), 100_000);
-    assert_eq!(changes()[0], (40_320, 120_000));
+    assert_eq!(changes()[0], (bar_3_ticks, 120_000));
 }
 
 #[test]

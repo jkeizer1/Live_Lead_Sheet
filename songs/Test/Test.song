@@ -1,5 +1,6 @@
 # Test: a new song. Song settings (F6) manages its tracks and its studio.
 song "Test"
+chord_numeral_standard key_dependent
 
 track "Clock"
   type clock_and_transport

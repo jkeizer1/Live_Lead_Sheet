@@ -4,19 +4,21 @@
 //! bass line the roots of the lead's chords, and start a new section from a
 //! progression. The session reads the text back before it keeps it.
 
-use note_spelling::chord_pitches::chord_pitches;
+use player::voicing::{placed_chord, sounding_chord};
 use vocabulary::bar_meters::BarMeters;
 use vocabulary::key::{Key, Mode};
+use vocabulary::modifier::ModifierError;
 use vocabulary::numeral_standard::NumeralStandard;
 use vocabulary::pitch::{NoteName, Pitch};
 use vocabulary::progression::Progression;
 use vocabulary::rhythm_pattern::{ElementKind, ElementMarks};
-use vocabulary::roman_chord::RomanChord;
+use vocabulary::roman_chord::{RomanChord, VoicedChord};
 use vocabulary::song::{
-    Clef, ElementContents, Line, LineRole, Section, Song, Track, TrackKind, TrackNotes, VoiceKind,
-    VoiceLayerNumber,
+    ChordPlace, Clef, ElementContents, Line, LineRole, Section, Song, Track, TrackKind, TrackNotes,
+    VoiceKind, VoiceLayerNumber,
 };
 use vocabulary::time_signature::TimeSignature;
+use vocabulary::transposition::Transposition;
 
 use crate::apply::{Applied, ApplyTarget, RhythmBars, RhythmSlot, apply, played};
 use crate::chord_moves::{chromatic_chord_step, diatonic_chord_step};
@@ -24,17 +26,16 @@ use crate::edits::{
     LineChoice, add_section, line_indent, remove_line, replace_line, with_numeral_standard,
 };
 use crate::line_bars::{
-    BarHarmony, PlacedContents, harmony_of_line, harmony_of_progression, rest_bar,
-    written_bars_of_line,
+    BarHarmony, PlacedContents, harmony_of_line, harmony_of_progression, written_bars_of_line,
 };
-use vocabulary::interval::nearest_tonic;
-
+use crate::line_edit::{LineInText, WorkElement, WorkLine, repeat_signs_of, written_once};
 use crate::line_text::{
     NoteSpelling, WrittenBar, WrittenElement, WrittenSound, contents_text, line_text, source_text,
 };
 use crate::pitch_moves::{chord_tone_step, chromatic_step, diatonic_step, octave_step};
 use crate::song_source::SongSource;
 use crate::timeline::harmony_line;
+use crate::work_music::{rhythm_line_in_text, work_line_of, work_text, write_work};
 
 /// A move by an interval, as the composer thinks of it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -82,75 +83,156 @@ pub struct Target<'a> {
     pub track: &'a Track,
 }
 
-/// What a track's line holds, as the editor rewrites it.
-enum LineBars {
-    Rhythm(Vec<WrittenBar>),
-    Source(Vec<Vec<ElementContents>>),
+impl Target<'_> {
+    /// An edit is written into the section as composed, so where the shown
+    /// section is an entry's, the edit is taken back through the entry's
+    /// modifiers. It is refused where a modifier cannot take it back exactly
+    /// (a key of the other mode: two notes can come from one composed note,
+    /// Song Notation, Q42); the section as composed is edited instead.
+    ///
+    /// # Errors
+    ///
+    /// When a modifier of the shown entry cannot take an edit back, with a
+    /// message saying where to edit the section.
+    pub(crate) fn writable(&self) -> Result<(), String> {
+        self.section
+            .modifiers()
+            .check_edit_written_back()
+            .map_err(|why: ModifierError| {
+                format!(
+                    "{why}. Edit \"{}\" as composed: click Section Key above the staff, or select \
+                     it in F1's sections list",
+                    self.section.name()
+                )
+            })
+    }
 }
 
-fn line_of<'a>(section: &'a Section, track_name: &str, role: LineRole) -> Option<&'a Line> {
+/// Where a section stands in a song: among the sections that play, by its
+/// place in play order, or among the sections as composed. An edit is
+/// checked by reading the song again and finding the same section there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SectionPlace {
+    Played(usize),
+    Composed(usize),
+}
+
+impl SectionPlace {
+    /// Where `section`, one of `song`'s own, stands in it.
+    pub(crate) fn of(song: &Song, section: &Section) -> Option<SectionPlace> {
+        let same = |candidate: &Section| std::ptr::eq(candidate, section);
+        song.sections()
+            .iter()
+            .position(same)
+            .map(SectionPlace::Played)
+            .or_else(|| {
+                song.composed_sections()
+                    .iter()
+                    .position(same)
+                    .map(SectionPlace::Composed)
+            })
+    }
+
+    /// The section at this place in `song`.
+    pub(crate) fn in_song(self, song: &Song) -> Option<&Section> {
+        match self {
+            SectionPlace::Played(index) => song.sections().get(index),
+            SectionPlace::Composed(index) => song.composed_sections().get(index),
+        }
+    }
+}
+
+pub(crate) fn line_of<'a>(
+    section: &'a Section,
+    track_name: &str,
+    role: LineRole,
+) -> Option<&'a Line> {
     section
         .lines()
         .iter()
         .find(|line: &&Line| line.track_name() == track_name && line.role() == role)
 }
 
-const FIRST_LAYER: LineRole = LineRole::VoiceLayer(VoiceLayerNumber::FIRST);
-const FIRST_SOURCE: LineRole = LineRole::SampleSource(VoiceLayerNumber::FIRST);
+pub(crate) const FIRST_LAYER: LineRole = LineRole::VoiceLayer(VoiceLayerNumber::FIRST);
+pub(crate) const FIRST_SOURCE: LineRole = LineRole::SampleSource(VoiceLayerNumber::FIRST);
 
-fn voice_of(track: &Track) -> Option<(VoiceKind, Clef)> {
+pub(crate) fn voice_of(track: &Track) -> Option<(VoiceKind, Clef)> {
     match track.kind() {
         TrackKind::Voice { voice, clef, .. } => Some((*voice, *clef)),
         _ => None,
     }
 }
 
-/// The tonic `target`'s line with `role` is measured from: the one the
-/// loader read it from, or for a line not yet written the section's tonic
-/// nearest the middle of the clef's staff (Song Notation, section 4). The
-/// same tonic `spelling_for` writes as the line's `tonic_octave`.
+/// Where `track`'s lines in `section` place chord numerals, and how the
+/// selected entry transposes their notes (Song Notation, section 4): its
+/// clef, the key the section is composed in, and the move to the key the
+/// entry plays it in. `None` for a track whose notes are not pitched.
+pub(crate) fn chord_place_of(section: &Section, track: &Track) -> Option<ChordPlace> {
+    let TrackKind::Voice {
+        notes: TrackNotes::Pitched,
+        clef,
+        ..
+    } = track.kind()
+    else {
+        return None;
+    };
+    let played: Key = section.key()?;
+    // The count-in has no key of its own and plays the song's.
+    let own: Key = section.own_key().unwrap_or(played);
+    Some(ChordPlace {
+        clef: *clef,
+        own_key: own,
+        transposition: Transposition::between(own, played),
+    })
+}
+
+/// Where `target`'s track places chord numerals in the section.
 ///
 /// # Errors
 ///
-/// When the track is not a voice, or a new line's section has no key.
-fn line_tonic(target: &Target<'_>, role: LineRole) -> Result<Pitch, String> {
-    if let Some((_, tonic)) = written_tonic(target.section, target.track.name(), role) {
-        return Ok(tonic);
-    }
-    let Some((_, clef)) = voice_of(target.track) else {
-        return Err(format!(
-            "track \"{}\" is not a voice track",
-            target.track.name()
-        ));
-    };
-    let key: Key = target.section.key().ok_or_else(|| {
+/// When the track's notes are not pitched, or the section has no key.
+pub(crate) fn line_place(target: &Target<'_>) -> Result<ChordPlace, String> {
+    chord_place_of(target.section, target.track).ok_or_else(|| {
         format!(
-            "the section has no key, so \"{}\" has no tonic to place its notes from. Give \
-             the section a key first",
+            "\"{}\" has no pitched notes to place a chord or a root on",
             target.track.name()
         )
-    })?;
-    Ok(clef.default_tonic(key.tonic()))
+    })
 }
 
-fn lead_track(song: &Song) -> Option<&Track> {
+pub(crate) fn lead_track(song: &Song) -> Option<&Track> {
     song.tracks()
         .iter()
         .find(|track: &&Track| matches!(track.kind(), TrackKind::Voice { lead: true, .. }))
 }
 
-/// The track's rhythm line as written bars, or a bar of rests for each bar
-/// when the section has no line for it.
-fn rhythm_bars(section: &Section, track_name: &str) -> Vec<WrittenBar> {
-    let meters: &BarMeters = section.bar_meters();
-    line_of(section, track_name, FIRST_LAYER).map_or_else(
-        || {
-            (0..usize::try_from(section.bar_count()).unwrap_or(0))
-                .map(|bar_index: usize| rest_bar(meters.bar_length_ticks(bar_index)))
-                .collect()
-        },
-        |line: &Line| written_bars_of_line(line, meters),
-    )
+/// The track's line of voice layer 1 as written bars. Every voice track has
+/// that line in every section the editor opens (`voice_lines`).
+///
+/// # Errors
+///
+/// When the section has no such line, which would be a bug.
+fn rhythm_bars(section: &Section, track_name: &str) -> Result<Vec<WrittenBar>, String> {
+    line_of(section, track_name, FIRST_LAYER)
+        .map(|line: &Line| written_bars_of_line(line, section.bar_meters()))
+        .ok_or_else(|| {
+            format!(
+                "internal error: \"{track_name}\" has no line in section \"{}\"",
+                section.name()
+            )
+        })
+}
+
+/// The track's line of voice layer 1 when it holds a note, a chord or a
+/// rhythm element; `None` when it holds only rests. A line of only rests is
+/// a track not yet composed in the section: it takes the lead's harmony
+/// where a composed line keeps its own.
+pub(crate) fn composed_line<'a>(section: &'a Section, track_name: &str) -> Option<&'a Line> {
+    line_of(section, track_name, FIRST_LAYER).filter(|line: &&Line| {
+        line.elements()
+            .iter()
+            .any(|element| element.element().kind() == ElementKind::Sounding)
+    })
 }
 
 /// The source's chords bar by bar, when the track has a sample source.
@@ -172,91 +254,15 @@ fn source_bars(section: &Section, track_name: &str) -> Option<Vec<Vec<ElementCon
     )
 }
 
-/// The `tonic_octave` and tonic of the track's line with `role`; for a
-/// line not yet written, those of the track's other line of voice layer 1
-/// (its sample source, or the rhythm line of one), so converting a line
-/// between coupled and sampled keeps its register.
-fn written_tonic(section: &Section, track_name: &str, role: LineRole) -> Option<(i8, Pitch)> {
-    let other: LineRole = if role == FIRST_SOURCE {
-        FIRST_LAYER
-    } else {
-        FIRST_SOURCE
-    };
-    [role, other].into_iter().find_map(|candidate: LineRole| {
-        line_of(section, track_name, candidate)
-            .and_then(|line: &Line| line.tonic_octave().zip(line.tonic()))
+/// How `track`'s lines in `section` write their notes back: a pitched
+/// line's in the key the section is composed in, undoing the selected
+/// entry's transposition; a MIDI note track's as they are.
+pub(crate) fn spelling_for(section: &Section, track: &Track) -> NoteSpelling {
+    chord_place_of(section, track).map_or(NoteSpelling::NoteNames, |place: ChordPlace| {
+        NoteSpelling::Transposed {
+            transposition: place.transposition,
+        }
     })
-}
-
-/// Whether `contents` hold notes or chord numerals: a pitched line that
-/// does needs a `tonic_octave`.
-fn plays_pitches<'a>(mut contents: impl Iterator<Item = &'a ElementContents>) -> bool {
-    contents.any(|contents: &ElementContents| {
-        matches!(
-            contents,
-            ElementContents::Notes(_)
-                | ElementContents::ChordWithNotes { .. }
-                | ElementContents::Chord(_)
-                | ElementContents::InvertedChord { .. }
-        )
-    })
-}
-
-/// How `track`'s line writes its notes, and the `tonic_octave` its header
-/// carries. A pitched line is measured from the tonic the loader read it
-/// from (`written`: its `tonic_octave` and that tonic), so an edit writes
-/// the same intervals back whichever entry is selected. A line that has none
-/// yet gets the tonic of `played` (the key the entry plays the section in)
-/// nearest the middle of the clef's staff, and the `tonic_octave` of the
-/// tonic of `own` (the section's own key) that leads there (Song Notation,
-/// section 4). A MIDI note track writes note names. A line with no notes or
-/// chords (a rhythm line, rests) writes none and needs no `tonic_octave`,
-/// so its spelling is never used.
-///
-/// # Errors
-///
-/// When a pitched line has notes and the section no key.
-fn spelling_for(
-    track: &Track,
-    played: Option<Key>,
-    own: Option<Key>,
-    written: Option<(i8, Pitch)>,
-    has_pitches: bool,
-) -> Result<(NoteSpelling, Option<i8>), String> {
-    let TrackKind::Voice {
-        notes: TrackNotes::Pitched,
-        clef,
-        ..
-    } = track.kind()
-    else {
-        return Ok((NoteSpelling::NoteNames, None));
-    };
-    if !has_pitches {
-        return Ok((NoteSpelling::NoteNames, None));
-    }
-    if let Some((octave, tonic)) = written {
-        return Ok((NoteSpelling::Intervals { tonic }, Some(octave)));
-    }
-    let no_key = || {
-        format!(
-            "track \"{}\" writes intervals, and the section has no key to measure them from. \
-             Give the section a key first",
-            track.name()
-        )
-    };
-    let played: Key = played.ok_or_else(no_key)?;
-    let own: Key = own.ok_or_else(no_key)?;
-    let tonic: Pitch = clef.default_tonic(played.tonic());
-    // The octave of the section's own tonic whose nearest override tonic is
-    // `tonic`: one of the three octaves around it.
-    let octave: i8 = [-1_i8, 0, 1]
-        .into_iter()
-        .map(|offset: i8| tonic.octave().saturating_add(offset))
-        .find(|candidate: &i8| {
-            nearest_tonic(Pitch::new(own.tonic(), *candidate), played.tonic()) == tonic
-        })
-        .ok_or_else(|| format!("no tonic_octave of {own} leads to {tonic} in {played}"))?;
-    Ok((NoteSpelling::Intervals { tonic }, Some(octave)))
 }
 
 /// A sample source's chords and notes as words, bar by bar.
@@ -275,57 +281,139 @@ fn source_words(
         .collect()
 }
 
-/// Writes `bars` as the chosen line of the section, giving the new text.
-fn write_line(
+/// Writes `bars`, the target's sample source as played, into `text`, with
+/// the repeat signs of the target's line in `target.text`: a section's
+/// lines place their repeat signs alike. Each written bar is taken from a
+/// time through that changed.
+///
+/// # Errors
+///
+/// When two times through a repeated bar would differ, or the line's text
+/// cannot be read.
+fn write_source_line(
     target: &Target<'_>,
     text: &str,
     source: &SongSource,
-    sample_source: bool,
-    bars: LineBars,
+    bars: &[Vec<ElementContents>],
 ) -> Result<String, String> {
-    let role: LineRole = if sample_source {
-        FIRST_SOURCE
-    } else {
-        FIRST_LAYER
-    };
-    let written: Option<(i8, Pitch)> = written_tonic(target.section, target.track.name(), role);
-    let has_pitches: bool = match &bars {
-        LineBars::Rhythm(bars) => plays_pitches(
-            bars.iter()
-                .flat_map(|bar: &WrittenBar| bar.elements.iter())
-                .filter_map(|element: &WrittenElement| match &element.sound {
-                    WrittenSound::Plays(contents) => Some(contents),
-                    WrittenSound::Rest | WrittenSound::FromSource => None,
-                }),
-        ),
-        LineBars::Source(bars) => plays_pitches(bars.iter().flatten()),
-    };
-    let (spelling, tonic_octave): (NoteSpelling, Option<i8>) = spelling_for(
-        target.track,
-        target.section.key(),
-        target.section.own_key(),
-        written,
-        has_pitches,
-    )?;
+    let spelling: NoteSpelling = spelling_for(target.section, target.track);
     let choice: LineChoice = LineChoice {
         track_name: target.track.name(),
         layer: 1,
-        sample_source,
-        tonic_octave,
+        sample_source: true,
     };
+    let layout: LineInText = rhythm_line_in_text(target)?;
+    // A new source has no bars before; each bar is then taken from its first
+    // time through, and every time through is checked to agree.
+    let before: Vec<Vec<ElementContents>> = source_bars(target.section, target.track.name())
+        .unwrap_or_else(|| vec![Vec::new(); bars.len()]);
+    let written: Vec<Vec<ElementContents>> = written_once(
+        &before,
+        bars,
+        &layout.places.played_bars,
+        layout.places.bars.len(),
+    )?;
     let indent: String = line_indent(text, source, target.section.name());
-    let lines: Vec<String> = match bars {
-        LineBars::Rhythm(bars) => line_text(&indent, &choice.header(), &bars, spelling)
-            .map_err(|error| error.to_string())?,
-        LineBars::Source(bars) => {
-            source_text(&indent, &choice.header(), &source_words(&bars, spelling)?)
-        }
-    };
+    let lines: Vec<String> = source_text(
+        &indent,
+        &choice.header(),
+        &source_words(&written, spelling)?,
+        &repeat_signs_of(&layout),
+    )?;
     replace_line(text, source, target.section.name(), choice, lines)
 }
 
+/// The work copy of the target's line as read, and the copy playing
+/// `bars` (the line as played). Where a bar keeps its rhythm each element
+/// stays itself, with its octave annotation, so writing it back changes
+/// only what changed and leaves repeat signs, tempo marks and the other
+/// bars as written.
+///
+/// # Errors
+///
+/// When the line is not there, or `bars` is not one for each bar.
+fn line_playing(
+    target: &Target<'_>,
+    bars: Vec<WrittenBar>,
+) -> Result<(WorkLine, WorkLine), String> {
+    let original: WorkLine = work_line_of(target)?;
+    if bars.len() != original.bars.len() {
+        return Err(format!(
+            "internal error: {} bars for the {} bars of \"{}\"",
+            bars.len(),
+            original.bars.len(),
+            target.track.name()
+        ));
+    }
+    let mut work: WorkLine = original.clone();
+    for (old_bar, new_bar) in work.bars.iter_mut().zip(bars) {
+        *old_bar = bar_in_place(old_bar, new_bar);
+    }
+    Ok((original, work))
+}
+
+/// Writes `bars`, the target's line as played, back into the target's text,
+/// and reads it back.
+///
+/// # Errors
+///
+/// When a change cannot be written in place, or the song would not read
+/// it as given.
+fn write_rhythm_line(target: &Target<'_>, bars: Vec<WrittenBar>) -> Result<String, String> {
+    let (original, work): (WorkLine, WorkLine) = line_playing(target, bars)?;
+    write_work(target, &original, &work)
+}
+
+/// As `write_rhythm_line`, not read back: the song reads only once the
+/// sample source is written or removed too.
+fn rhythm_line_text(target: &Target<'_>, bars: Vec<WrittenBar>) -> Result<String, String> {
+    let (original, work): (WorkLine, WorkLine) = line_playing(target, bars)?;
+    work_text(target, &original, &work).map(|(text, _): (String, Vec<WrittenBar>)| text)
+}
+
+/// A bar of the work copy playing `new_bar`. Where the bar keeps its rhythm
+/// each element stays itself, with its octave annotation, and only what it
+/// plays, its marks and tie take the new bar's; a new rhythm is written
+/// anew, in the octave in force at the bar's start.
+fn bar_in_place(old_bar: &[WorkElement], new_bar: WrittenBar) -> Vec<WorkElement> {
+    let same_rhythm: bool = old_bar.len() == new_bar.elements.len()
+        && old_bar.iter().zip(&new_bar.elements).all(
+            |(old, new): (&WorkElement, &WrittenElement)| {
+                old.written.length_ticks == new.length_ticks
+            },
+        );
+    if same_rhythm {
+        return old_bar
+            .iter()
+            .zip(new_bar.elements)
+            .map(|(old, new): (&WorkElement, WrittenElement)| WorkElement {
+                written: WrittenElement {
+                    octave_shift_octaves: old.written.octave_shift_octaves,
+                    ..new
+                },
+                origin: old.origin,
+            })
+            .collect();
+    }
+    // A bar of the work copy always has an element: a bar is never empty.
+    let octave_shift_octaves: i8 = old_bar
+        .first()
+        .map_or(0, |first: &WorkElement| first.written.octave_shift_octaves);
+    new_bar
+        .elements
+        .into_iter()
+        .map(|written: WrittenElement| WorkElement {
+            written: WrittenElement {
+                octave_shift_octaves,
+                ..written
+            },
+            origin: None,
+        })
+        .collect()
+}
+
 /// The harmony a section's lead holds, bar by bar.
-fn lead_harmony(song: &Song, section: &Section) -> Vec<BarHarmony> {
+pub(crate) fn lead_harmony(song: &Song, section: &Section) -> Vec<BarHarmony> {
     lead_track(song)
         .and_then(|lead: &Track| harmony_line(section, lead.name()))
         .map_or_else(Vec::new, |line: &Line| {
@@ -475,21 +563,9 @@ pub fn make_sampled(target: &Target<'_>) -> Result<String, String> {
             )
         })?);
     }
-    let rhythm_text: String = write_line(
-        target,
-        target.text,
-        target.source,
-        false,
-        LineBars::Rhythm(uncoupled(composed)),
-    )?;
+    let rhythm_text: String = rhythm_line_text(target, uncoupled(composed))?;
     let rhythm_source: SongSource = SongSource::read(&rhythm_text);
-    write_line(
-        target,
-        &rhythm_text,
-        &rhythm_source,
-        true,
-        LineBars::Source(source),
-    )
+    write_source_line(target, &rhythm_text, &rhythm_source, &source)
 }
 
 /// The track's sampled line in the section becomes coupled: each rhythm
@@ -548,13 +624,7 @@ pub fn make_coupled(target: &Target<'_>) -> Result<String, String> {
             element.sound = WrittenSound::Plays(contents.clone());
         }
     }
-    let coupled_text: String = write_line(
-        target,
-        target.text,
-        target.source,
-        false,
-        LineBars::Rhythm(bars),
-    )?;
+    let coupled_text: String = rhythm_line_text(target, bars)?;
     let coupled_source: SongSource = SongSource::read(&coupled_text);
     remove_line(
         &coupled_text,
@@ -564,7 +634,6 @@ pub fn make_coupled(target: &Target<'_>) -> Result<String, String> {
             track_name: name,
             layer: 1,
             sample_source: true,
-            tonic_octave: None,
         },
     )
 }
@@ -605,13 +674,12 @@ fn rhythm_of_changes(harmony: &[BarHarmony], meters: &[TimeSignature]) -> Rhythm
 }
 
 /// What the line plays for its kind of voice: the chords on a poly voice,
-/// the roots on a mono voice.
-/// A mono voice's roots are placed from the tonic of its line with `role`.
-fn target_for(target: &Target<'_>, role: LineRole) -> Result<ApplyTarget, String> {
+/// the roots on a mono voice, placed by its clef.
+pub(crate) fn target_for(target: &Target<'_>) -> Result<ApplyTarget, String> {
     match voice_of(target.track) {
         Some((VoiceKind::Poly, _)) => Ok(ApplyTarget::Chords),
         Some((VoiceKind::Mono, _)) => Ok(ApplyTarget::Roots {
-            tonic: line_tonic(target, role)?,
+            place: line_place(target)?,
         }),
         None => Err(format!(
             "track \"{}\" is not a voice track",
@@ -624,39 +692,25 @@ fn target_for(target: &Target<'_>, role: LineRole) -> Result<ApplyTarget, String
 /// sample source of a sampled line, else onto the track's own rhythm.
 fn write_harmony(target: &Target<'_>, harmony: &[BarHarmony]) -> Result<String, String> {
     let section: &Section = target.section;
-    let key: Option<Key> = section.key();
-    let standard: Option<NumeralStandard> = target.song.numeral_standard();
+    let standard: NumeralStandard = target.song.numeral_standard();
     let existing_source: Option<Vec<Vec<ElementContents>>> =
         source_bars(section, target.track.name());
-    let apply_target: ApplyTarget = target_for(
-        target,
-        if existing_source.is_some() {
-            FIRST_SOURCE
-        } else {
-            FIRST_LAYER
-        },
-    )?;
+    let apply_target: ApplyTarget = target_for(target)?;
     if let Some(source_now) = existing_source {
         let new_bars: Vec<Vec<ElementContents>> =
-            crate::apply::source_bars(harmony, apply_target, key, standard);
+            crate::apply::source_bars(harmony, apply_target, standard);
         let bars: Vec<Vec<ElementContents>> = splice_bars(source_now, target.first_bar, new_bars);
         if bars.iter().any(Vec::is_empty) {
             return Err(String::from(
                 "a bar of the sample source would be empty. Apply a progression to the whole section first",
             ));
         }
-        return write_line(
-            target,
-            target.text,
-            target.source,
-            true,
-            LineBars::Source(bars),
-        );
+        return write_source_line(target, target.text, target.source, &bars);
     }
-    let all: Vec<WrittenBar> = rhythm_bars(section, target.track.name());
+    let all: Vec<WrittenBar> = rhythm_bars(section, target.track.name())?;
     let meters: Vec<TimeSignature> = meters_of(section, target.first_bar, target.bar_count);
-    let has_line: bool = line_of(section, target.track.name(), FIRST_LAYER).is_some();
-    let rhythm: RhythmBars = if has_line {
+    let composed: bool = composed_line(section, target.track.name()).is_some();
+    let rhythm: RhythmBars = if composed {
         RhythmBars::of_written(&range_of(&all, target.first_bar, target.bar_count), meters)
     } else {
         rhythm_of_changes(harmony, &meters)
@@ -667,18 +721,10 @@ fn write_harmony(target: &Target<'_>, harmony: &[BarHarmony]) -> Result<String, 
         section.bar_meters(),
         target.first_bar,
         apply_target,
-        key,
         standard,
     )
     .map_err(|error| error.to_string())?;
-    let bars: Vec<WrittenBar> = splice_bars(all, target.first_bar, applied.bars);
-    write_line(
-        target,
-        target.text,
-        target.source,
-        false,
-        LineBars::Rhythm(bars),
-    )
+    write_rhythm_line(target, splice_bars(all, target.first_bar, applied.bars))
 }
 
 /// A library progression over the selected bars of the track, keeping the
@@ -704,8 +750,9 @@ pub fn apply_progression(
 
 /// A library rhythm over the selected bars of the track, keeping what the
 /// bars play: a coupled line keeps its own chords or notes, a sampled line
-/// keeps its source and the rhythm goes to its rhythm line. A track with no
-/// line yet takes the lead's chords (their roots, on a mono voice).
+/// keeps its source and the rhythm goes to its rhythm line. A track whose
+/// line holds only rests takes the lead's chords (their roots, on a mono
+/// voice).
 ///
 /// # Errors
 ///
@@ -722,30 +769,21 @@ pub fn apply_rhythm(target: &Target<'_>, rhythm: &RhythmBars) -> Result<String, 
             meters,
             target.first_bar,
             ApplyTarget::FromSource,
-            None,
-            None,
+            target.song.numeral_standard(),
         )
         .map_err(|error| error.to_string())?;
-        let all: Vec<WrittenBar> = uncoupled(rhythm_bars(section, target.track.name()));
-        let bars: Vec<WrittenBar> = splice_bars(all, target.first_bar, applied.bars);
-        return write_line(
-            target,
-            target.text,
-            target.source,
-            false,
-            LineBars::Rhythm(bars),
-        );
+        let all: Vec<WrittenBar> = uncoupled(rhythm_bars(section, target.track.name())?);
+        return write_rhythm_line(target, splice_bars(all, target.first_bar, applied.bars));
     }
-    let apply_target: ApplyTarget = target_for(target, FIRST_LAYER)?;
+    let apply_target: ApplyTarget = target_for(target)?;
     // The line's own chords or notes play the new rhythm (Song Notation,
     // section 7: the harmony from the line), so nothing composed is lost.
-    // Only a track with no line yet takes the lead's harmony: chords on a
-    // poly voice, their roots on a mono voice.
-    let harmony_source: Vec<BarHarmony> = line_of(section, target.track.name(), FIRST_LAYER)
-        .map_or_else(
-            || lead_harmony(target.song, section),
-            |line: &Line| harmony_of_line(line, meters),
-        );
+    // Only a track whose line holds only rests takes the lead's harmony:
+    // chords on a poly voice, their roots on a mono voice.
+    let harmony_source: Vec<BarHarmony> = composed_line(section, target.track.name()).map_or_else(
+        || lead_harmony(target.song, section),
+        |line: &Line| harmony_of_line(line, meters),
+    );
     let harmony: Vec<BarHarmony> = range_of(&harmony_source, target.first_bar, target.bar_count);
     if harmony.len() < target.bar_count
         || harmony
@@ -762,22 +800,15 @@ pub fn apply_rhythm(target: &Target<'_>, rhythm: &RhythmBars) -> Result<String, 
         meters,
         target.first_bar,
         apply_target,
-        section.key(),
         target.song.numeral_standard(),
     )
     .map_err(|error| error.to_string())?;
     let bars: Vec<WrittenBar> = splice_bars(
-        rhythm_bars(section, target.track.name()),
+        rhythm_bars(section, target.track.name())?,
         target.first_bar,
         applied.bars,
     );
-    write_line(
-        target,
-        target.text,
-        target.source,
-        false,
-        LineBars::Rhythm(bars),
-    )
+    write_rhythm_line(target, bars)
 }
 
 /// The selected bars of a mono track play the roots of the lead's chords,
@@ -805,9 +836,9 @@ pub fn bass_from_roots(target: &Target<'_>) -> Result<String, String> {
     {
         return Err(String::from("these bars have no chords in the lead track"));
     }
-    let all: Vec<WrittenBar> = rhythm_bars(section, target.track.name());
+    let all: Vec<WrittenBar> = rhythm_bars(section, target.track.name())?;
     let meters: Vec<TimeSignature> = meters_of(section, target.first_bar, target.bar_count);
-    let rhythm: RhythmBars = if line_of(section, target.track.name(), FIRST_LAYER).is_some() {
+    let rhythm: RhythmBars = if composed_line(section, target.track.name()).is_some() {
         RhythmBars::of_written(&range_of(&all, target.first_bar, target.bar_count), meters)
     } else {
         rhythm_of_changes(&harmony, &meters)
@@ -818,31 +849,27 @@ pub fn bass_from_roots(target: &Target<'_>) -> Result<String, String> {
         section.bar_meters(),
         target.first_bar,
         ApplyTarget::Roots {
-            tonic: line_tonic(target, FIRST_LAYER)?,
+            place: line_place(target)?,
         },
-        section.key(),
         target.song.numeral_standard(),
     )
     .map_err(|error| error.to_string())?;
-    let bars: Vec<WrittenBar> = splice_bars(all, target.first_bar, applied.bars);
-    write_line(
-        target,
-        target.text,
-        target.source,
-        false,
-        LineBars::Rhythm(bars),
-    )
+    write_rhythm_line(target, splice_bars(all, target.first_bar, applied.bars))
 }
 
-/// Contents moved by an interval in `key`. Returns the new contents and
-/// the octave shift change a chord needs (a chord is voiced by its track,
-/// so an octave move is written as `+8va` or `-8va`).
-fn moved(
+/// Contents moved by an interval in `key`. A chord moved an octave keeps
+/// its numeral and writes its shift in its brackets (`vi[+P8]`), so the
+/// staff shows it moved (Song Notation, section 4).
+///
+/// # Errors
+///
+/// When a chord would move more than one octave from the clef's place.
+pub(crate) fn moved(
     contents: &ElementContents,
     step: Step,
     key: Key,
-    standard: Option<NumeralStandard>,
-) -> (ElementContents, i8) {
+    standard: NumeralStandard,
+) -> Result<ElementContents, String> {
     let pitch_moved = |pitch: &Pitch| -> Pitch {
         match step {
             Step::Diatonic(steps) => diatonic_step(*pitch, key, steps),
@@ -850,45 +877,34 @@ fn moved(
             Step::Octave(octaves) => octave_step(*pitch, octaves),
         }
     };
-    let chord_moved = |chord: vocabulary::roman_chord::RomanChord| match step {
-        Step::Diatonic(steps) => diatonic_chord_step(chord, key, standard, steps),
-        Step::Chromatic(semitones) => chromatic_chord_step(chord, key, standard, semitones),
+    let chord_moved = |chord: RomanChord| match step {
+        Step::Diatonic(steps) => diatonic_chord_step(chord, key, Some(standard), steps),
+        Step::Chromatic(semitones) => chromatic_chord_step(chord, key, Some(standard), semitones),
         Step::Octave(_) => chord,
     };
-    let shift: i8 = match step {
-        Step::Octave(octaves) => octaves,
-        Step::Diatonic(_) | Step::Chromatic(_) => 0,
-    };
-    match contents {
-        ElementContents::Notes(notes) => (
-            ElementContents::Notes(notes.iter().map(pitch_moved).collect()),
-            0,
-        ),
-        ElementContents::Chord(chord) => (ElementContents::Chord(chord_moved(*chord)), shift),
-        ElementContents::InvertedChord { chord, inversion } => {
-            let new_chord = chord_moved(*chord);
-            // A diatonic step keeps the chord's size, so the inversion still
-            // exists; if not, the chord is written in root position.
-            match vocabulary::roman_chord::Inversion::new(inversion.number(), new_chord.kind()) {
-                Ok(inversion) => (
-                    ElementContents::InvertedChord {
-                        chord: new_chord,
-                        inversion,
-                    },
-                    shift,
-                ),
-                Err(_) => (ElementContents::Chord(new_chord), shift),
-            }
+    Ok(match contents {
+        ElementContents::Notes(notes) => {
+            ElementContents::Notes(notes.iter().map(pitch_moved).collect())
         }
-        ElementContents::ChordWithNotes { chord, notes } => (
-            ElementContents::ChordWithNotes {
-                chord: chord_moved(*chord),
-                notes: notes.iter().map(pitch_moved).collect(),
-            },
-            0,
-        ),
-        other @ (ElementContents::Dynamic(_) | ElementContents::Cue(_)) => (other.clone(), 0),
-    }
+        ElementContents::Chord(voiced) => ElementContents::Chord(match step {
+            Step::Octave(octaves) => voiced
+                .shifted(octaves)
+                .map_err(|error| format!("{voiced}: {error}"))?,
+            // A scale step keeps the chord's size, so its inversion and
+            // voicing still suit it; if not, it is written plainly.
+            Step::Diatonic(_) | Step::Chromatic(_) => {
+                let new_chord: RomanChord = chord_moved(voiced.chord());
+                voiced
+                    .with_chord(new_chord)
+                    .unwrap_or_else(|| VoicedChord::plain(new_chord))
+            }
+        }),
+        ElementContents::ChordWithNotes { chord, notes } => ElementContents::ChordWithNotes {
+            chord: chord_moved(*chord),
+            notes: notes.iter().map(pitch_moved).collect(),
+        },
+        other @ (ElementContents::Dynamic(_) | ElementContents::Cue(_)) => other.clone(),
+    })
 }
 
 /// Moves the written notes of the selected bars of the track (or of one
@@ -907,13 +923,6 @@ pub fn move_to_chord_tones(
     element: Option<usize>,
 ) -> Result<String, String> {
     let section: &Section = target.section;
-    let key: Key = section.key().ok_or_else(|| {
-        format!(
-            "section \"{}\" has no key, so its chords have no notes",
-            section.name()
-        )
-    })?;
-    let standard: Option<NumeralStandard> = target.song.numeral_standard();
     let Some(line) = line_of(section, target.track.name(), FIRST_LAYER) else {
         return Err(format!(
             "\"{}\" has no line in section \"{}\"",
@@ -942,62 +951,127 @@ pub fn move_to_chord_tones(
             let WrittenSound::Plays(contents) = &written.sound else {
                 continue;
             };
-            let notes: &Vec<Pitch> = match contents {
-                ElementContents::Notes(notes) | ElementContents::ChordWithNotes { notes, .. } => {
-                    notes
-                }
-                _ => continue,
+            let Some(new_contents) = stepped_through_chord_tones(
+                target,
+                contents,
+                &harmony,
+                bar_index,
+                start_ticks,
+                steps,
+            )?
+            else {
+                continue;
             };
-            let tones: Vec<NoteName> =
-                chord_tones_at(&harmony, bar_index, start_ticks, key, standard)?;
-            let stepped: Vec<Pitch> = notes
-                .iter()
-                .map(|note: &Pitch| {
-                    chord_tone_step(*note, &tones, steps)
-                        .ok_or_else(|| format!("no chord tone to move to in bar {}", bar_index + 1))
-                })
-                .collect::<Result<Vec<Pitch>, String>>()?;
-            written.sound = WrittenSound::Plays(match contents {
-                ElementContents::ChordWithNotes { chord, .. } => ElementContents::ChordWithNotes {
-                    chord: *chord,
-                    notes: stepped,
-                },
-                _ => ElementContents::Notes(stepped),
-            });
+            written.sound = WrittenSound::Plays(new_contents);
             moved_count += 1;
         }
     }
     if moved_count == 0 {
         return Err(String::from(
-            "nothing selected is a written note. Chord tones move notes, not chords",
+            "nothing selected plays notes or a chord to move through the lead's chord tones",
         ));
     }
-    write_line(
-        target,
-        target.text,
-        target.source,
-        false,
-        LineBars::Rhythm(bars),
-    )
+    write_rhythm_line(target, bars)
 }
 
-/// Only a chord's note names are wanted, so any octave in range will do.
-const ANY_OCTAVE_FOR_NAMES: i8 = 4;
+/// `contents` moved `steps` tones of the lead's chord in effect at
+/// `offset_ticks` into bar `bar_index`: each note to the next tone up or
+/// down. A chord moves every note it plays, so on the lead's own chord one
+/// step is its next inversion. `None` for contents with no notes (a cue or
+/// a dynamics mark).
+///
+/// # Errors
+///
+/// When the section has no key, the lead no chord there, or a note has no
+/// chord tone to move to.
+pub(crate) fn stepped_through_chord_tones(
+    target: &Target<'_>,
+    contents: &ElementContents,
+    harmony: &[BarHarmony],
+    bar_index: usize,
+    offset_ticks: u64,
+    steps: i16,
+) -> Result<Option<ElementContents>, String> {
+    let key: Key = target.section.key().ok_or_else(|| {
+        format!(
+            "section \"{}\" has no key, so its chords have no notes",
+            target.section.name()
+        )
+    })?;
+    let standard: NumeralStandard = target.song.numeral_standard();
+    // A chord's notes are those it plays, placed by the line's clef.
+    let notes: Vec<Pitch> = match contents {
+        ElementContents::Notes(notes) | ElementContents::ChordWithNotes { notes, .. } => {
+            notes.clone()
+        }
+        ElementContents::Chord(voiced) => sounding_chord(*voiced, line_place(target)?, standard)
+            .map_err(|error| error.to_string())?,
+        ElementContents::Dynamic(_) | ElementContents::Cue(_) => return Ok(None),
+    };
+    let tones: Vec<NoteName> = chord_tones_at(harmony, bar_index, offset_ticks, key, standard)?;
+    let stepped: Vec<Pitch> = notes
+        .iter()
+        .map(|note: &Pitch| {
+            chord_tone_step(*note, &tones, steps)
+                .ok_or_else(|| format!("no chord tone to move to in bar {}", bar_index + 1))
+        })
+        .collect::<Result<Vec<Pitch>, String>>()?;
+    Ok(Some(match contents {
+        ElementContents::ChordWithNotes { chord, .. } => {
+            chord_as_written(*chord, stepped, line_place(target)?, standard)
+        }
+        ElementContents::Chord(voiced) => {
+            chord_as_written(voiced.chord(), stepped, line_place(target)?, standard)
+        }
+        _ => ElementContents::Notes(stepped),
+    }))
+}
+
+/// `chord` playing `notes`, composed the plainest way: the chord itself
+/// when they are its plain voicing, an inversion when they are one (`I`,
+/// `I[1stInversion]`), either an octave from the clef's place (`I[+P8]`),
+/// else the chord with its own voicing (`I[E4 G4 C5]`).
+fn chord_as_written(
+    chord: RomanChord,
+    notes: Vec<Pitch>,
+    place: ChordPlace,
+    standard: NumeralStandard,
+) -> ElementContents {
+    let plain: VoicedChord = VoicedChord::plain(chord);
+    let note_count: u8 = u8::try_from(notes.len()).unwrap_or(u8::MAX);
+    let mut candidates: Vec<VoicedChord> = vec![plain];
+    candidates.extend((1..note_count).filter_map(|number: u8| {
+        vocabulary::roman_chord::Inversion::new(number, chord.kind())
+            .ok()
+            .map(|inversion| plain.with_inversion(Some(inversion)))
+    }));
+    for voiced in candidates {
+        for octaves in [0_i8, 1, -1] {
+            let Ok(shifted) = voiced.shifted(octaves) else {
+                continue;
+            };
+            if sounding_chord(shifted, place, standard).is_ok_and(|pitches| pitches == notes) {
+                return ElementContents::Chord(shifted);
+            }
+        }
+    }
+    ElementContents::ChordWithNotes { chord, notes }
+}
+
+/// Only a chord's note names are wanted, so any clef will do.
+const ANY_CLEF_FOR_NAMES: Clef = Clef::Treble;
 
 /// The note names of the lead's chord in effect `offset_ticks` into the bar.
-fn chord_tones_at(
+pub(crate) fn chord_tones_at(
     harmony: &[BarHarmony],
     bar_index: usize,
     offset_ticks: u64,
     key: Key,
-    standard: Option<NumeralStandard>,
+    standard: NumeralStandard,
 ) -> Result<Vec<NoteName>, String> {
     let chord: RomanChord = match harmony.get(bar_index).and_then(|bar| bar.at(offset_ticks)) {
-        Some(
-            ElementContents::Chord(chord)
-            | ElementContents::InvertedChord { chord, .. }
-            | ElementContents::ChordWithNotes { chord, .. },
-        ) => *chord,
+        Some(ElementContents::Chord(voiced)) => voiced.chord(),
+        Some(ElementContents::ChordWithNotes { chord, .. }) => *chord,
         _ => {
             return Err(format!(
                 "the lead has no chord in bar {}, so there are no chord tones to move to",
@@ -1005,18 +1079,8 @@ fn chord_tones_at(
             ));
         }
     };
-    let pitches: Vec<Pitch> = chord_pitches(
-        chord,
-        key,
-        standard,
-        Pitch::new(key.tonic(), ANY_OCTAVE_FOR_NAMES),
-    )
-    .map_err(|error| {
-        format!(
-            "cannot spell the lead's chord in bar {}: {error}",
-            bar_index + 1
-        )
-    })?;
+    let pitches: Vec<Pitch> =
+        placed_chord(VoicedChord::plain(chord), key, standard, ANY_CLEF_FOR_NAMES);
     Ok(pitches.iter().map(|pitch: &Pitch| pitch.name()).collect())
 }
 
@@ -1039,7 +1103,7 @@ pub fn move_contents(
             section.name()
         )
     })?;
-    let standard: Option<NumeralStandard> = target.song.numeral_standard();
+    let standard: NumeralStandard = target.song.numeral_standard();
     let bars_range = target.first_bar..target.first_bar + target.bar_count;
     if element.is_none()
         && let Some(source) = source_bars(section, target.track.name())
@@ -1050,20 +1114,14 @@ pub fn move_contents(
             .map(|(bar_index, bar)| {
                 if bars_range.contains(&bar_index) {
                     bar.iter()
-                        .map(|contents| moved(contents, step, key, standard).0)
-                        .collect()
+                        .map(|contents| moved(contents, step, key, standard))
+                        .collect::<Result<Vec<ElementContents>, String>>()
                 } else {
-                    bar
+                    Ok(bar)
                 }
             })
-            .collect();
-        return write_line(
-            target,
-            target.text,
-            target.source,
-            true,
-            LineBars::Source(moved_bars),
-        );
+            .collect::<Result<Vec<Vec<ElementContents>>, String>>()?;
+        return write_source_line(target, target.text, target.source, &moved_bars);
     }
     let Some(line) = line_of(section, target.track.name(), FIRST_LAYER) else {
         return Err(format!(
@@ -1086,20 +1144,11 @@ pub fn move_contents(
                 continue;
             }
             if let WrittenSound::Plays(contents) = &written.sound {
-                let (new_contents, shift): (ElementContents, i8) =
-                    moved(contents, step, key, standard);
-                written.sound = WrittenSound::Plays(new_contents);
-                written.octave_shift_octaves = written.octave_shift_octaves.saturating_add(shift);
+                written.sound = WrittenSound::Plays(moved(contents, step, key, standard)?);
             }
         }
     }
-    write_line(
-        target,
-        target.text,
-        target.source,
-        false,
-        LineBars::Rhythm(bars),
-    )
+    write_rhythm_line(target, bars)
 }
 
 /// The selected element turns from a rest into a sound of the same length,
@@ -1156,8 +1205,7 @@ pub fn toggle_rest(target: &Target<'_>, element: usize) -> Result<(String, bool)
                 })?;
             let sound: ElementContents = played(
                 contents,
-                target_for(target, FIRST_LAYER)?,
-                section.key(),
+                target_for(target)?,
                 target.song.numeral_standard(),
                 bar_index + 1,
             )
@@ -1187,14 +1235,7 @@ pub fn toggle_rest(target: &Target<'_>, element: usize) -> Result<(String, bool)
             elements[index].tied_to_next = false;
         }
     }
-    write_line(
-        target,
-        target.text,
-        target.source,
-        false,
-        LineBars::Rhythm(bars),
-    )
-    .map(|text: String| (text, now_rest))
+    write_rhythm_line(target, bars).map(|text: String| (text, now_rest))
 }
 
 /// The selected element's accent goes to the next level: none, accent,
@@ -1220,82 +1261,12 @@ pub fn cycle_accent(target: &Target<'_>, element: usize) -> Result<String, Strin
     }
     let marks: ElementMarks = written.marks;
     let next: AccentLevel = match marks.accent() {
-        AccentLevel::Normal | AccentLevel::Soft | AccentLevel::Softer => AccentLevel::Accent,
+        AccentLevel::Normal | AccentLevel::Softer | AccentLevel::StillSofter => AccentLevel::Accent,
         AccentLevel::Accent => AccentLevel::Marcato,
         AccentLevel::Marcato => AccentLevel::Normal,
     };
-    written.marks = ElementMarks::new(next, marks.staccato(), marks.legato(), marks.fermata());
-    write_line(
-        target,
-        target.text,
-        target.source,
-        false,
-        LineBars::Rhythm(bars),
-    )
-}
-
-/// The section's lines measured from a tonic `semitones` away, for a
-/// section whose key moves from `key` to `new_key`. Its intervals and chord
-/// numerals follow the key by themselves; only a `tonic_octave` changes,
-/// where the new tonic lies in another octave, so the music moves by
-/// `semitones` and not by a leap to the new tonic's octave.
-///
-/// # Errors
-///
-/// When the section is not in the text, or `new_key`'s tonic is not
-/// `semitones` from `key`'s.
-pub fn retune_tonic_octaves(
-    text: &str,
-    source: &SongSource,
-    section_name: &str,
-    key: Key,
-    new_key: Key,
-    semitones: i16,
-) -> Result<String, String> {
-    let section = source
-        .section(section_name)
-        .ok_or_else(|| format!("could not find section \"{section_name}\" in the text"))?;
-    let mut lines: Vec<String> = text.split('\n').map(str::to_string).collect();
-    for line in &section.lines {
-        let Some(first) = lines.get(line.first_index) else {
-            continue;
-        };
-        let words: Vec<&str> = first.split_whitespace().collect();
-        let Some(position) = words.iter().position(|word: &&str| *word == "tonic_octave") else {
-            continue;
-        };
-        let Some(octave) = words
-            .get(position + 1)
-            .and_then(|word: &&str| word.parse::<i8>().ok())
-        else {
-            continue;
-        };
-        // semitones above C-1 of the new tonic = of the old + semitones;
-        // its octave is what remains after the new tonic's letter and
-        // accidental: (semitones − letter − accidental) ÷ 12 semitones/octave − 1.
-        let wanted_semitones: i16 =
-            Pitch::new(key.tonic(), octave).semitones_above_c_minus_1() + semitones;
-        let within_octave: i16 = new_key.tonic().letter().semitones_above_c()
-            + new_key.tonic().accidental().semitone_offset();
-        let new_octave: i16 = (wanted_semitones - within_octave).div_euclid(12) - 1;
-        let new_octave: i8 = i8::try_from(new_octave)
-            .ok()
-            .filter(|new_octave: &i8| {
-                Pitch::new(new_key.tonic(), *new_octave).semitones_above_c_minus_1()
-                    == wanted_semitones
-            })
-            .ok_or_else(|| {
-                format!(
-                    "{new_key} is not {semitones} semitones from {key}, so its notes cannot follow"
-                )
-            })?;
-        if new_octave != octave {
-            let old_words: String = format!("tonic_octave {octave}");
-            lines[line.first_index] =
-                first.replacen(&old_words, &format!("tonic_octave {new_octave}"), 1);
-        }
-    }
-    Ok(lines.join("\n"))
+    written.marks = ElementMarks::new(next, marks.staccato(), marks.legato());
+    write_rhythm_line(target, bars)
 }
 
 /// A new section after the entry `after_entry_index`, from a progression:
@@ -1357,8 +1328,8 @@ pub fn new_section_from_progression(
                     }
                 ) =>
             {
-                // A new line: its tonic is the key's nearest the middle of
-                // the clef's staff, as `spelling_for` writes it.
+                // The new section plays in its own key, so the roots are
+                // placed by the clef with no transposition.
                 let key: Key = key.ok_or_else(|| {
                     format!(
                         "\"{}\" plays roots, and the new section has no key to place them \
@@ -1367,7 +1338,11 @@ pub fn new_section_from_progression(
                     )
                 })?;
                 ApplyTarget::Roots {
-                    tonic: clef.default_tonic(key.tonic()),
+                    place: ChordPlace {
+                        clef,
+                        own_key: key,
+                        transposition: Transposition::none(key),
+                    },
                 }
             }
             _ => continue,
@@ -1380,28 +1355,15 @@ pub fn new_section_from_progression(
             &meters,
             0,
             target,
-            key,
             song.numeral_standard(),
         )
         .map_err(|error| error.to_string())?;
-        let has_pitches: bool = plays_pitches(
-            applied
-                .bars
-                .iter()
-                .flat_map(|bar: &WrittenBar| bar.elements.iter())
-                .filter_map(|element: &WrittenElement| match &element.sound {
-                    WrittenSound::Plays(contents) => Some(contents),
-                    WrittenSound::Rest | WrittenSound::FromSource => None,
-                }),
-        );
-        let (spelling, tonic_octave): (NoteSpelling, Option<i8>) =
-            // The new section writes `key` as its own and plays in it.
-            spelling_for(track, key, key, None, has_pitches)?;
+        // The new section writes its notes as it plays them.
+        let spelling: NoteSpelling = NoteSpelling::NoteNames;
         let header: String = LineChoice {
             track_name: track.name(),
             layer: 1,
             sample_source: false,
-            tonic_octave,
         }
         .header();
         block.extend(

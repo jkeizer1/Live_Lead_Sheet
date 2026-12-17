@@ -1,6 +1,33 @@
 # Live Lead Sheet — Editor, first draft
+Revision 25 — 17 Dec 2026 (Q7 closed: the page turn while playing)
 
-Revision 6 — 1 Dec 2026
+Revision 24 — 17 Dec 2026 (F3: Changed S key; E now edits the Section (was enter); and ESC or enter or ESC returns; unclear if there is content below in Claude's verbosity
+
+Revision 23 — 16 Dec 2026 (F3: Ins and Delete for cue lines; B M for meter changes, as meter marks on the lead line)
+
+Revision 22 — 14 Dec 2026 (F3: the dynamics line drawn, B Y)
+
+Revision 21 — 14 Dec 2026 (F3: the key and tempo in the left column, an entry played several times drawn once, tempo marks over the first note, B T, T and K dialogs)
+
+Revision 20 — 14 Dec 2026 (tempos are written in beats/min only)
+
+Revision 19 — 13 Dec 2026 (built: B R, B %, B I with its question at a repeat's edge, B I Home / End, B D, B `"`, `"` ← / →, D, U, F1's `"`; still to build: B / and the one-bar repeat sign, Ins / Delete for lines)
+
+Revision 18 — 13 Dec 2026 (keys in line with Editor Keys Cheat Sheet Revision 34, not yet built; the one-bar repeat sign `| % |`)
+
+Revision 17 — 12 Dec 2026 (open question: the grand staff's bass staff cannot be edited on its own)
+
+Revision 16 — 12 Dec 2026 (lines whose repeat signs differ: rendered in red in F3, settled with Esc)
+
+Revision 15 — 12 Dec 2026 (studio pane: each track's velocities, minimum to maximum, with softer and still softer)
+
+Revision 14 — 12 Dec 2026 (B Alt+Ins: a bar inside a repeat, before its first bar)
+
+Revision 13 — 12 Dec 2026 (a new sample source bar holds the clef's default note, now built)
+
+Revision 12 — 12 Dec 2026 (bars: every line together, new bars, and repeat signs as bars are inserted, duplicated and deleted)
+
+Revision 11 — 7 Dec 2026 (an entry's modifiers; the section as composed or an entry as it plays; keys of either mode, no copy)
 
 A first working editor and player screen, built as a fast sprint to be tried,
 not a specification. It is the basis for writing the authoring view's
@@ -34,12 +61,27 @@ and carries its key; the header always says what an edit changes now
 | F4 | Song Harmony | the lead line's chords | every entry's bars with chord symbols and numerals | Progressions |
 | F5 | Track Harmony | one track's own harmony: a sampled line's source, or a chord track's chords | the staff, the selected bars shaded | Progressions |
 
-A section is made and named in F1, with one bar of rest. F1's section
+A section is made and named in F1, with a line for every voice track, each
+one bar of rest. F1's section
 settings form (S) changes an existing section's name, meter, own key, own
 tempo and count-in; each value that changed is written where it stands, and
 the meter changes only while the section holds nothing but rests. Shift+Delete
-deletes a section and every entry that plays it, asking first. Its bars, adding and removing lines,
-and voice part layers belong to the Section Editor (F3) and are not built yet.
+deletes a section and every entry that plays it, asking first. Its bars
+belong to the Section Editor (F3) ("Bars", below). Its lines other than
+each voice track's own (voice layers above 1, dynamics and cue lines), and
+its meter changes, belong to F3 too: B Y makes and changes a dynamics line;
+Ins and Delete add and remove cue lines; B M changes the meter from a bar,
+as a meter mark on the lead line; voice layers wait on their design.
+
+**Every voice track has a line in every section.** The musician sees what
+every track does in every section, silence included, as in a band score,
+and never adds a voice track's line by hand. A new section gets a line for
+each voice track, and a track added in the settings gets one in every
+section. When the editor reads a song in which a section lacks a voice
+track's line (a song opened, or reloaded after an edit by hand), it adds
+the line without asking. An added line is rests throughout the section,
+and reaches the file with the next Ctrl+S. So an edit always works on a line
+that is in the song text.
 
 **Coupled and sampled are the composed line's form, not a mode.** A coupled
 line has each note or chord with its own length; a sampled line has a sample
@@ -56,22 +98,75 @@ doubt what is composed:
   rhythm*. Once a source marches, those notes are only where it starts (see
   Q9 and Q10).
 
-**The section's key in F3.** The Section Editor's header states the key in
-words, prominently, and the staves carry its key signature:
-`Section Key: C major`. When song composition entries override the
-section's key, each override key is listed below it, once however many
-song composition entries use it (`Transposition: E major`,
-`Transposition: G major`). Clicking a line of that list draws the section's
-key signature and notes in that key; the section key is drawn when F3
-opens. Whatever key is drawn, an edit goes to the one section, as
-intervals from its own key, and is heard in every song composition entry
-that names it. A section with no key of its own (a count-in, or only MIDI
-note tracks) shows no key line.
+**The section as composed, and the entry's modifiers.** A section is
+composed once. A song composition entry passes parameters to the player and
+to the editor's views: its modifiers. Today there are two, the key the entry
+plays the section in (a transposition from the section's own key) and the
+tempo it plays at when not the section's own. Later modifiers are of the
+same kind, such as a sampled line's behaviour (track and hold, a source
+moving by scale steps over time), and some of them are known only as the
+entry plays. So the editors edit the section as composed, and show an entry
+as it plays.
+
+**The section's key and tempo in F3.** The staves carry the key signature,
+which is where the musician reads the key. The left column, beside the rows
+above the staves, states the rest in small, plain text, centred up and down
+in that space and left justified: `Section Key: C major`,
+`Section Tempo: 140` (or `none`), and for the entry shown,
+`Entry Tempo: 145` and `Entry Key: C major`; tempos there are plain numbers
+of beats/min. The section's name on the staff stands alone, without its
+key, over the first note of its first bar, in line with the tempo marks and
+chord symbols. K opens F1's key grid for the section's own key (a key
+chosen moves its notes and chord numerals), T the section tempo dialog, and
+S Enter the section settings form (name, meter, key, tempo, count-in), as
+in F1. F2, F3 and F4 show either the section as composed or one entry as it
+plays, as F1's cursor says: a row of F1's sections list shows that section
+as composed, in its own key; an entry row shows that entry, in its key and
+tempo. A click on `Section Key:` shows the section as composed, and
+`(as composed)` stands under it. Below stands one line for each other key
+the composition's entries play the section in (`Transposition: E minor`); a
+click on one shows the first entry that plays the section in that key. An
+entry that plays its section several times is drawn once, `×3` after the
+section's name; while it plays, the playhead goes through the same bars
+each time and the mark reads `2 of 3`.
+
+**Tempo marks in F3.** A tempo mark stands on a row of its own under the
+section names and repeat brackets, over the first note of its bar, in the
+soft colour of `accel.` and `rit.`, so it does not compete with the chord
+symbols. B T opens the tempo mark dialog for the selected bar; on a bar
+inside a ramp it edits that ramp. A ramp that ends with the section's last
+bar shows the tempo it reaches just before the final barline.
+
+**Dynamics in F3.** A track's dynamics line is drawn below its staff, and
+between the two staves of a grand staff (EFS-5.12), in the soft colour:
+each level as its italic letters (SMuFL `dynamicPP` to `dynamicFF`) over
+its place in the bar, each crescendo and diminuendo as one hairpin from
+where it is written to the next level, across the bars between, as it
+plays; past the view it runs to the section's last bar in view, and one
+begun before the view comes in from the left, already part open. A track
+gets the row only when it has a dynamics line in view. B Y opens the
+dynamics dialog for the selected bar of the selected track: a level at
+the bar's start, holding or a crescendo or diminuendo, a level at the end,
+and the bars it covers, picked with ← → or a click. It writes `mf:w`,
+`p < f`, `< f` and the like between the bar's barlines; over several bars,
+`p <` in the first, stretches after, and the end level on the last bar's
+last beat (`r:h r:q f:q`), which it shows again so when reopened;
+Remove writes a stretch with no change (`r`). A track with no dynamics
+line gets one with the bars and repeat signs of its first line. A bar the
+choices cannot show (a level in the middle of the bar) opens with its text
+shown, and Accept replaces it. An edit is always written into the section as
+composed, and is heard in every entry that plays it. In an entry's view the
+edit is taken back through the entry's modifiers, and refused where a
+modifier cannot take it back exactly: today, a key of the other mode (in a
+C minor view of a C major section, B and B♭ both show as B♭). The refusal
+says to edit the section as composed instead, from `Section Key:` or F1's
+sections list. The count-in shows the key the song starts in.
 
 An applied rhythm or progression goes where the line's form says: a rhythm
 plays a coupled line's own notes or chords, or goes to a sampled line's
 rhythm line; a progression goes onto a coupled line or into a sampled line's
-source. Only a track with no line yet takes the lead's harmony. The form is
+source. Only a track whose line holds nothing but rests takes the lead's
+harmony. The form is
 changed on purpose only, with C (F2) or a click on the track's form label,
 asking first. Coupled to sampled keeps every note: each bar's source is shared into
 as many even parts as it takes for every note to start on a part of its own.
@@ -94,62 +189,99 @@ always shown: every
 entry as wide as it lasts, on a lane coloured by its key, with the playhead
 (EFS-1.2).
 
+**Bars.** A section's bars are the same in every line, so the bar keys
+(EFS-5.15) change every line of the section together; to
+change one line's bars only, copy and paste. B / is the exception:
+- in this line only, the selected bars play the bar before them again;
+- each is drawn as the one-bar repeat sign (`| % |` in the song text).
+
+Every line must have the same
+repeat signs; where they differ, the bar keys refuse and name the two lines.
+F3 then renders each line's own repeat signs in red, and refuses edits of
+the section's notes and bars, and Play, until Esc replaces the signs with the
+bars written out (EFS-5.12).
+A new bar is rests. A sample source line cannot hold rests, so there a new
+bar is the clef's default note: the section's tonic placed by the clef (Song
+Notation, section 4) on a pitched track, the note on the clef's middle line
+on a MIDI note track (B4 treble, D3 bass); another source bar is copied in to
+change it. In a repeat, the repeat signs are written in the text of the
+repeat's first and last bars, so they move when those bars change. A bar
+duplicated after the repeat's last bar takes the closing sign. A bar inserted
+at the repeat's first bar (B I ←) or last bar (B I →) asks where it goes:
+- % puts it inside the repeat, and the opening or closing sign moves to it;
+- Enter puts it outside, before the opening sign or after the closing sign.
+
+B I Home and B I End insert a plain bar at the section's start or end,
+outside any repeat. When the repeat's first or last bar is deleted, its sign moves to
+the bar now at that end; when its only bar is deleted, the signs are deleted
+with it.
+
 **Browsing is free.** Moving through a library shows the row applied to the
 selected bars at once, rendered as the song would be, marked PREVIEW. Nothing
 is composed into the song until Enter applies it; Esc drops it. Space plays
 the preview, so a progression or a groove can be heard in place before it is
 applied.
 
-**Intervals, not notes.** One set of keys moves whatever is selected, in every
+**Moves by interval.** One set of keys moves whatever is selected, in every
 mode: Shift+arrow a semitone, Ctrl+arrow a scale step, Alt+arrow an octave. A
 scale step moves a note to the key's next note and a chord to the next degree's
 own chord (`I` to `ii`, `IM7` to `ii7`), so the composer thinks in degrees and
-the letters follow. A scale step on a section drawn in a transposition
-moves in that key's scale, and is written back as an interval of the
-section's own key. Changing a section's key (F2, or K and F) rewrites
-nothing: its notes are intervals and its chord numerals follow the key, so
-both sound on the new tonic. Notes of a `notes midi_note` track never move
+the letters follow. On a chord, Alt+arrow writes the chord's octave shift
+(`vi[+P8]`), so the staff shows the chord moved. A scale step on a section
+drawn in a transposition moves in that key's scale, and is written back in
+the section's own key. Changing a section's own key (F2, or K and F)
+transposes the notes of its pitched lines with it, the nearest way, and its
+chord numerals follow the key. Notes of a `notes midi_note` track never move
 with a key; they are moved only by the semitone and octave keys.
 
-**A key override in F1.** A song composition entry's key override keeps the
-section's major or minor (Song Notation, section 5). Choosing an override
-of the same mode (major to major, minor to minor) sets it on the song
-composition entry, and the one section plays on the new tonic with its
-intervals kept. Choosing an override of the other mode (major to minor, or
-minor to major) asks for the name of a new section. The program creates
-that section in the chosen key, each note of the original kept on its
-scale step (C major to C minor: E, A and B become E♭, A♭ and B♭; C major
-to A minor: E, the 3rd step, becomes C; a chromatic note keeps its
-alteration from its step). A chord of the old key's scale becomes the new
-scale's chord on the same degree (`I` to `i`, `ii7` to `iiø7`, `vi` to
-`VI`), except the dominant, which stays major going into minor (`V`, `V7`),
-as minor music raises its seventh step for it; any other chord keeps its kind
-and its root's distance from the tonic. MIDI note tracks do not move. The
-program names the new section in the song composition entry and leaves the
-original section unchanged. The musician then views and edits the new
-section in F3.
+**A key override in F1.** A song composition entry's key override may be
+major or minor, whatever the section's own mode, and so may a Section Key
+changed in the key dialog (K) or the section settings form (S). No copy of
+the section is made. An entry's key plays the one section in that key; a
+new Section Key rewrites the section's notes and chord numerals in the
+file. Either way the section moves first to the new tonic, the nearest way,
+then between major and minor at that tonic: each note goes to its scale
+step in the new scale, and each chord of the old scale becomes the new
+scale's chord on the same degree. The rules, with the notes and chords that
+keep their pitch or kind, are in Song Notation, section 5. MIDI note tracks
+do not move.
 
-An entry's key picker also offers *Use Section Key Default* (S, or its
-button), which writes `use_section_key_default` on the entry, so the entry
-plays its Section Key whatever Song Composition Key stands above it; Delete
-takes the entry's Section Key Override or `use_section_key_default` off,
-and the entry then follows the Song Composition Key of the key line above
-it, or its Section Key when there is none (Song Notation, section 5).
+An entry's key dialog (K) offers four choices. *Entry Key* writes the
+entry's Section Key Override. *Section Key* writes `use_section_key_default`
+on the entry, so the entry plays its Section Key whatever Song Composition
+Key stands above it. *Current Song Key* writes nothing on the entry, which
+then follows the Song Composition Key of the key line above it, or its
+Section Key when there is none (Song Notation, section 5). *Song Key from
+here* writes the key line just above the entry, or adds one, and takes the
+entry's own key off, so the song is in that key from this entry on; the
+first entry has no such choice, since the starting key transposes no
+entry. The tempo dialog (T) offers the same four: *Entry Tempo*, *Section
+Tempo* (`use_section_tempo_default`), *Current Song Tempo*, and *Song Tempo
+from here*, which on the first entry changes the song's starting tempo.
+Delete on the key or tempo cell takes the entry's own value or its use of
+the section's off, as *Current Song Key* or *Current Song Tempo* does. Each entry's key and tempo
+carry a faint word for where they come from: `entry`, `section`,
+`current_song_key` or `current_song_tempo`.
 
 **Apply** (Song Notation, section 7) is built as specified, rules 1 to 4: the
 rhythm and the harmony can each come from the library or from what the line
 already holds, so either can be swapped while the other stays. A bass line
-takes the roots of the lead's chords only when asked (B), or when its track
-has no line yet.
+takes the roots of the lead's chords only when asked (B R, in F3), or when its line
+holds nothing but rests.
 
 **Song and studio settings (F6).** One dialog in two panes. The song pane
 edits the title, the chord numeral standard, and each track's name, type,
 notes (`pitched` or `midi_note`), clef, lead, voice layer names and order;
-tracks are added and deleted here. A track the song uses (it has lines, or a
-cue sends to it) keeps its type and notes and cannot be deleted; the dialog
-says to remove the song's use of it first. The studio pane edits the studio
-file: its name, its ports, each track's output (port, channel, velocity,
-accent and marcato velocity, octave offset, retrigger gap, delay trigger) and
+tracks are added and deleted here. A track the song uses (a line of it holds
+notes, chords or cues, or a cue sends to it) keeps its type and notes and
+cannot be deleted; the dialog says to remove the song's use of it first. A
+track whose lines hold nothing but rests is not in use: it may be deleted or
+change its type or notes. Deleting it, or changing it to a type that is not
+a voice, removes its lines of rests. The studio pane edits the studio
+file: its name, its ports, each track's output (port, channel, its velocities
+from softest to loudest — minimum, still softer, softer, normal
+(`mezzo_forte`), accent, marcato, maximum, the four marks optional — octave
+offset, retrigger gap, delay trigger) and
 the cue destinations. A red mark beside a track says what the studio lacks
 for it. Both files are written by Ctrl+S.
 
@@ -190,14 +322,11 @@ Attributes of the Data Model that the editor cannot yet change (each is
 written by hand in the song file):
 
 - A track's cue definitions (name, destination, message), and a track's
-  notes once it has lines.
-- A section's lines: adding and removing a line, voice layers above 1,
-  dynamics lines, cue placement lines and the meter control pattern; adding
-  and removing bars; the meter of a section that has music; beat grouping.
-- An entry's section, changed in place (remove the entry and add another);
-  a tempo in beats/s (tempos are composed in beats/min).
-- A section no entry plays is not listed, except in E's add-entry list, so it
-  cannot be opened in the section settings form or deleted from F1.
+  notes once its lines hold notes or chords.
+- Voice layers above 1; beat grouping. (Cue lines: Ins and Delete in F3;
+  dynamics: B Y; the meter of bars that hold music: B M, Meter Change
+  Heuristic.)
+- An entry's section, changed in place (remove the entry and add another).
 
 ## Open questions
 
@@ -387,7 +516,12 @@ rewrites the whole line in the song text?
    Song menu -> quit can quit.  CTL-Q is to be removed as a quit function; 
   it is a bad idea.
 
-**OPEN_QUESTION Q7 (2026-11-23 14:19):** How should the staff move while
+**Q7 (CLOSED, Jim, 17 Dec 2026):** Page turn. While playing, the bar where
+the play started stands at the left edge; when the playhead passes the
+last bar in view, the strip turns a whole page and the next page starts
+with the next bar. The bar count across may be odd.
+
+Asked 2026-11-23 14:19: How should the staff move while
 playing?
 - Context: while editing, the selected section now starts at the left edge
   and a longer one turns whole pages from there; the strip moves only when
@@ -498,3 +632,21 @@ sample source do, and how is it composed?
   beat multiplication or division, some sort of ping pong mode. We could 
   have a march each repeat; OPEN_QUESTION is that the design needs to 
   be establised and written into Song_Notation; DEFERRED.
+
+**OPEN_QUESTION Q11 (2026-12-12 22:50):** How does the musician compose the
+bass staff of a grand-staff track on its own?
+- Context: a grand-staff track has one line of notes. Each element (a note
+  or a chord) is one column spanning both staves, and the renderer puts each
+  note on a staff by its pitch: middle C and up on the treble staff, below
+  middle C on the bass staff.
+- Found: so the selection cannot be on the bass staff alone. A note reaches
+  the bass staff only by its pitch, moved down by octaves or typed as text
+  with E (for example `C3:q`). Both staves always share one rhythm, so a
+  left hand holding a whole note under right-hand quarter notes cannot be
+  composed.
+- Direction: a voice layer per hand on the same track. Song Notation already
+  leaves to the renderer where a voice layer crosses to the other staff of a
+  grand staff.
+- To be settled together with the voice layers gap: voice layers 2 and up
+  are not yet drawn or edited.
+- Raised: Jim, testing the Nov15_features song, 12 Dec 2026.

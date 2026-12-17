@@ -1,5 +1,9 @@
 # Live Lead Sheet — Musical Time and Clock
 
+Revision 22 — 16 Dec 2026 (meter marks on the lead line; the tempo counts the beat of the section's first meter in every bar)
+
+Revision 21 — 14 Dec 2026 (tempos are written in beats/min only)
+
 Revision 20 — 26 Nov 2026
 
 How the program represents *where* things are in a song, *how long* they
@@ -159,10 +163,11 @@ L_beat  = 3 pulses × L_pulse     (compound time)
 L_bar   = n × L_pulse
 ```
 
-L_bar is the length of the bar's own meter. With a `meter_control` line it
-can differ from bar to bar inside a section (Song Notation, "Meter
-Control"). Every meter of a pattern has the same beat, so L_beat does not
-change inside a section.
+L_bar is the length of the bar's own meter. With meter marks on the lead
+line it can differ from bar to bar inside a section (Song Notation, "Meter
+marks on the lead line"). The section's tempo counts the beat of its first
+meter in every bar, so the beat length that turns the tempo into time does
+not change inside a section, whatever the meter of a bar.
 
 Unit checks: `ticks/w ÷ pulses/w` → ticks/pulse;
 `pulses × ticks/pulse` → ticks.
@@ -517,9 +522,10 @@ A new anchor is made at:
   Notation, section 5), so B is recomputed from them with the new beat's
   length (section 13). A meter change that leaves the beat's length alone
   (4/4 to 3/4, or 4/4 to 5/4) makes no anchor: B is unchanged, and only
-  where the next bar starts differs. Inside a section the beat never
-  changes (Song Notation, "Meter Control"), so only a change of section
-  can change it. A tempo mark is in beats of the section's meter,
+  where the next bar starts differs. Inside a section the tempo counts
+  the beat of the section's first meter in every bar, meter marks
+  included (Song Notation, "Meter marks on the lead line"), so only a
+  change of section can change it. A tempo mark is in beats of the section's meter,
   converted with the beat length (section 13).
 - **A tempo ramp** — a new anchor at every
   clock pulse of the ramp (section 9; 24 clock pulses/q, so one every
@@ -794,12 +800,12 @@ depends on that thread. Following has priority over drawing (EFS-2.9);
 whether that needs a real-time thread priority, which is a system
 setting, is measured when following is spiked.
 
-## 13. Tempo: beats per minute or per second
+## 13. Tempo: beats per minute
 
 **Decided (Jim, 7 Nov 2026; replaces the 29 Oct decision, which counted
 the lower figure's note value in every meter):** tempo counts **beats**
-(section 2), per minute or per second. The song file writes
-`tempo 30 beats/min` or `tempo 2 beats/s`; no note value is written, as
+(section 2), per minute. The song file writes
+`tempo 30 beats/min`; no note value is written, as
 the meter already says what a beat is.
 
 Inside, tempo is always B, in mq/min (section 2). The conversion uses the
@@ -807,7 +813,6 @@ beat length L_beat:
 
 ```
 B = tempo in beats/min × L_beat × 1000 mq/q ÷ 5040 ticks/q
-B = tempo in beats/s × 60 s/min × L_beat × 1000 mq/q ÷ 5040 ticks/q
 ```
 
 Unit check: `beats/min × ticks/beat × mq/q ÷ ticks/q` → mq/min.
@@ -815,7 +820,7 @@ Unit check: `beats/min × ticks/beat × mq/q ÷ ticks/q` → mq/min.
 **Exact.** The shortest beat is a sixteenth (d = 16 is the largest lower
 figure): 1260 ticks × 1000 mq/q ÷ 5040 ticks/q = 250 mq per beat. Every
 beat is a whole multiple of a sixteenth, so a whole number of beats/min
-or beats/s always gives a whole number of mq/min: B is exact, with no
+always gives a whole number of mq/min: B is exact, with no
 rounding.
 
 | Time signature | Tempo | L_beat | B |
@@ -828,7 +833,6 @@ rounding.
 | 9/8 | 60 beats/min | 7560 ticks/beat | 90000 mq/min |
 | 12/8 | 60 beats/min | 7560 ticks/beat | 90000 mq/min |
 | 9/16 | 80 beats/min | 3780 ticks/beat | 60000 mq/min |
-| 6/8 | 2 beats/s | 7560 ticks/beat | 2 beats/s × 60 s/min × 7560 ticks/beat × 1000 mq/q ÷ 5040 ticks/q = 180000 mq/min |
 
 **Consequence to keep in mind:** the same number means a different speed
 when the beat changes. A 4/4 section at 120 beats/min followed by a 6/8

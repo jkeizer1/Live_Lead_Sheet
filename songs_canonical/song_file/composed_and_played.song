@@ -1,0 +1,25 @@
+# Canonical test song: crates/song_text/src/song_file.rs, test `each_section_is_kept_as_composed_and_each_entry_names_its_modifiers`.
+# "Riff" (C major, its own tempo 90) plays twice: at the song tempo 100, then in A minor at 120; "Sketch" is composed and no entry plays it.
+song "Composed and played"
+chord_numeral_standard key_dependent
+
+track "Clock"
+  type clock_and_transport
+
+track "Keys"
+  type poly_voice
+  notes pitched
+  clef treble
+  lead
+
+section "Riff"  key C major  meter 4/4  tempo 90 beats/min
+  line "Keys"  | I:h ii7:h |
+
+section "Sketch"  key D major  meter 3/4
+  line "Keys"  | I:h. |
+
+song_composition
+  key C major  meter 4/4  tempo 100 beats/min
+  "Riff"
+  "Riff"  key A minor  tempo 120 beats/min
+song_composition_close

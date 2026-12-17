@@ -9,7 +9,9 @@ use std::time::{Duration, Instant};
 
 use composer::session::{Command, MessageKind, Session};
 use composer::settings_view::{SettingsCommand, SettingsSnapshot};
-use composer::song_settings::{StudioChange, TrackType, all_type_options, apply, studio_after};
+use composer::song_settings::{
+    StudioChange, TrackType, all_type_options, apply, set_title, studio_after,
+};
 use composer::studio_settings::{
     StudioEdit, StudioNeeds, apply_studio_edit, needs_of, used_destinations,
 };
@@ -45,6 +47,9 @@ pub struct Workspace {
     /// written.
     studio_dirty: bool,
     player: Option<Player>,
+    /// Ticks from the song's start to where the last play started; `None`
+    /// before the first play.
+    play_start_ticks: Option<u64>,
     /// About the MIDI output, for the header.
     output_status: String,
     last_file_check: Instant,
@@ -102,15 +107,20 @@ impl Workspace {
             studio_text: loaded.studio_text.unwrap_or_default(),
             studio_dirty: false,
             player,
+            play_start_ticks: None,
             output_status,
             last_file_check: Instant::now(),
             last_logged_message_number: 0,
         }
     }
 
+    /// Edits not in the files yet, a bar held over full in the editor
+    /// included, so quitting or opening another song asks first.
     #[must_use]
     pub fn has_unsaved_edits(&self) -> bool {
-        self.session.document().has_unsaved_edits() || self.studio_dirty
+        self.session.document().has_unsaved_edits()
+            || self.studio_dirty
+            || self.session.held().is_some()
     }
 
     /// Carries out a change from the song settings dialog. A track renamed
@@ -157,17 +167,21 @@ impl Workspace {
     }
 
     /// The song text and the studio text as they are now, unsaved edits
-    /// included, for saving them under a new name.
+    /// included, for saving them under a new name: the song's title becomes
+    /// `title`, the new song file's name.
     ///
     /// # Errors
     ///
-    /// When the studio cannot be written as text.
-    pub fn texts_for_save_as(&self) -> Result<(String, Option<String>), String> {
+    /// When the title cannot be written, or the studio cannot be written as
+    /// text.
+    pub fn texts_for_save_as(&self, title: &str) -> Result<(String, Option<String>), String> {
         let studio_text: Option<String> = match &self.studio {
             Some(studio) => Some(write_studio(studio, leading_comments(&self.studio_text))?),
             None => None,
         };
-        Ok((self.session.document().text().to_string(), studio_text))
+        let document = self.session.document();
+        let song_text: String = set_title(document.text(), document.source(), title)?;
+        Ok((song_text, studio_text))
     }
 
     /// What the settings dialog is made from, now.
@@ -369,12 +383,14 @@ impl Workspace {
                 playing: player.playing(),
                 looping: player.looping(),
                 position_ticks: player.position_ticks(),
+                start_ticks: self.play_start_ticks,
                 status: self.output_status.clone(),
             },
             None => PlayView {
                 playing: false,
                 looping: false,
                 position_ticks: None,
+                start_ticks: None,
                 status: self.output_status.clone(),
             },
         }
@@ -382,9 +398,23 @@ impl Workspace {
 
     pub fn handle(&mut self, command: Command) {
         self.session.handle(command);
+        // Copied notes go to the system clipboard as song text too.
+        if let Some(text) = self.session.take_clipboard_text()
+            && let Err(problem) = crate::clipboard::copy(&text)
+        {
+            self.session.say(MessageKind::Problem, problem);
+        }
+        // A save that waited for a held bar to be settled.
+        if self.session.take_save_request() {
+            self.save();
+        }
     }
 
     pub fn save(&mut self) {
+        // A bar held over full is asked about first; the save waits.
+        if !self.session.request_save() {
+            return;
+        }
         let text: String = self.session.document().text().to_string();
         match self.song_file.save(&text) {
             Ok(()) => {
@@ -456,6 +486,7 @@ impl Workspace {
                     );
                 } else {
                     self.session.reload(text);
+                    self.session.say_if_repeat_signs_differ();
                 }
             }
             Ok(_) => {}
@@ -463,6 +494,9 @@ impl Workspace {
         }
     }
 
+    // One play's steps, read in order: refuse or stop, choose the stretch,
+    // plan, send, and keep where the play started.
+    #[allow(clippy::too_many_lines)]
     pub fn play_or_stop(&mut self, from_start: bool, looping: bool) {
         let Some(player) = &self.player else {
             self.session.say(
@@ -479,11 +513,27 @@ impl Workspace {
             }
             return;
         }
+        // A section whose lines' repeat signs differ is settled in F3
+        // before the song plays.
+        if let Some(refusal) = self.session.play_refusal() {
+            self.session.say(MessageKind::Problem, refusal);
+            return;
+        }
         let Some(studio) = &self.studio else {
             return;
         };
-        let timeline = self.session.timeline();
-        let Some(entry) = timeline.entries.get(self.session.selection.entry) else {
+        // A section shown as composed plays from the first entry that plays
+        // it; with none, the musician is told to add one.
+        let entry_index: usize = match self.session.entry_to_play(from_start) {
+            Ok(entry_index) => entry_index,
+            Err(problem) => {
+                self.session
+                    .say(MessageKind::Problem, format!("{problem}."));
+                return;
+            }
+        };
+        let timeline = self.session.composition();
+        let Some(entry) = timeline.entries.get(entry_index) else {
             return;
         };
         if entry.muted && !from_start {
@@ -551,7 +601,10 @@ impl Workspace {
                 })
             });
         match request.and_then(|request| player.play(request)) {
-            Ok(()) => self.session.say(MessageKind::Done, what),
+            Ok(()) => {
+                self.play_start_ticks = Some(start_ticks);
+                self.session.say(MessageKind::Done, what);
+            }
             Err(problem) => self.session.say(MessageKind::Problem, problem),
         }
     }

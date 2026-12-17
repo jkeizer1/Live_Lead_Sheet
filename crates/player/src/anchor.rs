@@ -180,6 +180,13 @@ impl std::error::Error for AnchorError {}
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::schedule::TICKS_PER_CLOCK_PULSE;
+    use vocabulary::ticks::{TICKS_PER_QUARTER_NOTE, TICKS_PER_WHOLE_NOTE};
+
+    /// The starts of bars 2, 3 and 4 of 4/4.
+    const BAR_2_TICKS: u64 = TICKS_PER_WHOLE_NOTE;
+    const BAR_3_TICKS: u64 = 2 * TICKS_PER_WHOLE_NOTE;
+    const BAR_4_TICKS: u64 = 3 * TICKS_PER_WHOLE_NOTE;
 
     fn tempo(quarter_notes_per_minute: u64) -> Tempo {
         Tempo::from_quarter_notes_per_minute(quarter_notes_per_minute).unwrap()
@@ -197,7 +204,7 @@ mod tests {
     #[test]
     fn example_1_bar_2_at_120_quarter_notes_per_minute() {
         assert_eq!(
-            song_start(120).instant_at(ScorePosition::from_ticks(20_160)),
+            song_start(120).instant_at(ScorePosition::from_ticks(BAR_2_TICKS)),
             Ok(Instant::from_ns(12_000_000_000))
         );
     }
@@ -205,12 +212,12 @@ mod tests {
     #[test]
     fn example_2_tempo_change_rounds_once_to_the_nearest_ns() {
         let bar_3: Anchor = Anchor::new(
-            ScorePosition::from_ticks(40_320),
+            ScorePosition::from_ticks(BAR_3_TICKS),
             Instant::from_ns(14_000_000_000),
             tempo(140),
         );
         assert_eq!(
-            bar_3.instant_at(ScorePosition::from_ticks(60_480)),
+            bar_3.instant_at(ScorePosition::from_ticks(BAR_4_TICKS)),
             Ok(Instant::from_ns(15_714_285_714))
         );
     }
@@ -223,7 +230,7 @@ mod tests {
             Tempo::from_milli_quarters_per_minute(108_000).unwrap(),
         );
         assert_eq!(
-            anchor.instant_at(ScorePosition::from_ticks(20_160)),
+            anchor.instant_at(ScorePosition::from_ticks(BAR_2_TICKS)),
             Ok(Instant::from_ns(2_222_222_222))
         );
     }
@@ -232,7 +239,7 @@ mod tests {
     fn example_5_one_clock_pulse() {
         let anchor: Anchor = Anchor::new(ScorePosition::ZERO, Instant::from_ns(0), tempo(120));
         assert_eq!(
-            anchor.instant_at(ScorePosition::from_ticks(210)),
+            anchor.instant_at(ScorePosition::from_ticks(TICKS_PER_CLOCK_PULSE)),
             Ok(Instant::from_ns(20_833_333))
         );
     }
@@ -243,18 +250,18 @@ mod tests {
         // 1 ns before bar 2 is still in bar 1.
         assert_eq!(
             anchor.position_at(Instant::from_ns(11_999_999_999)),
-            Ok(ScorePosition::from_ticks(20_159))
+            Ok(ScorePosition::from_ticks(BAR_2_TICKS - 1))
         );
         assert_eq!(
             anchor.position_at(Instant::from_ns(12_000_000_000)),
-            Ok(ScorePosition::from_ticks(20_160))
+            Ok(ScorePosition::from_ticks(BAR_2_TICKS))
         );
     }
 
     #[test]
     fn before_the_anchor_is_refused() {
         let anchor: Anchor = Anchor::new(
-            ScorePosition::from_ticks(5040),
+            ScorePosition::from_ticks(TICKS_PER_QUARTER_NOTE),
             Instant::from_ns(1_000),
             tempo(120),
         );

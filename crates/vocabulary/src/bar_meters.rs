@@ -1,18 +1,22 @@
 //! The meter of each bar of a section (Song Notation, section 5, "Meter
-//! Control"): one meter for every bar, or a pattern of meters that repeats
-//! to the end of the section. Every meter of a pattern has the same beat, so
-//! the tempo in beats per minute is the same in every bar.
-
-use std::fmt;
+//! marks on the lead line"): the section's meter, changed from a bar on by
+//! a meter mark. The meters may be any meters; the section's tempo counts
+//! the beat of its first meter in every bar.
 
 use crate::time_signature::TimeSignature;
 
-/// The meters of the bars of a section. The pattern repeats; one meter is a
-/// pattern of one bar.
+/// The meters of the bars of a section, counted from 0 along the section as
+/// played: the first bar's meter, and each bar where it changes.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BarMeters {
-    /// Never empty.
-    pattern: Vec<TimeSignature>,
+    first: TimeSignature,
+    /// (bar index, the meter from that bar on), in bar order, each bar after
+    /// 0 and after the one before.
+    changes: Vec<(usize, TimeSignature)>,
+    /// Where a meter, or a pattern of meters the bars take in turn, is
+    /// written to start: (bar index, its meters), in bar order, the first
+    /// at bar 0. This is where the time signatures are drawn.
+    pattern_starts: Vec<(usize, Vec<TimeSignature>)>,
 }
 
 impl BarMeters {
@@ -20,68 +24,103 @@ impl BarMeters {
     #[must_use]
     pub fn uniform(time_signature: TimeSignature) -> BarMeters {
         BarMeters {
-            pattern: vec![time_signature],
+            first: time_signature,
+            changes: Vec::new(),
+            pattern_starts: vec![(0, vec![time_signature])],
         }
     }
 
-    /// A pattern of one or more bars that repeats.
-    ///
-    /// # Errors
-    ///
-    /// When the pattern is empty, or its meters do not all have the same
-    /// beat: the same lower figure, and a compound meter (6/8, 9/8, 12/8) is
-    /// not mixed with one that is not.
-    pub fn pattern(pattern: Vec<TimeSignature>) -> Result<BarMeters, BarMetersError> {
-        let Some(first) = pattern.first().copied() else {
-            return Err(BarMetersError::Empty);
-        };
-        for &other in &pattern[1..] {
-            let same_beat: bool = other.pulses_per_whole_note() == first.pulses_per_whole_note()
-                && other.beat_length() == first.beat_length();
-            if !same_beat {
-                return Err(BarMetersError::DifferentBeat { first, other });
+    /// The first bar in `first`, and from each bar index in `changes` on,
+    /// its meter. A change to the meter already in force, or at bar 0, is
+    /// left out, so each change kept is a real one; changes are taken in
+    /// bar order.
+    #[must_use]
+    pub fn with_changes(first: TimeSignature, changes: &[(usize, TimeSignature)]) -> BarMeters {
+        let mut sorted: Vec<(usize, TimeSignature)> = changes.to_vec();
+        sorted.sort_by_key(|(bar_index, _): &(usize, TimeSignature)| *bar_index);
+        let mut kept: Vec<(usize, TimeSignature)> = Vec::new();
+        let mut in_force: TimeSignature = first;
+        for (bar_index, meter) in sorted {
+            if bar_index == 0 || meter == in_force {
+                continue;
             }
+            kept.push((bar_index, meter));
+            in_force = meter;
         }
-        Ok(BarMeters { pattern })
+        BarMeters {
+            first,
+            changes: kept,
+            pattern_starts: vec![(0, vec![first])],
+        }
     }
 
-    /// The meter of the first bar, which gives the beat of the whole pattern.
+    /// The same meters, with where each meter or pattern of meters is
+    /// written to start (`pattern_starts`, in bar order, the first at bar
+    /// 0). Starts are only where the time signatures are drawn; the meter
+    /// of each bar is `changes`'.
+    #[must_use]
+    pub fn with_pattern_starts(
+        self,
+        pattern_starts: Vec<(usize, Vec<TimeSignature>)>,
+    ) -> BarMeters {
+        BarMeters {
+            pattern_starts,
+            ..self
+        }
+    }
+
+    /// Where each meter or pattern of meters is written to start.
+    #[must_use]
+    pub fn pattern_starts(&self) -> &[(usize, Vec<TimeSignature>)] {
+        &self.pattern_starts
+    }
+
+    /// The meter or pattern in force at bar `bar_index`: the last one
+    /// written to start at or before it.
+    #[must_use]
+    pub fn pattern_in_force(&self, bar_index: usize) -> Vec<TimeSignature> {
+        self.pattern_starts
+            .iter()
+            .take_while(|(start, _): &&(usize, Vec<TimeSignature>)| *start <= bar_index)
+            .last()
+            .map_or_else(|| vec![self.first], |(_, pattern)| pattern.clone())
+    }
+
+    /// The meter of the first bar, whose beat the section's tempo counts.
     #[must_use]
     pub fn first(&self) -> TimeSignature {
-        self.pattern[0]
+        self.first
     }
 
-    /// The number of bars in one play of the pattern.
-    #[must_use]
-    pub fn pattern_bar_count(&self) -> usize {
-        self.pattern.len()
-    }
-
-    /// The pattern as written, one meter per bar.
-    #[must_use]
-    pub fn pattern_meters(&self) -> &[TimeSignature] {
-        &self.pattern
-    }
-
+    /// Whether every bar has the first bar's meter.
     #[must_use]
     pub fn is_uniform(&self) -> bool {
-        self.pattern.len() == 1
+        self.changes.is_empty()
+    }
+
+    /// The bars where the meter changes, with the meter from there on.
+    #[must_use]
+    pub fn changes(&self) -> &[(usize, TimeSignature)] {
+        &self.changes
     }
 
     /// The meter of the bar at `bar_index`, counted from 0 along the section.
     #[must_use]
     pub fn meter_of_bar(&self, bar_index: usize) -> TimeSignature {
-        self.pattern[bar_index % self.pattern.len()]
+        self.changes
+            .iter()
+            .take_while(|(changed_at, _): &&(usize, TimeSignature)| *changed_at <= bar_index)
+            .last()
+            .map_or(self.first, |(_, meter): &(usize, TimeSignature)| *meter)
     }
 
     /// Ticks from the start of the section to the start of the bar at
-    /// `bar_index`.
+    /// `bar_index`: the sum of the lengths of the bars before it.
     #[must_use]
     pub fn bar_start_ticks(&self, bar_index: usize) -> u64 {
-        let plays: u64 = (bar_index / self.pattern.len()) as u64;
-        let into_pattern: usize = bar_index % self.pattern.len();
-        // plays × ticks/play + the ticks of the bars played so far in this play.
-        plays * self.pattern_length_ticks() + self.ticks_of_first_bars(into_pattern)
+        (0..bar_index)
+            .map(|before: usize| self.bar_length_ticks(before))
+            .sum()
     }
 
     /// The length of the bar at `bar_index`, in ticks.
@@ -100,34 +139,16 @@ impl BarMeters {
     /// bar. `place_ticks` counts from the start of the section.
     #[must_use]
     pub fn bar_at(&self, place_ticks: u64) -> (usize, u64) {
-        let pattern_ticks: u64 = self.pattern_length_ticks();
-        let plays: u64 = place_ticks / pattern_ticks;
-        let mut remaining_ticks: u64 = place_ticks % pattern_ticks;
-        let mut bar_in_pattern: usize = 0;
-        for meter in &self.pattern {
-            let bar_ticks: u64 = meter.bar_length().ticks();
+        let mut remaining_ticks: u64 = place_ticks;
+        let mut bar_index: usize = 0;
+        loop {
+            let bar_ticks: u64 = self.bar_length_ticks(bar_index);
             if remaining_ticks < bar_ticks {
-                break;
+                return (bar_index, remaining_ticks);
             }
             remaining_ticks -= bar_ticks;
-            bar_in_pattern += 1;
+            bar_index += 1;
         }
-        let bar_index: u64 = plays * self.pattern.len() as u64 + bar_in_pattern as u64;
-        (
-            usize::try_from(bar_index).unwrap_or(usize::MAX),
-            remaining_ticks,
-        )
-    }
-
-    fn pattern_length_ticks(&self) -> u64 {
-        self.ticks_of_first_bars(self.pattern.len())
-    }
-
-    fn ticks_of_first_bars(&self, bar_count: usize) -> u64 {
-        self.pattern[..bar_count]
-            .iter()
-            .map(|meter: &TimeSignature| meter.bar_length().ticks())
-            .sum()
     }
 }
 
@@ -138,43 +159,15 @@ impl From<TimeSignature> for BarMeters {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BarMetersError {
-    Empty,
-    DifferentBeat {
-        first: TimeSignature,
-        other: TimeSignature,
-    },
-}
-
-impl fmt::Display for BarMetersError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            BarMetersError::Empty => {
-                write!(
-                    f,
-                    "a meter pattern needs at least one meter, e.g. mp [3_4 5_4]"
-                )
-            }
-            BarMetersError::DifferentBeat { first, other } => write!(
-                f,
-                "{}/{} and {}/{} do not have the same beat. Every meter of a pattern must have \
-                 the same lower figure, and a compound meter (6_8, 9_8, 12_8) is not mixed with \
-                 one that is not",
-                first.pulses_per_bar(),
-                first.pulses_per_whole_note(),
-                other.pulses_per_bar(),
-                other.pulses_per_whole_note()
-            ),
-        }
-    }
-}
-
-impl std::error::Error for BarMetersError {}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ticks::{TICKS_PER_QUARTER_NOTE, TICKS_PER_WHOLE_NOTE};
+
+    const QUARTER_TICKS: u64 = TICKS_PER_QUARTER_NOTE;
+    const EIGHTH_TICKS: u64 = TICKS_PER_QUARTER_NOTE / 2;
+    const THREE_FOUR_TICKS: u64 = 3 * QUARTER_TICKS;
+    const FIVE_FOUR_TICKS: u64 = 5 * QUARTER_TICKS;
 
     fn meter(pulses_per_bar: u8, pulses_per_whole_note: u8) -> TimeSignature {
         TimeSignature::new(pulses_per_bar, pulses_per_whole_note).unwrap()
@@ -185,57 +178,63 @@ mod tests {
         let meters: BarMeters = BarMeters::uniform(meter(4, 4));
         assert!(meters.is_uniform());
         assert_eq!(meters.meter_of_bar(7), meter(4, 4));
-        assert_eq!(meters.bar_start_ticks(3), 3 * 20_160);
+        assert_eq!(meters.bar_start_ticks(3), 3 * TICKS_PER_WHOLE_NOTE);
     }
 
     #[test]
-    fn a_pattern_repeats_along_the_section() {
-        let meters: BarMeters = BarMeters::pattern(vec![meter(3, 4), meter(5, 4)]).unwrap();
+    fn a_change_holds_until_the_next() {
+        // 3/4, then 5/4 from bar 2 (index 1), 3/4 again from bar 3.
+        let meters: BarMeters =
+            BarMeters::with_changes(meter(3, 4), &[(1, meter(5, 4)), (2, meter(3, 4))]);
         assert_eq!(meters.meter_of_bar(0), meter(3, 4));
         assert_eq!(meters.meter_of_bar(1), meter(5, 4));
         assert_eq!(meters.meter_of_bar(2), meter(3, 4));
-        // 3/4 is 15120 ticks and 5/4 is 25200 ticks.
-        assert_eq!(meters.bar_start_ticks(1), 15_120);
-        assert_eq!(meters.bar_start_ticks(2), 40_320);
-        assert_eq!(meters.bar_start_ticks(3), 55_440);
-        assert_eq!(meters.length_ticks(4), 80_640);
+        assert_eq!(meters.meter_of_bar(9), meter(3, 4));
+        assert_eq!(meters.bar_start_ticks(1), THREE_FOUR_TICKS);
+        assert_eq!(
+            meters.bar_start_ticks(3),
+            2 * THREE_FOUR_TICKS + FIVE_FOUR_TICKS
+        );
+    }
+
+    #[test]
+    fn meters_of_any_beat_mix() {
+        // 4/4 with one bar of 7/8: 7 eighths, 3.5 quarter notes.
+        let meters: BarMeters =
+            BarMeters::with_changes(meter(4, 4), &[(1, meter(7, 8)), (2, meter(4, 4))]);
+        assert_eq!(meters.bar_length_ticks(1), 7 * EIGHTH_TICKS);
+        assert_eq!(
+            meters.bar_start_ticks(2),
+            TICKS_PER_WHOLE_NOTE + 7 * EIGHTH_TICKS
+        );
+    }
+
+    #[test]
+    fn a_change_to_the_meter_in_force_is_no_change() {
+        let meters: BarMeters =
+            BarMeters::with_changes(meter(4, 4), &[(0, meter(3, 4)), (2, meter(4, 4))]);
+        assert!(meters.is_uniform());
     }
 
     #[test]
     fn a_place_is_found_in_its_bar() {
-        let meters: BarMeters = BarMeters::pattern(vec![meter(3, 4), meter(5, 4)]).unwrap();
+        let meters: BarMeters = BarMeters::with_changes(
+            meter(3, 4),
+            &[(1, meter(5, 4)), (2, meter(3, 4)), (3, meter(5, 4))],
+        );
+        let two_bars_ticks: u64 = THREE_FOUR_TICKS + FIVE_FOUR_TICKS;
         assert_eq!(meters.bar_at(0), (0, 0));
-        assert_eq!(meters.bar_at(15_119), (0, 15_119));
-        assert_eq!(meters.bar_at(15_120), (1, 0));
-        assert_eq!(meters.bar_at(40_320), (2, 0));
-        assert_eq!(meters.bar_at(40_320 + 15_120 + 5040), (3, 5040));
-    }
-
-    #[test]
-    fn meters_with_one_beat_make_a_pattern() {
-        assert!(BarMeters::pattern(vec![meter(6, 8), meter(9, 8), meter(12, 8)]).is_ok());
-        assert!(BarMeters::pattern(vec![meter(3, 4), meter(5, 4), meter(4, 4)]).is_ok());
-    }
-
-    #[test]
-    fn meters_with_different_beats_are_refused() {
-        // 3/4 has a quarter-note beat and 6/8 a dotted-quarter beat.
-        assert!(matches!(
-            BarMeters::pattern(vec![meter(3, 4), meter(6, 8)]).unwrap_err(),
-            BarMetersError::DifferentBeat { .. }
-        ));
-        // 6/8 is compound and 5/8 is not.
-        assert!(matches!(
-            BarMeters::pattern(vec![meter(6, 8), meter(5, 8)]).unwrap_err(),
-            BarMetersError::DifferentBeat { .. }
-        ));
-    }
-
-    #[test]
-    fn an_empty_pattern_is_refused() {
+        // The last tick of bar 1, and the first of bar 2.
         assert_eq!(
-            BarMeters::pattern(Vec::new()).unwrap_err(),
-            BarMetersError::Empty
+            meters.bar_at(THREE_FOUR_TICKS - 1),
+            (0, THREE_FOUR_TICKS - 1)
+        );
+        assert_eq!(meters.bar_at(THREE_FOUR_TICKS), (1, 0));
+        assert_eq!(meters.bar_at(two_bars_ticks), (2, 0));
+        // Beat 2 of bar 4.
+        assert_eq!(
+            meters.bar_at(two_bars_ticks + THREE_FOUR_TICKS + QUARTER_TICKS),
+            (3, QUARTER_TICKS)
         );
     }
 }

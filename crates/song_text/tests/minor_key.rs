@@ -92,12 +92,23 @@ fn refused(file_name: &str, text: &str, expected: &str) -> ParseError {
 }
 
 #[test]
-fn numerals_in_a_minor_key_need_the_standard() {
-    refused(
-        "numerals_without_standard.song",
-        WITHOUT_STANDARD,
-        "chord_numeral_standard key_dependent or chord_numeral_standard major_referential",
-    );
+fn every_song_needs_the_standard() {
+    // A minor song and a major one alike, refused at the song line (line 3,
+    // after the two comment lines).
+    for (file_name, text) in [
+        ("numerals_without_standard.song", WITHOUT_STANDARD),
+        (
+            "major_song_without_standard.song",
+            include_str!("../../../songs_canonical/minor_key/major_song_without_standard.song"),
+        ),
+    ] {
+        let error: ParseError = refused(
+            file_name,
+            text,
+            "Add chord_numeral_standard key_dependent (or major_referential) on the line after song",
+        );
+        assert_eq!(error.line_number(), 3, "{file_name}");
+    }
 }
 
 #[test]

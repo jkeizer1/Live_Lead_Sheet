@@ -54,7 +54,7 @@ const MISTAKE_CASES: [MistakeCase; 8] = [
         what: "a line for a track the song does not have",
         kind: Kind::Song,
         text: include_str!("../../../../songs_canonical/song_notation_test/unknown_track.song"),
-        expected_message: "mistake.song line 8: \"Drums\" is not a track of the song. Declare it \
+        expected_message: "mistake.song line 9: \"Drums\" is not a track of the song. Declare it \
                            with track \"Drums\" before the sections, or fix the name",
     },
     MistakeCase {
@@ -63,7 +63,7 @@ const MISTAKE_CASES: [MistakeCase; 8] = [
         text: include_str!(
             "../../../../songs_canonical/song_notation_test/chord_on_mono_bass.song"
         ),
-        expected_message: "mistake.song line 17: line \"Bass\": bar 1 beat 4: track \"Bass\" cannot \
+        expected_message: "mistake.song line 18: line \"Bass\": bar 1 beat 4: track \"Bass\" cannot \
                            play that: a mono voice plays one note at a time; write a single note \
                            such as C2",
     },
@@ -73,14 +73,14 @@ const MISTAKE_CASES: [MistakeCase; 8] = [
         text: include_str!(
             "../../../../songs_canonical/song_notation_test/first_note_without_length.song"
         ),
-        expected_message: "mistake.song line 13: line \"Keys\": \"I\" has no length, and nothing \
-                           before it in this line gives one. Write it, e.g. I:q",
+        expected_message: "mistake.song line 14: line \"Keys\": \"I\" has no length. Write it \
+                           after a colon, e.g. I:q",
     },
     MistakeCase {
         what: "a line in the old order, length first",
         kind: Kind::Song,
         text: include_str!("../../../../songs_canonical/song_notation_test/length_first.song"),
-        expected_message: "mistake.song line 13: line \"Keys\": \"q:I\": a song line writes what it \
+        expected_message: "mistake.song line 14: line \"Keys\": \"q:I\": a song line writes what it \
                            plays first, then its length, e.g. C4:q, I:q or r:q, not q:C4",
     },
     MistakeCase {
@@ -94,7 +94,7 @@ const MISTAKE_CASES: [MistakeCase; 8] = [
         what: "a chord the notation does not know",
         kind: Kind::Song,
         text: include_str!("../../../../songs_canonical/song_notation_test/unknown_chord.song"),
-        expected_message: "mistake.song line 13: line \"Keys\": bar 1 beat 1: \"IV9b\" is not a chord. \
+        expected_message: "mistake.song line 14: line \"Keys\": bar 1 beat 1: \"IV9b\" is not a chord. \
                            After an upper case numeral write nothing, 5, 6, 7, 9, 13, M7 or maj7, \
                            M9 or maj9, add9, sus2, sus4, 7sus4, 7b9, 7#9, + or +7 (7#5)",
     },
@@ -268,7 +268,6 @@ fn describe_track(track: &Track) -> String {
             )
         }
         TrackKind::ClockAndTransport => String::from("clock and transport"),
-        TrackKind::MeterControl => String::from("meter control (a repeating meter pattern)"),
         TrackKind::CueControl { cues } => {
             let mut text: String = String::from("cue control");
             for cue in cues {
@@ -318,24 +317,21 @@ fn print_section(song: &Song, section: &Section) {
     let key_text: String = section
         .key()
         .map_or_else(|| String::from("no key"), |key| key.to_string());
-    let meter_text: String = section
-        .bar_meters()
-        .pattern_meters()
-        .iter()
-        .map(|meter| {
-            format!(
-                "{}/{}",
-                meter.pulses_per_bar(),
-                meter.pulses_per_whole_note()
-            )
-        })
-        .collect::<Vec<String>>()
-        .join(" ");
-    let meter_text: String = if section.bar_meters().is_uniform() {
-        format!("{meter_text} time")
-    } else {
-        format!("meter pattern {meter_text}, repeating")
-    };
+    let first = section.bar_meters().first();
+    let mut meter_text: String = format!(
+        "{}/{} time",
+        first.pulses_per_bar(),
+        first.pulses_per_whole_note()
+    );
+    for (bar_index, meter) in section.bar_meters().changes() {
+        let _ = write!(
+            meter_text,
+            ", {}/{} from bar {}",
+            meter.pulses_per_bar(),
+            meter.pulses_per_whole_note(),
+            bar_index + 1
+        );
+    }
     println!(
         "\nSection \"{}\"{}: {} {}{}, {}, {} quarter notes per minute, {}",
         section.name(),
@@ -368,10 +364,7 @@ fn print_section(song: &Song, section: &Section) {
             .filter(|line: &&Line| line.track_name() == track.name())
             .collect();
         if lines.is_empty() {
-            if !matches!(
-                track.kind(),
-                TrackKind::ClockAndTransport | TrackKind::MeterControl
-            ) {
+            if !matches!(track.kind(), TrackKind::ClockAndTransport) {
                 println!("  {}: rests for the whole section", track.name());
             }
             continue;
@@ -470,8 +463,8 @@ fn describe_marks(line_element: &LineElement) -> String {
         AccentLevel::Normal => {}
         AccentLevel::Accent => text.push_str(", accent"),
         AccentLevel::Marcato => text.push_str(", marcato"),
-        AccentLevel::Soft => text.push_str(", softer note"),
-        AccentLevel::Softer => text.push_str(", still softer note"),
+        AccentLevel::Softer => text.push_str(", softer note"),
+        AccentLevel::StillSofter => text.push_str(", still softer note"),
     }
     if marks.staccato() {
         text.push_str(", staccato");
@@ -495,9 +488,6 @@ fn describe_contents(contents: Option<&ElementContents>) -> String {
         Some(ElementContents::Notes(notes)) => format!(" — notes {}", join_pitches(notes)),
         Some(ElementContents::ChordWithNotes { chord, notes }) => {
             format!(" — chord {chord} voiced {}", join_pitches(notes))
-        }
-        Some(ElementContents::InvertedChord { chord, inversion }) => {
-            format!(" — chord {chord} in inversion {}", inversion.number())
         }
         Some(ElementContents::Cue(name)) => format!(" — cue \"{name}\""),
         Some(ElementContents::Dynamic(mark)) => format!(" — dynamic {mark}"),

@@ -6,18 +6,19 @@
 //! Nothing here touches the text.
 
 use song_text::contents_text::parse_key;
+use song_text::text_line::{is_meter_figures, parse_meter};
 use vocabulary::key::{Key, Mode};
 use vocabulary::pitch::{Accidental, NoteLetter, NoteName};
-use vocabulary::time_signature::TimeSignature;
+use vocabulary::time_signature::{MeterSign, TimeSignature};
 
-use crate::arrangement::{ArrangeColumn, ArrangeRow, Origin};
+use crate::arrangement::{ArrangeColumn, ArrangeRow, EntryRow, Origin, SectionRow};
 use crate::composition_edits::{
-    NewSection, beats_per_minute_text, meter_words, milli_beats_per_minute_of,
+    NewSection, WrittenMeter, beats_per_minute_text, milli_beats_per_minute_of,
     tempo_words_from_typed,
 };
-use crate::key_signature::KeySignature;
+use crate::key_signature::{KeySignature, key_text};
 use crate::session::MessageKind;
-use crate::song_source::SectionSource;
+use crate::song_source::{EntryKeyChoice, SectionSource};
 use crate::text_field::TextField;
 use crate::timeline::{EntryView, Timeline};
 
@@ -45,16 +46,19 @@ pub enum ArrangeKey {
     NewSection,
     /// An entry for a section the song already has (E).
     AddEntry,
-    /// A key change line after the selected entry (K).
-    AddChange,
-    /// The selected entry written again after itself (D).
+    /// The selected entry composed again after itself (`"`).
     Duplicate,
     /// The selected entry left out (repeat 0) or played once again (M).
     ToggleMute,
-    /// In an entry's key picker: `use_section_key_default`, play the Section Key (S).
-    UseSectionKeyDefault,
+    /// The selected row's key dialog (K).
+    KeyDialog,
+    /// The selected row's tempo dialog (T).
+    TempoDialog,
     /// The section settings form for the selected entry's section (S).
     SectionSettings,
+    /// The same form with its key grid open, to choose the section's key
+    /// (K in the Section Editor).
+    SectionKey,
     /// Delete the selected entry's section and every entry that plays it,
     /// asking first (Shift+Delete).
     DeleteSection,
@@ -74,11 +78,22 @@ pub enum ArrangeTarget {
     },
     /// The "the composition's key" choice: no key of its own.
     NoKey,
-    /// An entry's "Use Section Key Default" choice (`use_section_key_default`).
-    UseSectionKeyDefault,
+    /// A radio button of the Plays row of an entry's tempo dialog.
+    TempoPlays(TempoPlays),
+    /// The Entry Tempo or Section Tempo field of an entry's tempo dialog.
+    TempoField(EntryTempoRow),
+    /// The Key or Tempo line of the change-line form.
+    ChangeLineField(ChangeLineRow),
+    /// A radio button of the Plays row of an entry's key dialog.
+    KeyPlays(KeyPlays),
+    /// The Entry Key row of an entry's key dialog.
+    EntryKeyRow,
+    /// The Section Key row of an entry's key dialog.
+    SectionKeyRow,
     MeterPreset {
         pulses_per_bar: u8,
         pulses_per_whole_note: u8,
+        sign: MeterSign,
     },
     FormField(FormField),
     /// A section in the add-entry list.
@@ -90,22 +105,35 @@ pub enum ArrangeTarget {
     Panel,
 }
 
-/// The fields of the new-section form, top to bottom.
+/// The places of the new-section and section settings form, top to
+/// bottom: its fields, then its Accept and Cancel buttons, so the form
+/// needs no mouse.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FormField {
     Name,
     Meter,
+    /// The meters after the first of a pattern the bars take in turn, as
+    /// typed (`3/4`, `3/4 5/4`); empty for one meter.
+    ThenMeters,
+    /// How many empty bars a new section starts with.
+    Bars,
     Key,
     Tempo,
     CountIn,
+    Accept,
+    Cancel,
 }
 
-const FORM_FIELDS: [FormField; 5] = [
+const FORM_FIELDS: [FormField; 9] = [
     FormField::Name,
     FormField::Meter,
+    FormField::ThenMeters,
+    FormField::Bars,
     FormField::Key,
     FormField::Tempo,
     FormField::CountIn,
+    FormField::Accept,
+    FormField::Cancel,
 ];
 
 /// Keys by their place on the circle of fifths, from 7 flats to 7 sharps:
@@ -186,32 +214,36 @@ impl KeyChoice {
         key_of(self.fifths, self.mode)
     }
 
-    fn step(&mut self, fifths: i8) {
+    /// The next key ← or → along its row of the grid, a fifth away, in the
+    /// same mode.
+    fn step_in_mode(&mut self, fifths: i8) {
         self.fifths = (self.fifths + fifths).clamp(MOST_FLATS, MOST_SHARPS);
     }
 
-    fn toggle_mode(&mut self) {
-        self.mode = match self.mode {
-            Mode::Major => Mode::Minor,
-            Mode::Minor => Mode::Major,
-        };
+    /// ↑ to the major row, ↓ to the minor row, in the same column: the
+    /// relative key. Already on that row, it stays.
+    fn move_to_mode(&mut self, mode: Mode) {
+        self.mode = mode;
     }
 }
 
-/// The meters the meter picker offers with one click.
-pub const METER_PRESETS: [(u8, u8); 12] = [
-    (2, 4),
-    (3, 4),
-    (4, 4),
-    (5, 4),
-    (6, 4),
-    (2, 2),
-    (3, 8),
-    (5, 8),
-    (6, 8),
-    (7, 8),
-    (9, 8),
-    (12, 8),
+/// The meters the meter picker offers with one click: the figures, and
+/// whether the meter is drawn as numbers or as C or ¢.
+pub const METER_PRESETS: [(u8, u8, MeterSign); 14] = [
+    (2, 4, MeterSign::Numbers),
+    (3, 4, MeterSign::Numbers),
+    (4, 4, MeterSign::Numbers),
+    (4, 4, MeterSign::Common),
+    (5, 4, MeterSign::Numbers),
+    (6, 4, MeterSign::Numbers),
+    (2, 2, MeterSign::Numbers),
+    (2, 2, MeterSign::Cut),
+    (3, 8, MeterSign::Numbers),
+    (5, 8, MeterSign::Numbers),
+    (6, 8, MeterSign::Numbers),
+    (7, 8, MeterSign::Numbers),
+    (9, 8, MeterSign::Numbers),
+    (12, 8, MeterSign::Numbers),
 ];
 
 /// The lower figures a meter may have (Song Notation, section 5).
@@ -221,41 +253,60 @@ const LOWER_FIGURES: [u8; 5] = [1, 2, 4, 8, 16];
 /// the last word on what it accepts.
 const MOST_PULSES_PER_BAR: u8 = 32;
 
-/// The meter picker's choice: the upper and lower figures.
+/// The meter picker's choice: the upper and lower figures, and whether the
+/// meter is drawn as numbers or as C (4/4) or ¢ (2/2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MeterChoice {
     pub pulses_per_bar: u8,
     pub pulses_per_whole_note: u8,
+    pub sign: MeterSign,
 }
 
 impl MeterChoice {
+    /// 4/4, written as numbers: the picker's choice when nothing is written.
+    pub const FOUR_FOUR: MeterChoice = MeterChoice {
+        pulses_per_bar: 4,
+        pulses_per_whole_note: 4,
+        sign: MeterSign::Numbers,
+    };
+
     #[must_use]
-    pub fn of(meter: TimeSignature) -> MeterChoice {
+    pub fn of(meter: TimeSignature, sign: MeterSign) -> MeterChoice {
         MeterChoice {
             pulses_per_bar: meter.pulses_per_bar(),
             pulses_per_whole_note: meter.pulses_per_whole_note(),
+            sign,
         }
     }
 
     /// # Errors
     ///
     /// When the figures make no meter the notation allows.
-    pub fn meter(self) -> Result<TimeSignature, String> {
-        TimeSignature::new(self.pulses_per_bar, self.pulses_per_whole_note).map_err(|_| {
-            format!(
-                "{}/{} is not a meter the song can write. Choose another",
-                self.pulses_per_bar, self.pulses_per_whole_note
-            )
-        })
+    pub fn meter(self) -> Result<WrittenMeter, String> {
+        TimeSignature::new(self.pulses_per_bar, self.pulses_per_whole_note)
+            .map(|meter: TimeSignature| WrittenMeter {
+                meter,
+                sign: self.sign,
+            })
+            .map_err(|_| {
+                format!(
+                    "{}/{} is not a meter the song can write. Choose another",
+                    self.pulses_per_bar, self.pulses_per_whole_note
+                )
+            })
     }
 
+    /// The upper figure changed: the meter is written as numbers from now.
     fn upper(&mut self, delta: i16) {
+        self.sign = MeterSign::Numbers;
         let next: i16 = i16::from(self.pulses_per_bar) + delta;
         self.pulses_per_bar = u8::try_from(next.clamp(1, i16::from(MOST_PULSES_PER_BAR)))
             .unwrap_or(self.pulses_per_bar);
     }
 
+    /// The lower figure changed: the meter is written as numbers from now.
     fn lower(&mut self, delta: isize) {
+        self.sign = MeterSign::Numbers;
         let place: usize = LOWER_FIGURES
             .iter()
             .position(|figure: &u8| *figure == self.pulses_per_whole_note)
@@ -276,10 +327,462 @@ pub enum DialogPlace {
     Cell { row: usize, column: ArrangeColumn },
 }
 
+/// What an entry plays for its tempo, as the entry writes it: a tempo of
+/// its own (`tempo 96 beats/min`), its section's
+/// (`use_section_tempo_default`), or nothing, so the current song tempo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TempoPlays {
+    Entry,
+    Section,
+    CurrentSongTempo,
+}
+
+const TEMPO_PLAYS: [TempoPlays; 3] = [
+    TempoPlays::Entry,
+    TempoPlays::Section,
+    TempoPlays::CurrentSongTempo,
+];
+
+impl TempoPlays {
+    fn of(origin: Origin) -> TempoPlays {
+        match origin {
+            Origin::Entry => TempoPlays::Entry,
+            Origin::Section => TempoPlays::Section,
+            Origin::Composition => TempoPlays::CurrentSongTempo,
+        }
+    }
+
+    /// The word the dialog shows, as the song's terms name it.
+    #[must_use]
+    pub const fn word(self) -> &'static str {
+        match self {
+            TempoPlays::Entry => "entry",
+            TempoPlays::Section => "section",
+            TempoPlays::CurrentSongTempo => "current_song_tempo",
+        }
+    }
+}
+
+/// The places of an entry's tempo dialog ↑ and ↓ move between, top to
+/// bottom.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EntryTempoRow {
+    Plays,
+    EntryTempo,
+    SectionTempo,
+    Accept,
+    Cancel,
+}
+
+const ENTRY_TEMPO_ROWS: [EntryTempoRow; 5] = [
+    EntryTempoRow::Plays,
+    EntryTempoRow::EntryTempo,
+    EntryTempoRow::SectionTempo,
+    EntryTempoRow::Accept,
+    EntryTempoRow::Cancel,
+];
+
+/// What the entry and its section write about tempo, as the dialog found
+/// them; Accept writes only what differs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WrittenTempos {
+    pub plays: TempoPlays,
+    /// The fields' text as they opened.
+    pub entry_text: String,
+    pub section_text: String,
+    /// The section's tempo as written, kept when its field is left as it
+    /// opened (a tempo in beats/s is not rewritten in beats/min).
+    pub section_words: Option<String>,
+}
+
+/// An entry's tempo dialog (T). It sets what the entry plays (a radio
+/// group), the entry's own tempo and its section's tempo, each typed in
+/// its field. The current song tempo is shown, not edited. Choices wait in
+/// the dialog: Accept writes them, as one step to undo; Cancel or Esc
+/// drops them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EntryTempoDialog {
+    /// The F1 row of the entry, and its place in the composition.
+    pub row: usize,
+    pub entry: usize,
+    pub section_name: String,
+    /// What the entry plays, as chosen: the radio button with the dot.
+    pub plays: TempoPlays,
+    /// The radio button ← and → have moved to; Space selects it.
+    pub plays_cursor: TempoPlays,
+    /// The entry's own tempo, as typed; empty: none.
+    pub entry_tempo: TextField,
+    /// The section's own tempo, as typed; empty: the section has none.
+    pub section_tempo: TextField,
+    /// What the entry plays with nothing written on it, as written.
+    pub current_song_tempo: Option<String>,
+    pub written: WrittenTempos,
+    pub focus: EntryTempoRow,
+}
+
+impl EntryTempoDialog {
+    fn section_has_tempo(&self) -> bool {
+        !self.section_tempo.text().trim().is_empty()
+    }
+
+    /// The next place up or down.
+    fn step_focus(&mut self, delta: isize) {
+        let place: usize = ENTRY_TEMPO_ROWS
+            .iter()
+            .position(|row: &EntryTempoRow| *row == self.focus)
+            .unwrap_or(0);
+        if let Some(next) = place
+            .checked_add_signed(delta)
+            .and_then(|next: usize| ENTRY_TEMPO_ROWS.get(next))
+        {
+            self.focus = *next;
+        }
+    }
+
+    /// The radio button the cursor moves to; `section` is passed over while
+    /// the section has no tempo. Moving selects nothing.
+    fn step_plays(&mut self, delta: isize) {
+        let mut place: usize = TEMPO_PLAYS
+            .iter()
+            .position(|plays: &TempoPlays| *plays == self.plays_cursor)
+            .unwrap_or(0);
+        while let Some(next) = place
+            .checked_add_signed(delta)
+            .filter(|next: &usize| *next < TEMPO_PLAYS.len())
+        {
+            place = next;
+            if TEMPO_PLAYS[place] != TempoPlays::Section || self.section_has_tempo() {
+                self.plays_cursor = TEMPO_PLAYS[place];
+                return;
+            }
+        }
+    }
+
+    /// Space on the Plays line: the radio button under the cursor is
+    /// selected.
+    fn select_plays(&mut self) {
+        if self.focus == EntryTempoRow::Plays
+            && (self.plays_cursor != TempoPlays::Section || self.section_has_tempo())
+        {
+            self.plays = self.plays_cursor;
+        }
+    }
+
+    /// The field the cursor is on, if it is on one.
+    fn field_mut(&mut self) -> Option<&mut TextField> {
+        match self.focus {
+            EntryTempoRow::EntryTempo => Some(&mut self.entry_tempo),
+            EntryTempoRow::SectionTempo => Some(&mut self.section_tempo),
+            EntryTempoRow::Plays | EntryTempoRow::Accept | EntryTempoRow::Cancel => None,
+        }
+    }
+
+    /// What Accept writes: the section's tempo, and what the entry now
+    /// writes about its tempo; `None` for what did not change.
+    ///
+    /// # Errors
+    ///
+    /// When a needed tempo is missing or a typed one is not a tempo, with
+    /// what to type.
+    fn changes(&self) -> Result<(Option<SectionTempoWrite>, Option<TempoChoice>), String> {
+        let entry_text: &str = self.entry_tempo.text().trim();
+        if self.plays == TempoPlays::Entry && entry_text.is_empty() {
+            return Err(String::from("Type Entry Tempo."));
+        }
+        let section: Option<SectionTempoWrite> =
+            if self.section_tempo.text() == self.written.section_text {
+                None
+            } else if self.section_has_tempo() {
+                Some(SectionTempoWrite::Set(
+                    tempo_words_from_typed(self.section_tempo.text())
+                        .map_err(|problem: String| format!("Section Tempo: {problem}."))?,
+                ))
+            } else {
+                Some(SectionTempoWrite::Remove)
+            };
+        let entry_changed: bool = self.plays != self.written.plays
+            || (self.plays == TempoPlays::Entry
+                && self.entry_tempo.text() != self.written.entry_text);
+        let entry: Option<TempoChoice> = if entry_changed {
+            Some(match self.plays {
+                TempoPlays::Entry => TempoChoice::Own(
+                    tempo_words_from_typed(entry_text)
+                        .map_err(|problem: String| format!("Entry Tempo: {problem}."))?,
+                ),
+                TempoPlays::Section => TempoChoice::Section,
+                TempoPlays::CurrentSongTempo => TempoChoice::CurrentSongTempo,
+            })
+        } else {
+            None
+        };
+        Ok((section, entry))
+    }
+}
+
+/// The places of the change-line form ↑ and ↓ move between.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChangeLineRow {
+    Key,
+    Tempo,
+    Accept,
+    Cancel,
+}
+
+const CHANGE_LINE_ROWS: [ChangeLineRow; 4] = [
+    ChangeLineRow::Key,
+    ChangeLineRow::Tempo,
+    ChangeLineRow::Accept,
+    ChangeLineRow::Cancel,
+];
+
+/// A key or tempo change line to add (E, Key or Tempo change): its key,
+/// chosen in the key grid, and its tempo, typed; either may be empty, not
+/// both. Nothing is written before Accept.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChangeLineForm {
+    /// The row the line goes after.
+    pub after_row: usize,
+    /// `None`: no key on the line.
+    pub key: Option<Key>,
+    /// Empty: no tempo on the line.
+    pub tempo: TextField,
+    /// The key in force there, where the grid opens when no key is chosen.
+    pub key_there: Option<Key>,
+    pub focus: ChangeLineRow,
+    /// The key grid's cursor while a key is chosen; `None` while the grid
+    /// is only shown.
+    pub grid: Option<KeyChoice>,
+}
+
+impl ChangeLineForm {
+    fn new(after_row: usize, key_there: Option<Key>) -> ChangeLineForm {
+        ChangeLineForm {
+            after_row,
+            key: None,
+            tempo: TextField::new(""),
+            key_there,
+            focus: ChangeLineRow::Key,
+            grid: None,
+        }
+    }
+
+    fn step_focus(&mut self, delta: isize) {
+        let place: usize = CHANGE_LINE_ROWS
+            .iter()
+            .position(|row: &ChangeLineRow| *row == self.focus)
+            .unwrap_or(0);
+        if let Some(next) = place
+            .checked_add_signed(delta)
+            .and_then(|next: usize| CHANGE_LINE_ROWS.get(next))
+        {
+            self.focus = *next;
+        }
+    }
+}
+
+/// What Accept in an entry's tempo dialog writes on the section.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SectionTempoWrite {
+    Set(String),
+    Remove,
+}
+
+/// What Accept in an entry's tempo dialog writes on the entry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TempoChoice {
+    Own(String),
+    Section,
+    CurrentSongTempo,
+}
+
+/// What an entry plays for its key, as the entry writes it: a key of its
+/// own (`key D major`), its section's (`use_section_key_default`), or
+/// nothing, so the current song key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyPlays {
+    Entry,
+    Section,
+    CurrentSongKey,
+}
+
+const KEY_PLAYS: [KeyPlays; 3] = [KeyPlays::Entry, KeyPlays::Section, KeyPlays::CurrentSongKey];
+
+impl KeyPlays {
+    /// What the entry plays, from what it writes: `use_song_key` plays the
+    /// current song key; with nothing written it plays the key line above
+    /// it (`origin` the composition), else its section's key.
+    fn of(written: &EntryKeyChoice, origin: Origin) -> KeyPlays {
+        match (written, origin) {
+            (EntryKeyChoice::SectionKeyOverride(_), _) => KeyPlays::Entry,
+            (EntryKeyChoice::UseSectionKeyDefault, _)
+            | (EntryKeyChoice::Inherited, Origin::Section | Origin::Entry) => KeyPlays::Section,
+            (EntryKeyChoice::UseSongKey, _) | (EntryKeyChoice::Inherited, Origin::Composition) => {
+                KeyPlays::CurrentSongKey
+            }
+        }
+    }
+
+    /// The word the dialog shows, as the song's terms name it.
+    #[must_use]
+    pub const fn word(self) -> &'static str {
+        match self {
+            KeyPlays::Entry => "entry",
+            KeyPlays::Section => "section",
+            KeyPlays::CurrentSongKey => "current_song_key",
+        }
+    }
+}
+
+/// The places of an entry's key dialog ↑ and ↓ move between, top to
+/// bottom, so the dialog needs no mouse.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EntryKeyRow {
+    Plays,
+    EntryKey,
+    SectionKey,
+    Accept,
+    Cancel,
+}
+
+const ENTRY_KEY_ROWS: [EntryKeyRow; 5] = [
+    EntryKeyRow::Plays,
+    EntryKeyRow::EntryKey,
+    EntryKeyRow::SectionKey,
+    EntryKeyRow::Accept,
+    EntryKeyRow::Cancel,
+];
+
+/// What the entry and its section write about keys, as the dialog found
+/// them; Accept writes only what differs.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WrittenKeys {
+    pub plays: KeyPlays,
+    pub entry_key: Option<Key>,
+    pub section_key: Option<Key>,
+    /// What the entry writes about its key, as written.
+    pub choice: EntryKeyChoice,
+}
+
+/// An entry's key dialog (K). It sets what the entry plays (a radio
+/// group), the entry's own key, and its section's key. The current song
+/// key is shown, not edited. Choices wait in the dialog: Accept writes
+/// them, as one step to undo; Cancel or Esc drops them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EntryKeyDialog {
+    /// The F1 row of the entry, and its place in the composition.
+    pub row: usize,
+    pub entry: usize,
+    pub section_name: String,
+    /// What the entry plays, as chosen: the radio button with the dot.
+    pub plays: KeyPlays,
+    /// The radio button ← and → have moved to; Space selects it.
+    pub plays_cursor: KeyPlays,
+    /// The entry's own key, as chosen; `None`: none selected. Written only
+    /// when the entry plays `entry`.
+    pub entry_key: Option<Key>,
+    /// The section's own key, as chosen; `None` for the count-in, which
+    /// has none.
+    pub section_key: Option<Key>,
+    /// What the entry plays with nothing written on it.
+    pub current_song_key: Option<Key>,
+    pub written: WrittenKeys,
+    pub focus: EntryKeyRow,
+    /// The key grid's cursor while a key is chosen for the focused row;
+    /// `None` while the grid is only shown.
+    pub grid: Option<KeyChoice>,
+}
+
+impl EntryKeyDialog {
+    /// The next place up or down; the Section Key row is passed over when
+    /// the section has no key of its own.
+    fn step_focus(&mut self, delta: isize) {
+        let mut place: usize = ENTRY_KEY_ROWS
+            .iter()
+            .position(|row: &EntryKeyRow| *row == self.focus)
+            .unwrap_or(0);
+        while let Some(next) = place
+            .checked_add_signed(delta)
+            .filter(|next: &usize| *next < ENTRY_KEY_ROWS.len())
+        {
+            place = next;
+            if ENTRY_KEY_ROWS[place] != EntryKeyRow::SectionKey || self.section_key.is_some() {
+                self.focus = ENTRY_KEY_ROWS[place];
+                return;
+            }
+        }
+    }
+
+    /// The key the entry plays with the choices as they stand.
+    #[must_use]
+    pub fn played_key(&self) -> Option<Key> {
+        match self.plays {
+            KeyPlays::Entry => self.entry_key,
+            KeyPlays::Section => self.section_key,
+            KeyPlays::CurrentSongKey => self.current_song_key,
+        }
+    }
+
+    /// The radio button the cursor moves to; `section` is passed over when
+    /// the section has no key of its own. Moving selects nothing.
+    fn step_plays(&mut self, delta: isize) {
+        let mut place: usize = KEY_PLAYS
+            .iter()
+            .position(|plays: &KeyPlays| *plays == self.plays_cursor)
+            .unwrap_or(0);
+        while let Some(next) = place
+            .checked_add_signed(delta)
+            .filter(|next: &usize| *next < KEY_PLAYS.len())
+        {
+            place = next;
+            if KEY_PLAYS[place] != KeyPlays::Section || self.section_key.is_some() {
+                self.plays_cursor = KEY_PLAYS[place];
+                return;
+            }
+        }
+    }
+
+    /// Space on the Plays line: the radio button under the cursor is
+    /// selected.
+    fn select_plays(&mut self) {
+        if self.focus == EntryKeyRow::Plays && self.grid.is_none() {
+            self.plays = self.plays_cursor;
+        }
+    }
+
+    /// What Accept writes: the section's new key, and what the entry now
+    /// writes about its key; `None` for what did not change.
+    fn changes(&self) -> (Option<Key>, Option<EntryKeyChoice>) {
+        let section: Option<Key> = self
+            .section_key
+            .filter(|key: &Key| Some(*key) != self.written.section_key);
+        let entry_changed: bool = self.plays != self.written.plays
+            || (self.plays == KeyPlays::Entry && self.entry_key != self.written.entry_key);
+        let entry: Option<EntryKeyChoice> = if entry_changed {
+            match (self.plays, self.entry_key) {
+                (KeyPlays::Entry, Some(key)) => {
+                    Some(EntryKeyChoice::SectionKeyOverride(key_text(key)))
+                }
+                // Refused before this: Accept asks for an entry key.
+                (KeyPlays::Entry, None) => None,
+                (KeyPlays::Section, _) => Some(EntryKeyChoice::UseSectionKeyDefault),
+                (KeyPlays::CurrentSongKey, _) => Some(EntryKeyChoice::UseSongKey),
+            }
+        } else {
+            None
+        };
+        (section, entry)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewSectionForm {
     pub name: TextField,
     pub meter: MeterChoice,
+    /// The meters after the first of a pattern, as typed (`3/4 5/4`).
+    pub then_meters: TextField,
+    /// A new section's empty bars, as typed; a section's settings do not
+    /// change its bars (F3 does).
+    pub bars: TextField,
     /// `None`: the section plays in the composition's key.
     pub key: Option<KeyChoice>,
     /// Empty: the section plays at the composition's tempo.
@@ -292,6 +795,12 @@ pub struct NewSectionForm {
     pub key_there: Option<Key>,
     /// The section whose settings the form edits; `None` for a new section.
     pub editing: Option<EditedSection>,
+    /// The key grid's cursor while a key is chosen; `None` while the grid
+    /// is only shown.
+    pub grid: Option<KeyChoice>,
+    /// Opened by K in the Section Editor to choose the key alone: Enter in
+    /// the grid writes the key at once, as a key dialog does.
+    pub key_only: bool,
 }
 
 /// An existing section shown in the settings form: its name, and its tempo
@@ -310,50 +819,62 @@ pub enum ArrangeDialog {
         section_name: String,
         field: TextField,
     },
-    /// A key of the other mode chosen for an entry: a key override keeps
-    /// major or minor, so the entry needs a section of its own, made as a
-    /// close transposition (Editor Draft, "A key override in F1"). Asks its
-    /// name.
-    OtherModeSection {
-        entry: usize,
+    /// D on a row of the sections list: the name of a copy of the section.
+    CopySection {
         section_name: String,
-        section_key: Key,
-        key: Key,
         field: TextField,
     },
+    /// The tempo field of the start or a change line.
     Tempo {
         place: DialogPlace,
         field: TextField,
     },
+    /// An entry's tempo dialog.
+    EntryTempo(EntryTempoDialog),
+    /// The key picker of the start or a change line.
     Key {
         place: DialogPlace,
         choice: KeyChoice,
         can_clear: bool,
-        /// An entry's picker: it may write `use_section_key_default`.
-        can_use_section_key_default: bool,
     },
+    /// An entry's key dialog.
+    EntryKey(EntryKeyDialog),
     Meter {
         place: DialogPlace,
         choice: MeterChoice,
     },
+    /// E: "Add an Entry to the Song". `chosen` 0 is the Key or Tempo
+    /// change; 1 and up are the sections in `names`, in order.
     AddEntry {
         after_row: usize,
         names: Vec<String>,
         chosen: usize,
     },
+    /// A key or tempo change line to add after `after_row`.
+    NewChange(ChangeLineForm),
     NewSection(NewSectionForm),
-    /// Delete a section and the entries that play it: Enter does it.
+    /// Delete a section and the entries that play it: Enter on Delete does
+    /// it; the arrows move between Delete and Cancel.
     ConfirmDeleteSection {
         section_name: String,
         entry_count: usize,
+        /// The button the cursor is on.
+        button: DeleteButton,
     },
+}
+
+/// The buttons of the question before a section is deleted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DeleteButton {
+    Delete,
+    Cancel,
 }
 
 /// A change F1 asks the session to write into the song.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ArrangeEdit {
     StartKey(Key),
-    StartMeter(TimeSignature),
+    StartMeter(WrittenMeter),
     StartTempo(String),
     ChangeKey {
         line_index: usize,
@@ -367,17 +888,14 @@ pub enum ArrangeEdit {
         entry: usize,
         key: Option<Key>,
     },
-    /// `use_section_key_default` on an entry: the Section Key, whatever key line
-    /// is above it.
-    EntryUseSectionKeyDefault {
+    /// What an entry's tempo dialog accepted, as one step: the section's
+    /// tempo, and what the entry now writes about its tempo; `None` for what
+    /// did not change.
+    EntryTempos {
         entry: usize,
-    },
-    /// A copy of the entry's section in `key`, the other mode, named
-    /// `new_name`, which the entry then plays.
-    SectionInOtherMode {
-        entry: usize,
-        new_name: String,
-        key: Key,
+        section_name: String,
+        section_tempo: Option<SectionTempoWrite>,
+        entry_tempo: Option<TempoChoice>,
     },
     EntryTempo {
         entry: usize,
@@ -389,7 +907,7 @@ pub enum ArrangeEdit {
     },
     SectionMeter {
         section_name: String,
-        meter: TimeSignature,
+        meter: WrittenMeter,
     },
     Rename {
         old_name: String,
@@ -402,17 +920,41 @@ pub enum ArrangeEdit {
         delta: isize,
     },
     Duplicate(usize),
-    AddChange {
-        after_row: usize,
-        key: Key,
+    /// A copy of a section under a new name, after it; no entry plays it.
+    CopySection {
+        section_name: String,
+        new_name: String,
+    },
+    /// A section moved one place earlier or later among the sections.
+    MoveSection {
+        section_name: String,
+        delta: isize,
+    },
+    /// What an entry's key dialog accepted, as one step: the section's new
+    /// key, its written notes moved with it, and what the entry now writes
+    /// about its key; `None` for what did not change.
+    EntryKeys {
+        entry: usize,
+        section_name: String,
+        section_key: Option<Key>,
+        entry_choice: Option<EntryKeyChoice>,
     },
     AddEntry {
         after_row: usize,
         section_name: String,
     },
+    /// A key or tempo change line after `after_row`: a key, a tempo or
+    /// both.
+    AddChange {
+        after_row: usize,
+        key: Option<Key>,
+        tempo_words: Option<String>,
+    },
     NewSection {
         after_row: usize,
         section: NewSection,
+        /// How many empty bars it starts with: 1 or more.
+        bar_count: u32,
     },
     /// An existing section's own settings, from the section settings form.
     SectionSettings {
@@ -473,8 +1015,156 @@ impl ArrangeContext<'_> {
                 ArrangeRow::Entry(entry) => {
                     self.entry_view(entry.entry_index).and_then(|view| view.key)
                 }
+                ArrangeRow::Section(section) => {
+                    section.key_words.as_deref().and_then(key_from_words)
+                }
             })
     }
+
+    /// The section a row names: an entry's, or a row of the sections list.
+    fn section_at(&self, row: usize) -> Option<&str> {
+        match self.rows.get(row)? {
+            ArrangeRow::Entry(entry) => Some(entry.section_name.as_str()),
+            ArrangeRow::Section(section) => Some(section.section_name.as_str()),
+            ArrangeRow::Start(_) | ArrangeRow::Change(_) => None,
+        }
+    }
+
+    /// The composition row a new row goes after: the selected row, or,
+    /// from the sections list, the composition's last row, so it goes at
+    /// the end of the song.
+    fn composition_row(&self, row: usize) -> usize {
+        match self.rows.get(row) {
+            Some(selected) if selected.in_composition() => row,
+            _ => self
+                .rows
+                .iter()
+                .rposition(ArrangeRow::in_composition)
+                // No composition rows: row 0, which the writer refuses with
+                // its own message.
+                .unwrap_or(0),
+        }
+    }
+}
+
+impl ArrangeContext<'_> {
+    /// The song's value above `row` (the key or the tempo, as `value`
+    /// reads it from the start or a change line): what an entry there
+    /// plays when it has no value of its own.
+    fn song_words_above(
+        &self,
+        row: usize,
+        value: impl Fn(&ArrangeRow) -> Option<String>,
+    ) -> Option<String> {
+        self.rows[..row.min(self.rows.len())]
+            .iter()
+            .rev()
+            .find_map(value)
+    }
+
+    /// An entry's key dialog as the song stands; `None` for the start or a
+    /// change line.
+    fn entry_key_dialog(&self, row: usize) -> Option<EntryKeyDialog> {
+        let ArrangeRow::Entry(entry) = self.rows.get(row)? else {
+            return None;
+        };
+        let view: &EntryView = self.entry_view(entry.entry_index)?;
+        let plays: KeyPlays = KeyPlays::of(&entry.key_choice, entry.key_origin);
+        // As the section writes it: the timeline has no key for a muted
+        // entry whose section was never built.
+        let section_key: Option<Key> = self
+            .sections
+            .iter()
+            .find(|section: &&SectionSource| section.name == entry.section_name)
+            .and_then(|section: &SectionSource| section.key_words.as_deref())
+            .and_then(key_from_words);
+        // The current song key, what `use_song_key` plays: the last key line
+        // above, else the song's starting key.
+        let current_song_key: Option<Key> = self
+            .song_words_above(row, |above: &ArrangeRow| match above {
+                ArrangeRow::Change(change) => change.key_words.clone(),
+                ArrangeRow::Start(_) | ArrangeRow::Entry(_) | ArrangeRow::Section(_) => None,
+            })
+            .as_deref()
+            .and_then(key_from_words)
+            .or_else(|| match self.rows.first() {
+                Some(ArrangeRow::Start(start)) => {
+                    start.key_words.as_deref().and_then(key_from_words)
+                }
+                _ => None,
+            });
+        let entry_key: Option<Key> = if plays == KeyPlays::Entry {
+            view.key
+        } else {
+            None
+        };
+        Some(EntryKeyDialog {
+            row,
+            entry: entry.entry_index,
+            section_name: entry.section_name.clone(),
+            plays,
+            plays_cursor: plays,
+            entry_key,
+            section_key,
+            current_song_key,
+            written: WrittenKeys {
+                plays,
+                entry_key,
+                section_key,
+                choice: entry.key_choice.clone(),
+            },
+            focus: EntryKeyRow::Plays,
+            grid: None,
+        })
+    }
+
+    /// An entry's tempo dialog as the song stands; `None` for the start or
+    /// a change line.
+    fn entry_tempo_dialog(&self, row: usize) -> Option<EntryTempoDialog> {
+        let ArrangeRow::Entry(entry) = self.rows.get(row)? else {
+            return None;
+        };
+        let plays: TempoPlays = TempoPlays::of(entry.tempo_origin);
+        let section_words: Option<String> = self
+            .sections
+            .iter()
+            .find(|section: &&SectionSource| section.name == entry.section_name)
+            .and_then(|section: &SectionSource| section.tempo_words.clone());
+        let entry_text: String = tempo_field_text(entry.entry_tempo_words.as_deref());
+        let section_text: String = tempo_field_text(section_words.as_deref());
+        Some(EntryTempoDialog {
+            row,
+            entry: entry.entry_index,
+            section_name: entry.section_name.clone(),
+            plays,
+            plays_cursor: plays,
+            entry_tempo: TextField::new(&entry_text),
+            section_tempo: TextField::new(&section_text),
+            current_song_tempo: self.song_words_above(row, |above: &ArrangeRow| match above {
+                ArrangeRow::Start(start) => start.tempo_words.clone(),
+                ArrangeRow::Change(change) => change.tempo_words.clone(),
+                ArrangeRow::Entry(_) | ArrangeRow::Section(_) => None,
+            }),
+            written: WrittenTempos {
+                plays,
+                entry_text,
+                section_text,
+                section_words,
+            },
+            focus: EntryTempoRow::Plays,
+        })
+    }
+}
+
+/// A tempo as its field shows it: the number alone in beats/min, as it is
+/// typed; another unit as written; empty for none.
+fn tempo_field_text(words: Option<&str>) -> String {
+    words.map_or_else(String::new, |words: &str| {
+        words
+            .strip_suffix(" beats/min")
+            .unwrap_or(words)
+            .to_string()
+    })
 }
 
 /// `E minor` as a key.
@@ -484,9 +1174,12 @@ pub fn key_from_words(words: &str) -> Option<Key> {
     parse_key(tonic, mode).ok()
 }
 
-fn meter_from_words(words: &str) -> Option<TimeSignature> {
-    let (upper, lower): (&str, &str) = words.split_once('/')?;
-    TimeSignature::new(upper.parse().ok()?, lower.parse().ok()?).ok()
+/// The meter as the song writes it (`3/4`, `C`, `CC`), as the picker's
+/// choice.
+fn meter_from_words(words: &str) -> Option<MeterChoice> {
+    song_text::text_line::parse_meter_with_sign(words)
+        .ok()
+        .map(|(meter, sign): (TimeSignature, MeterSign)| MeterChoice::of(meter, sign))
 }
 
 /// Which row and cell are selected, and the dialog open on them.
@@ -551,61 +1244,33 @@ impl ArrangeEditor {
             ArrangeKey::Plus => return self.adjust(1, context),
             ArrangeKey::Minus => return self.adjust(-1, context),
             ArrangeKey::Delete => return self.clear_cell(context),
-            ArrangeKey::MoveRowUp => {
-                return edit(
-                    ArrangeEdit::MoveRow {
-                        row: self.row,
-                        delta: -1,
-                    },
-                    self.row.checked_sub(1),
-                );
-            }
-            ArrangeKey::MoveRowDown => {
-                return edit(
-                    ArrangeEdit::MoveRow {
-                        row: self.row,
-                        delta: 1,
-                    },
-                    Some(self.row + 1),
-                );
-            }
+            ArrangeKey::MoveRowUp => return self.move_row(-1, context),
+            ArrangeKey::MoveRowDown => return self.move_row(1, context),
             ArrangeKey::NewSection => self.open_new_section(context),
             ArrangeKey::SectionSettings => return self.open_section_settings(context),
+            ArrangeKey::SectionKey => return self.open_section_key(context),
+            ArrangeKey::KeyDialog | ArrangeKey::TempoDialog => {
+                let wanted: ArrangeColumn = if key == ArrangeKey::KeyDialog {
+                    ArrangeColumn::Key
+                } else {
+                    ArrangeColumn::Tempo
+                };
+                let row: &ArrangeRow = context.rows.get(self.row)?;
+                if !row.columns().contains(&wanted) {
+                    return say_problem("Select an entry or a change line first.");
+                }
+                self.column = wanted;
+                return self.open_cell(context);
+            }
             ArrangeKey::DeleteSection => return self.ask_delete_section(context),
             ArrangeKey::AddEntry => {
-                if context.section_names.is_empty() {
-                    return say_problem("The song has no sections yet. Press N to make one.");
-                }
                 self.dialog = Some(ArrangeDialog::AddEntry {
-                    after_row: self.row,
+                    after_row: context.composition_row(self.row),
                     names: context.section_names.clone(),
                     chosen: 0,
                 });
             }
-            ArrangeKey::AddChange => {
-                let Some(key) = context.key_at(self.row) else {
-                    return say_problem("There is no key here to start the change from.");
-                };
-                if matches!(context.rows.get(self.row), Some(ArrangeRow::Start(_))) {
-                    return say_problem(
-                        "A key or tempo change goes after an entry. Select an entry first.",
-                    );
-                }
-                self.column = ArrangeColumn::Key;
-                return edit(
-                    ArrangeEdit::AddChange {
-                        after_row: self.row,
-                        key,
-                    },
-                    Some(self.row + 1),
-                );
-            }
-            ArrangeKey::Duplicate => {
-                let Some(entry) = self.selected_entry(context.rows) else {
-                    return say_problem("Select an entry to write it again.");
-                };
-                return edit(ArrangeEdit::Duplicate(entry), Some(self.row + 1));
-            }
+            ArrangeKey::Duplicate => return self.duplicate(context),
             ArrangeKey::ToggleMute => {
                 let Some(view) = self
                     .selected_entry(context.rows)
@@ -626,19 +1291,61 @@ impl ArrangeEditor {
             | ArrangeKey::Backspace
             | ArrangeKey::Home
             | ArrangeKey::End
-            | ArrangeKey::NextField
-            | ArrangeKey::UseSectionKeyDefault => {}
+            | ArrangeKey::NextField => {}
         }
         None
+    }
+
+    /// Alt+↑ / Alt+↓: the selected row one place earlier or later. On a row
+    /// of the sections list, the section moves among the sections, and the
+    /// cursor with it.
+    fn move_row(&self, delta: isize, context: &ArrangeContext<'_>) -> Option<ArrangeRequest> {
+        let then_row: Option<usize> = self.row.checked_add_signed(delta);
+        if let Some(ArrangeRow::Section(section)) = context.rows.get(self.row) {
+            return edit(
+                ArrangeEdit::MoveSection {
+                    section_name: section.section_name.clone(),
+                    delta,
+                },
+                then_row.filter(|row: &usize| {
+                    context
+                        .rows
+                        .get(*row)
+                        .is_some_and(|row: &ArrangeRow| !row.in_composition())
+                }),
+            );
+        }
+        edit(
+            ArrangeEdit::MoveRow {
+                row: self.row,
+                delta,
+            },
+            then_row,
+        )
+    }
+
+    /// `"`: the selected entry composed again after itself; on a row of the
+    /// sections list, a copy of the section under a name asked for.
+    fn duplicate(&mut self, context: &ArrangeContext<'_>) -> Option<ArrangeRequest> {
+        if let Some(ArrangeRow::Section(section)) = context.rows.get(self.row) {
+            self.dialog = Some(ArrangeDialog::CopySection {
+                section_name: section.section_name.clone(),
+                field: TextField::new(&format!("{} copy", section.section_name)),
+            });
+            return None;
+        }
+        let Some(entry) = self.selected_entry(context.rows) else {
+            return say_problem("Select an entry or a section to write it again.");
+        };
+        edit(ArrangeEdit::Duplicate(entry), Some(self.row + 1))
     }
 
     /// Asks whether to delete the selected entry's section, saying how many
     /// entries go with it.
     fn ask_delete_section(&mut self, context: &ArrangeContext<'_>) -> Option<ArrangeRequest> {
-        let Some(entry) = self.selected_entry(context.rows) else {
-            return say_problem("Select an entry to delete its section.");
+        let Some(section_name) = context.section_at(self.row).map(str::to_string) else {
+            return say_problem("Select an entry or a section to delete a section.");
         };
-        let section_name: String = context.entry_view(entry)?.section_name.clone();
         let entry_count: usize = context
             .rows
             .iter()
@@ -649,6 +1356,8 @@ impl ArrangeEditor {
         self.dialog = Some(ArrangeDialog::ConfirmDeleteSection {
             section_name,
             entry_count,
+            // It opens on Delete, so Enter alone deletes, as it always has.
+            button: DeleteButton::Delete,
         });
         None
     }
@@ -656,10 +1365,33 @@ impl ArrangeEditor {
     /// The settings form, filled with the selected entry's section as it is
     /// written: its name, meter, own key, own tempo and count-in.
     fn open_section_settings(&mut self, context: &ArrangeContext<'_>) -> Option<ArrangeRequest> {
-        let Some(entry) = self.selected_entry(context.rows) else {
-            return say_problem("Select an entry to change its section's settings.");
+        self.open_section_settings_at(context, FormField::Name)
+    }
+
+    /// The settings form on Key with the key grid open, on the section's
+    /// own key (or the key in force there, for a section with none). A new
+    /// key moves the section's notes and chord numerals with it, as the
+    /// form always does.
+    fn open_section_key(&mut self, context: &ArrangeContext<'_>) -> Option<ArrangeRequest> {
+        let request: Option<ArrangeRequest> =
+            self.open_section_settings_at(context, FormField::Key);
+        if let Some(ArrangeDialog::NewSection(form)) = self.dialog.as_mut() {
+            form.grid = form.key.or(form.key_there.map(KeyChoice::of));
+            form.key_only = true;
+        }
+        request
+    }
+
+    /// The section settings form on `field`, for the selected entry's
+    /// section or the selected row of the sections list.
+    fn open_section_settings_at(
+        &mut self,
+        context: &ArrangeContext<'_>,
+        field: FormField,
+    ) -> Option<ArrangeRequest> {
+        let Some(name) = context.section_at(self.row).map(str::to_string) else {
+            return say_problem("Select an entry or a section to change a section's settings.");
         };
-        let name: String = context.entry_view(entry)?.section_name.clone();
         let Some(section) = context
             .sections
             .iter()
@@ -667,12 +1399,17 @@ impl ArrangeEditor {
         else {
             return say_problem(&format!("The song has no section \"{name}\"."));
         };
-        let Some(meter) = section.meter_words.as_deref().and_then(meter_from_words) else {
+        // The first meter, and the meters of a pattern after it.
+        let meter_words: Vec<&str> = section
+            .meter_words
+            .as_deref()
+            .map_or_else(Vec::new, |words: &str| words.split_whitespace().collect());
+        let Some(meter_choice) = meter_words.first().copied().and_then(meter_from_words) else {
             return say_problem(&format!(
-                "\"{name}\" takes its meters from a meter_control line. Change them in the \
-                 Section Editor."
+                "\"{name}\" writes no meter. Add one, e.g. meter 4/4."
             ));
         };
+        let then_meters: String = meter_words.get(1..).unwrap_or_default().join(" ");
         // The number alone when it is in beats/min, as it is typed.
         let tempo_text: String = section
             .tempo_words
@@ -685,18 +1422,17 @@ impl ArrangeEditor {
             });
         self.dialog = Some(ArrangeDialog::NewSection(NewSectionForm {
             name: TextField::new(&name),
-            meter: MeterChoice {
-                pulses_per_bar: meter.pulses_per_bar(),
-                pulses_per_whole_note: meter.pulses_per_whole_note(),
-            },
+            meter: meter_choice,
+            then_meters: TextField::new(&then_meters),
             key: section
                 .key_words
                 .as_deref()
                 .and_then(key_from_words)
                 .map(KeyChoice::of),
+            bars: TextField::new(""),
             tempo: TextField::new(&tempo_text),
             count_in: section.count_in,
-            field: FormField::Name,
+            field,
             after_row: self.row,
             key_there: context.key_at(self.row),
             editing: Some(EditedSection {
@@ -704,6 +1440,8 @@ impl ArrangeEditor {
                 tempo_words: section.tempo_words.clone(),
                 tempo_text,
             }),
+            grid: None,
+            key_only: false,
         }));
         None
     }
@@ -711,17 +1449,21 @@ impl ArrangeEditor {
     fn open_new_section(&mut self, context: &ArrangeContext<'_>) {
         self.dialog = Some(ArrangeDialog::NewSection(NewSectionForm {
             name: TextField::new(""),
-            meter: MeterChoice {
-                pulses_per_bar: 4,
-                pulses_per_whole_note: 4,
-            },
-            key: None,
+            meter: MeterChoice::FOUR_FOUR,
+            then_meters: TextField::new(""),
+            // Every section but the count-in writes a key of its own: the
+            // form shows the one it will write, the key in force there.
+            key: context.key_at(self.row).map(KeyChoice::of),
+            bars: TextField::new("1"),
             tempo: TextField::new(""),
             count_in: false,
             field: FormField::Name,
-            after_row: self.row,
+            // From the sections list, the new entry goes at the end.
+            after_row: context.composition_row(self.row),
             key_there: context.key_at(self.row),
             editing: None,
+            grid: None,
+            key_only: false,
         }));
     }
 
@@ -761,6 +1503,17 @@ impl ArrangeEditor {
             column: self.column,
         };
         match (row, self.column) {
+            // A row of the sections list: the section settings form, on the
+            // cell's field.
+            (ArrangeRow::Section(_), column) => {
+                let field: FormField = match column {
+                    ArrangeColumn::Key => FormField::Key,
+                    ArrangeColumn::Meter => FormField::Meter,
+                    ArrangeColumn::Tempo => FormField::Tempo,
+                    ArrangeColumn::Name | ArrangeColumn::Plays => FormField::Name,
+                };
+                self.open_section_settings_at(context, field)
+            }
             (ArrangeRow::Entry(entry), ArrangeColumn::Name) => {
                 self.dialog = Some(ArrangeDialog::Rename {
                     section_name: entry.section_name.clone(),
@@ -774,7 +1527,13 @@ impl ArrangeEditor {
             (_, ArrangeColumn::Plays) => {
                 say_problem("Press + or - to play the entry more or fewer times.")
             }
-            (_, ArrangeColumn::Key) => {
+            (ArrangeRow::Entry(_), ArrangeColumn::Key) => {
+                self.dialog = context
+                    .entry_key_dialog(self.row)
+                    .map(ArrangeDialog::EntryKey);
+                None
+            }
+            (ArrangeRow::Start(_) | ArrangeRow::Change(_), ArrangeColumn::Key) => {
                 let key: Option<Key> = match row {
                     ArrangeRow::Change(change) => {
                         change.key_words.as_deref().and_then(key_from_words)
@@ -782,23 +1541,15 @@ impl ArrangeEditor {
                     _ => None,
                 }
                 .or_else(|| context.key_at(self.row));
-                let choice: KeyChoice = key.map_or(
-                    KeyChoice {
-                        fifths: 0,
-                        mode: Mode::Major,
-                    },
-                    KeyChoice::of,
-                );
                 self.dialog = Some(ArrangeDialog::Key {
                     place,
-                    choice,
-                    can_clear: !matches!(row, ArrangeRow::Start(_)),
-                    can_use_section_key_default: matches!(row, ArrangeRow::Entry(_)),
+                    choice: start_choice(key),
+                    can_clear: matches!(row, ArrangeRow::Change(_)),
                 });
                 None
             }
             (ArrangeRow::Start(start), ArrangeColumn::Meter) => {
-                let meter: Option<TimeSignature> =
+                let meter: Option<MeterChoice> =
                     start.meter_words.as_deref().and_then(meter_from_words);
                 self.open_meter(place, meter);
                 None
@@ -810,13 +1561,21 @@ impl ArrangeEditor {
                         entry.section_name
                     ));
                 }
-                let meter: Option<TimeSignature> = context
-                    .entry_view(entry.entry_index)
-                    .and_then(|view| view.meter);
+                let meter: Option<MeterChoice> =
+                    context.entry_view(entry.entry_index).and_then(|view| {
+                        view.meter
+                            .map(|meter| MeterChoice::of(meter, view.meter_sign))
+                    });
                 self.open_meter(place, meter);
                 None
             }
-            (_, ArrangeColumn::Tempo) => {
+            (ArrangeRow::Entry(_), ArrangeColumn::Tempo) => {
+                self.dialog = context
+                    .entry_tempo_dialog(self.row)
+                    .map(ArrangeDialog::EntryTempo);
+                None
+            }
+            (ArrangeRow::Start(_) | ArrangeRow::Change(_), ArrangeColumn::Tempo) => {
                 let milli: Option<u64> = self.tempo_here(context);
                 self.dialog = Some(ArrangeDialog::Tempo {
                     place,
@@ -829,16 +1588,10 @@ impl ArrangeEditor {
         }
     }
 
-    fn open_meter(&mut self, place: DialogPlace, meter: Option<TimeSignature>) {
+    fn open_meter(&mut self, place: DialogPlace, meter: Option<MeterChoice>) {
         self.dialog = Some(ArrangeDialog::Meter {
             place,
-            choice: meter.map_or(
-                MeterChoice {
-                    pulses_per_bar: 4,
-                    pulses_per_whole_note: 4,
-                },
-                MeterChoice::of,
-            ),
+            choice: meter.unwrap_or(MeterChoice::FOUR_FOUR),
         });
     }
 
@@ -856,6 +1609,10 @@ impl ArrangeEditor {
             ArrangeRow::Entry(entry) => context
                 .entry_view(entry.entry_index)
                 .map(|view: &EntryView| view.milli_beats_per_minute),
+            ArrangeRow::Section(section) => section
+                .tempo_words
+                .as_deref()
+                .and_then(milli_beats_per_minute_of),
         }
     }
 
@@ -896,7 +1653,7 @@ impl ArrangeEditor {
                 );
                 Self::write_tempo(row, Some(words))
             }
-            (_, ArrangeColumn::Key) => say_problem("Press Enter or click the key to choose one."),
+            (_, ArrangeColumn::Key) => say_problem("Press K, or click the key, to choose one."),
             (_, ArrangeColumn::Meter) => {
                 say_problem("Press Enter or click the meter to choose one.")
             }
@@ -924,40 +1681,8 @@ impl ArrangeEditor {
                 },
                 None,
             ),
-        }
-    }
-
-    /// A click on an entry's "Use Section Key Default" choice.
-    fn click_use_section_key_default(
-        &mut self,
-        context: &ArrangeContext<'_>,
-    ) -> Option<ArrangeRequest> {
-        let ArrangeDialog::Key {
-            can_use_section_key_default: true,
-            place: DialogPlace::Cell { row, column },
-            ..
-        } = self.dialog.as_ref()?
-        else {
-            return None;
-        };
-        let (row, column): (usize, ArrangeColumn) = (*row, *column);
-        self.dialog = None;
-        self.row = row;
-        self.column = column;
-        Self::write_use_section_key_default(context.rows.get(row)?)
-    }
-
-    /// `use_section_key_default` on an entry's row.
-    fn write_use_section_key_default(row: &ArrangeRow) -> Option<ArrangeRequest> {
-        match row {
-            ArrangeRow::Entry(entry) => edit(
-                ArrangeEdit::EntryUseSectionKeyDefault {
-                    entry: entry.entry_index,
-                },
-                None,
-            ),
-            ArrangeRow::Start(_) | ArrangeRow::Change(_) => {
-                say_problem("Use Section Key Default is for an entry only.")
+            ArrangeRow::Section(_) => {
+                say_problem("Press Enter to change the section's tempo in its settings.")
             }
         }
     }
@@ -982,6 +1707,9 @@ impl ArrangeEditor {
                 },
                 None,
             ),
+            ArrangeRow::Section(_) => {
+                say_problem("Press Enter to change the section's key in its settings.")
+            }
         }
     }
 
@@ -994,6 +1722,8 @@ impl ArrangeEditor {
             (ArrangeRow::Start(_), _) => {
                 say_problem("The song's start keeps its key, meter and tempo. Change them instead.")
             }
+            // Deleting a section is Shift+Delete's, as everywhere.
+            (ArrangeRow::Section(_), _) => say_problem("Shift+Delete deletes a section."),
             (ArrangeRow::Entry(entry), ArrangeColumn::Name) => {
                 edit(ArrangeEdit::RemoveEntry(entry.entry_index), None)
             }
@@ -1041,37 +1771,65 @@ impl ArrangeEditor {
             return;
         };
         match dialog {
-            ArrangeDialog::Rename { field, .. } | ArrangeDialog::OtherModeSection { field, .. } => {
+            ArrangeDialog::Rename { field, .. } | ArrangeDialog::CopySection { field, .. } => {
                 field.insert(typed);
             }
             ArrangeDialog::Tempo { field, .. } => type_tempo(field, typed),
+            // On the change line's Tempo, digits, a point, + and − go in.
+            ArrangeDialog::NewChange(form) => {
+                if form.focus == ChangeLineRow::Tempo && form.grid.is_none() {
+                    type_tempo(&mut form.tempo, typed);
+                }
+            }
+            // Space on Plays selects the radio button under the cursor; on
+            // a tempo field, digits, a point, + and − go into it.
+            ArrangeDialog::EntryTempo(dialog) => {
+                if dialog.focus == EntryTempoRow::Plays {
+                    if typed == " " {
+                        dialog.select_plays();
+                    }
+                } else if let Some(field) = dialog.field_mut() {
+                    type_tempo(field, typed);
+                }
+            }
             ArrangeDialog::Meter { choice, .. } => match typed {
                 "+" => choice.upper(1),
                 "-" => choice.upper(-1),
                 _ => {}
             },
-            ArrangeDialog::Key { choice, .. } => {
-                if typed == " " || typed.eq_ignore_ascii_case("m") {
-                    choice.toggle_mode();
+            // Space selects the radio button under the cursor.
+            ArrangeDialog::EntryKey(dialog) => {
+                if typed == " " {
+                    dialog.select_plays();
                 }
             }
-            ArrangeDialog::AddEntry { .. } | ArrangeDialog::ConfirmDeleteSection { .. } => {}
+            // The key grids take arrows only.
+            ArrangeDialog::Key { .. }
+            | ArrangeDialog::AddEntry { .. }
+            | ArrangeDialog::ConfirmDeleteSection { .. } => {}
             ArrangeDialog::NewSection(form) => match form.field {
                 FormField::Name => form.name.insert(typed),
+                // Digits only: a whole number of bars.
+                FormField::Bars => {
+                    if typed.chars().all(|digit: char| digit.is_ascii_digit()) {
+                        form.bars.insert(typed);
+                    }
+                }
                 FormField::Tempo => type_tempo(&mut form.tempo, typed),
+                // Figures, slashes and spaces: `3/4 5/4`.
+                FormField::ThenMeters => {
+                    if typed.chars().all(|character: char| {
+                        character.is_ascii_digit() || matches!(character, '/' | ' ')
+                    }) {
+                        form.then_meters.insert(typed);
+                    }
+                }
                 FormField::Meter => match typed {
                     "+" => form.meter.upper(1),
                     "-" => form.meter.upper(-1),
                     _ => {}
                 },
-                FormField::Key => {
-                    if typed == " " || typed.eq_ignore_ascii_case("m") {
-                        let mut choice: KeyChoice =
-                            form.key.unwrap_or_else(|| start_choice(form.key_there));
-                        choice.toggle_mode();
-                        form.key = Some(choice);
-                    }
-                }
+                FormField::Key | FormField::Accept | FormField::Cancel => {}
                 FormField::CountIn => {
                     if typed == " " {
                         form.count_in = !form.count_in;
@@ -1086,6 +1844,48 @@ impl ArrangeEditor {
         key: ArrangeKey,
         context: &ArrangeContext<'_>,
     ) -> Option<ArrangeRequest> {
+        if let Some(ArrangeDialog::EntryKey(dialog)) = self.dialog.as_mut() {
+            return match Self::entry_key_dialog_key(dialog, key) {
+                EntryKeyOutcome::Stay => None,
+                EntryKeyOutcome::Close => {
+                    self.dialog = None;
+                    None
+                }
+                EntryKeyOutcome::Accept => self.accept_entry_key(),
+            };
+        }
+        if let Some(ArrangeDialog::NewSection(form)) = self.dialog.as_mut() {
+            match form_enter_or_grid(form, key) {
+                Some(FormOutcome::Stay) => return None,
+                Some(FormOutcome::Close) => {
+                    self.dialog = None;
+                    return None;
+                }
+                Some(FormOutcome::Accept) => return self.confirm(context),
+                // The other keys move between the fields and edit them.
+                None => {}
+            }
+        }
+        if let Some(ArrangeDialog::NewChange(form)) = self.dialog.as_mut() {
+            return match Self::change_line_key(form, key) {
+                EntryKeyOutcome::Stay => None,
+                EntryKeyOutcome::Close => {
+                    self.dialog = None;
+                    None
+                }
+                EntryKeyOutcome::Accept => self.accept_change_line(),
+            };
+        }
+        if let Some(ArrangeDialog::EntryTempo(dialog)) = self.dialog.as_mut() {
+            return match Self::entry_tempo_dialog_key(dialog, key) {
+                EntryKeyOutcome::Stay => None,
+                EntryKeyOutcome::Close => {
+                    self.dialog = None;
+                    None
+                }
+                EntryKeyOutcome::Accept => self.accept_entry_tempo(),
+            };
+        }
         if key == ArrangeKey::Escape {
             self.dialog = None;
             return None;
@@ -1095,27 +1895,20 @@ impl ArrangeEditor {
         }
         let dialog: &mut ArrangeDialog = self.dialog.as_mut()?;
         match dialog {
-            ArrangeDialog::Rename { field, .. }
-            | ArrangeDialog::Tempo { field, .. }
-            | ArrangeDialog::OtherModeSection { field, .. } => {
+            ArrangeDialog::Tempo { field, .. }
+            | ArrangeDialog::Rename { field, .. }
+            | ArrangeDialog::CopySection { field, .. } => {
                 edit_field(field, key);
             }
             ArrangeDialog::Key {
                 choice,
                 can_clear,
-                can_use_section_key_default,
                 place,
             } => match key {
-                ArrangeKey::UseSectionKeyDefault if *can_use_section_key_default => {
-                    let DialogPlace::Cell { row, column } = *place;
-                    self.dialog = None;
-                    self.row = row;
-                    self.column = column;
-                    return Self::write_use_section_key_default(context.rows.get(row)?);
-                }
-                ArrangeKey::Left => choice.step(-1),
-                ArrangeKey::Right => choice.step(1),
-                ArrangeKey::Up | ArrangeKey::Down => choice.toggle_mode(),
+                ArrangeKey::Left => choice.step_in_mode(-1),
+                ArrangeKey::Right => choice.step_in_mode(1),
+                ArrangeKey::Up => choice.move_to_mode(Mode::Major),
+                ArrangeKey::Down => choice.move_to_mode(Mode::Minor),
                 ArrangeKey::Delete if *can_clear => {
                     let place: DialogPlace = *place;
                     self.dialog = None;
@@ -1130,21 +1923,275 @@ impl ArrangeEditor {
                 ArrangeKey::Right => choice.lower(1),
                 _ => {}
             },
+            // The change is choice 0, so the last section is choice
+            // `names.len()`.
             ArrangeDialog::AddEntry { names, chosen, .. } => match key {
                 ArrangeKey::Up => *chosen = chosen.saturating_sub(1),
-                ArrangeKey::Down => *chosen = (*chosen + 1).min(names.len().saturating_sub(1)),
+                ArrangeKey::Down => *chosen = (*chosen + 1).min(names.len()),
                 _ => {}
             },
             ArrangeDialog::NewSection(form) => form_key(form, key),
-            ArrangeDialog::ConfirmDeleteSection { .. } => {}
+            // The arrows move between Delete and Cancel, side by side.
+            ArrangeDialog::ConfirmDeleteSection { button, .. } => match key {
+                ArrangeKey::Left | ArrangeKey::Up => *button = DeleteButton::Delete,
+                ArrangeKey::Right | ArrangeKey::Down => *button = DeleteButton::Cancel,
+                _ => {}
+            },
+            // Handled above.
+            ArrangeDialog::EntryKey(_)
+            | ArrangeDialog::EntryTempo(_)
+            | ArrangeDialog::NewChange(_) => {}
         }
         None
+    }
+
+    /// A key in an entry's key dialog. ↑ ↓ move through Plays, Entry Key,
+    /// Section Key, Accept and Cancel. On Plays, ← → move between the
+    /// radio buttons and Space (typed text) selects one. Enter on Entry Key
+    /// or Section Key opens the key grid; in it ← → move along the row, ↑
+    /// to major and ↓ to minor in the same column, Enter puts the key on
+    /// the line, Esc goes back to the line without it. Nothing is written
+    /// before Accept.
+    fn entry_key_dialog_key(dialog: &mut EntryKeyDialog, key: ArrangeKey) -> EntryKeyOutcome {
+        if let Some(choice) = dialog.grid.as_mut() {
+            match key {
+                ArrangeKey::Left => choice.step_in_mode(-1),
+                ArrangeKey::Right => choice.step_in_mode(1),
+                ArrangeKey::Up => choice.move_to_mode(Mode::Major),
+                ArrangeKey::Down => choice.move_to_mode(Mode::Minor),
+                ArrangeKey::Escape => dialog.grid = None,
+                ArrangeKey::Enter => {
+                    let picked: Key = choice.key();
+                    dialog.grid = None;
+                    return Self::entry_key_picked(dialog, picked);
+                }
+                _ => {}
+            }
+            return EntryKeyOutcome::Stay;
+        }
+        match (key, dialog.focus) {
+            (ArrangeKey::Escape, _) | (ArrangeKey::Enter, EntryKeyRow::Cancel) => {
+                return EntryKeyOutcome::Close;
+            }
+            (ArrangeKey::Enter, EntryKeyRow::Accept) => return EntryKeyOutcome::Accept,
+            (ArrangeKey::Up, _) => dialog.step_focus(-1),
+            (ArrangeKey::Down, _) => dialog.step_focus(1),
+            (ArrangeKey::Left, EntryKeyRow::Plays) => dialog.step_plays(-1),
+            (ArrangeKey::Right, EntryKeyRow::Plays) => dialog.step_plays(1),
+            // Accept and Cancel sit side by side.
+            (ArrangeKey::Right, EntryKeyRow::Accept) => dialog.focus = EntryKeyRow::Cancel,
+            (ArrangeKey::Left, EntryKeyRow::Cancel) => dialog.focus = EntryKeyRow::Accept,
+            // The grid opens on the entry's own key, else on the key the
+            // entry plays now.
+            (ArrangeKey::Enter, EntryKeyRow::EntryKey) => {
+                dialog.grid = Some(start_choice(dialog.entry_key.or(dialog.played_key())));
+            }
+            (ArrangeKey::Enter, EntryKeyRow::SectionKey) => {
+                dialog.grid = dialog.section_key.map(KeyChoice::of);
+            }
+            _ => {}
+        }
+        EntryKeyOutcome::Stay
+    }
+
+    /// A key in an entry's tempo dialog. ↑ ↓ move through Plays, Entry
+    /// Tempo, Section Tempo, Accept and Cancel; ← → move between Accept and
+    /// Cancel. On Plays, ← → move between the radio buttons (Space, typed
+    /// text, selects one). On a tempo field the editing keys edit it.
+    /// Nothing is written before Accept.
+    fn entry_tempo_dialog_key(dialog: &mut EntryTempoDialog, key: ArrangeKey) -> EntryKeyOutcome {
+        match (key, dialog.focus) {
+            (ArrangeKey::Escape, _) | (ArrangeKey::Enter, EntryTempoRow::Cancel) => {
+                return EntryKeyOutcome::Close;
+            }
+            (ArrangeKey::Enter, EntryTempoRow::Accept) => return EntryKeyOutcome::Accept,
+            (ArrangeKey::Up, _) => dialog.step_focus(-1),
+            (ArrangeKey::Down, _) => dialog.step_focus(1),
+            (ArrangeKey::Left, EntryTempoRow::Plays) => dialog.step_plays(-1),
+            (ArrangeKey::Right, EntryTempoRow::Plays) => dialog.step_plays(1),
+            (ArrangeKey::Right, EntryTempoRow::Accept) => dialog.focus = EntryTempoRow::Cancel,
+            (ArrangeKey::Left, EntryTempoRow::Cancel) => dialog.focus = EntryTempoRow::Accept,
+            (_, EntryTempoRow::EntryTempo | EntryTempoRow::SectionTempo) => {
+                if let Some(field) = dialog.field_mut() {
+                    edit_field(field, key);
+                }
+                // With no Section Tempo, the entry cannot play the
+                // section's.
+                if !dialog.section_has_tempo() && dialog.plays_cursor == TempoPlays::Section {
+                    dialog.plays_cursor = dialog.plays;
+                }
+            }
+            _ => {}
+        }
+        EntryKeyOutcome::Stay
+    }
+
+    /// A key in the change-line form. ↑ ↓ move through Key, Tempo, Accept
+    /// and Cancel; ← → move between Accept and Cancel. Enter on Key opens
+    /// the key grid (arrows move, Enter puts the key on the line, Esc goes
+    /// back); Delete on Key takes the key off. On Tempo the editing keys
+    /// edit it.
+    fn change_line_key(form: &mut ChangeLineForm, key: ArrangeKey) -> EntryKeyOutcome {
+        if let Some(choice) = form.grid.as_mut() {
+            match key {
+                ArrangeKey::Left => choice.step_in_mode(-1),
+                ArrangeKey::Right => choice.step_in_mode(1),
+                ArrangeKey::Up => choice.move_to_mode(Mode::Major),
+                ArrangeKey::Down => choice.move_to_mode(Mode::Minor),
+                ArrangeKey::Escape => form.grid = None,
+                ArrangeKey::Enter => {
+                    form.key = Some(choice.key());
+                    form.grid = None;
+                }
+                _ => {}
+            }
+            return EntryKeyOutcome::Stay;
+        }
+        match (key, form.focus) {
+            (ArrangeKey::Escape, _) | (ArrangeKey::Enter, ChangeLineRow::Cancel) => {
+                return EntryKeyOutcome::Close;
+            }
+            (ArrangeKey::Enter, ChangeLineRow::Accept) => return EntryKeyOutcome::Accept,
+            (ArrangeKey::Up, _) => form.step_focus(-1),
+            (ArrangeKey::Down, _) => form.step_focus(1),
+            (ArrangeKey::Right, ChangeLineRow::Accept) => form.focus = ChangeLineRow::Cancel,
+            (ArrangeKey::Left, ChangeLineRow::Cancel) => form.focus = ChangeLineRow::Accept,
+            (ArrangeKey::Enter, ChangeLineRow::Key) => {
+                form.grid = Some(start_choice(form.key.or(form.key_there)));
+            }
+            (ArrangeKey::Delete | ArrangeKey::Backspace, ChangeLineRow::Key) => form.key = None,
+            (_, ChangeLineRow::Tempo) => edit_field(&mut form.tempo, key),
+            _ => {}
+        }
+        EntryKeyOutcome::Stay
+    }
+
+    /// Accept in the change-line form: the line written after its row. The
+    /// form stays open until the song takes it, so a refused value can be
+    /// corrected.
+    fn accept_change_line(&mut self) -> Option<ArrangeRequest> {
+        let Some(ArrangeDialog::NewChange(form)) = self.dialog.as_ref() else {
+            return None;
+        };
+        let typed: &str = form.tempo.text().trim();
+        let tempo_words: Option<String> = if typed.is_empty() {
+            None
+        } else {
+            match tempo_words_from_typed(typed) {
+                Ok(words) => Some(words),
+                Err(problem) => return say_problem(&format!("Tempo: {problem}.")),
+            }
+        };
+        if form.key.is_none() && tempo_words.is_none() {
+            return say_problem("Choose a key or type a tempo.");
+        }
+        edit(
+            ArrangeEdit::AddChange {
+                after_row: form.after_row,
+                key: form.key,
+                tempo_words,
+            },
+            Some(form.after_row + 1),
+        )
+    }
+
+    /// Accept in an entry's tempo dialog: what changed, written as one
+    /// step. The dialog stays open until the song takes it, so a refused
+    /// value can be corrected.
+    fn accept_entry_tempo(&mut self) -> Option<ArrangeRequest> {
+        let Some(ArrangeDialog::EntryTempo(dialog)) = self.dialog.as_ref() else {
+            return None;
+        };
+        if dialog.plays == TempoPlays::Section && !dialog.section_has_tempo() {
+            return say_problem("Type Section Tempo.");
+        }
+        let (section_tempo, entry_tempo): (Option<SectionTempoWrite>, Option<TempoChoice>) =
+            match dialog.changes() {
+                Ok(changes) => changes,
+                Err(problem) => return say_problem(&problem),
+            };
+        self.row = dialog.row;
+        self.column = ArrangeColumn::Tempo;
+        if section_tempo.is_none() && entry_tempo.is_none() {
+            self.dialog = None;
+            return None;
+        }
+        edit(
+            ArrangeEdit::EntryTempos {
+                entry: dialog.entry,
+                section_name: dialog.section_name.clone(),
+                section_tempo,
+                entry_tempo,
+            },
+            None,
+        )
+    }
+
+    /// Enter on a key in the grid: it goes on the line the grid was opened
+    /// from.
+    fn entry_key_picked(dialog: &mut EntryKeyDialog, picked: Key) -> EntryKeyOutcome {
+        match (dialog.focus, dialog.section_key) {
+            // A key of either mode: Accept moves the section to it.
+            (EntryKeyRow::SectionKey, Some(_)) => {
+                dialog.section_key = Some(picked);
+                EntryKeyOutcome::Stay
+            }
+            (EntryKeyRow::SectionKey, None) => EntryKeyOutcome::Stay,
+            (EntryKeyRow::EntryKey, _) => {
+                dialog.entry_key = Some(picked);
+                EntryKeyOutcome::Stay
+            }
+            // The grid opens only from the two key lines.
+            (EntryKeyRow::Plays | EntryKeyRow::Accept | EntryKeyRow::Cancel, _) => {
+                EntryKeyOutcome::Stay
+            }
+        }
+    }
+
+    /// Accept in an entry's key dialog: what changed, written as one step.
+    /// Any key may be chosen, major or minor: a Section Key of the other mode
+    /// moves the section's notes and numerals to the new scale, and an Entry
+    /// Key of the other mode plays the one section in it (Song Notation,
+    /// section 5). The dialog stays open until the song takes it, so a
+    /// refused value can be corrected.
+    fn accept_entry_key(&mut self) -> Option<ArrangeRequest> {
+        let Some(ArrangeDialog::EntryKey(dialog)) = self.dialog.as_ref() else {
+            return None;
+        };
+        if dialog.plays == KeyPlays::Entry && dialog.entry_key.is_none() {
+            return say_problem("Select Entry Key.");
+        }
+        let (section_key, entry_choice): (Option<Key>, Option<EntryKeyChoice>) = dialog.changes();
+        self.row = dialog.row;
+        self.column = ArrangeColumn::Key;
+        if section_key.is_none() && entry_choice.is_none() {
+            self.dialog = None;
+            return None;
+        }
+        edit(
+            ArrangeEdit::EntryKeys {
+                entry: dialog.entry,
+                section_name: dialog.section_name.clone(),
+                section_key,
+                entry_choice,
+            },
+            None,
+        )
+    }
+
+    /// Called by the session when `edit` was kept: the dialog has done its
+    /// work and closes.
+    pub fn edit_kept(&mut self, _kept: &ArrangeEdit) {
+        self.dialog = None;
     }
 
     /// Enter in the section form: a new section, or an existing one's
     /// settings.
     fn confirm_section_form(&mut self, form: NewSectionForm) -> Option<ArrangeRequest> {
-        let meter: Result<TimeSignature, String> = form.meter.meter();
+        let meter: Result<(WrittenMeter, Vec<TimeSignature>), String> =
+            form.meter.meter().and_then(|first: WrittenMeter| {
+                then_meters_of(form.then_meters.text(), first.sign).map(|more| (first, more))
+            });
         let tempo: Result<Option<String>, String> = match &form.editing {
             // Left as it opened: the tempo as written.
             Some(edited) if form.tempo.text() == edited.tempo_text => {
@@ -1154,7 +2201,7 @@ impl ArrangeEditor {
             _ => tempo_words_from_typed(form.tempo.text()).map(Some),
         };
         match (meter, tempo) {
-            (Ok(meter), Ok(tempo_words)) if form.editing.is_some() => {
+            (Ok((meter, meter_more)), Ok(tempo_words)) if form.editing.is_some() => {
                 let section_name: String = form
                     .editing
                     .as_ref()
@@ -1162,6 +2209,7 @@ impl ArrangeEditor {
                 let section: NewSection = NewSection {
                     name: form.name.text().to_string(),
                     meter,
+                    meter_more,
                     // `None`: the section writes no key of its own.
                     key: form.key.map(KeyChoice::key),
                     tempo_words,
@@ -1178,11 +2226,23 @@ impl ArrangeEditor {
                     None,
                 )
             }
-            (Ok(meter), Ok(tempo_words)) => {
+            (Ok((meter, meter_more)), Ok(tempo_words)) => {
                 let after_row: usize = form.after_row;
+                let Some(bar_count) = form
+                    .bars
+                    .text()
+                    .trim()
+                    .parse::<u32>()
+                    .ok()
+                    .filter(|bars: &u32| *bars >= 1)
+                else {
+                    self.dialog = Some(ArrangeDialog::NewSection(form));
+                    return say_problem("Bars: type a whole number, 1 or more.");
+                };
                 let section: NewSection = NewSection {
                     name: form.name.text().to_string(),
                     meter,
+                    meter_more,
                     // A section with a pitched line writes its own
                     // key (Song Notation, section 5): left as the
                     // composition's, it is written as the key in force
@@ -1199,7 +2259,11 @@ impl ArrangeEditor {
                 // name can be corrected.
                 self.dialog = Some(ArrangeDialog::NewSection(form));
                 edit(
-                    ArrangeEdit::NewSection { after_row, section },
+                    ArrangeEdit::NewSection {
+                        after_row,
+                        section,
+                        bar_count,
+                    },
                     Some(after_row + 1),
                 )
             }
@@ -1214,9 +2278,11 @@ impl ArrangeEditor {
     fn confirm(&mut self, context: &ArrangeContext<'_>) -> Option<ArrangeRequest> {
         let dialog: ArrangeDialog = self.dialog.take()?;
         match dialog {
-            ArrangeDialog::ConfirmDeleteSection { section_name, .. } => {
-                edit(ArrangeEdit::DeleteSection { section_name }, None)
-            }
+            ArrangeDialog::ConfirmDeleteSection {
+                section_name,
+                button: DeleteButton::Delete,
+                ..
+            } => edit(ArrangeEdit::DeleteSection { section_name }, None),
             ArrangeDialog::Rename {
                 section_name,
                 field,
@@ -1227,16 +2293,23 @@ impl ArrangeEditor {
                 },
                 None,
             ),
-            ArrangeDialog::OtherModeSection {
-                entry, key, field, ..
+            // The copy goes in the sections list, just after the original;
+            // the cursor follows it there.
+            ArrangeDialog::CopySection {
+                section_name,
+                field,
             } => edit(
-                ArrangeEdit::SectionInOtherMode {
-                    entry,
+                ArrangeEdit::CopySection {
+                    section_name,
                     new_name: field.text().to_string(),
-                    key,
                 },
-                None,
+                Some(self.row + 1),
             ),
+            // Enter on Cancel closes the delete question with nothing deleted.
+            ArrangeDialog::ConfirmDeleteSection {
+                button: DeleteButton::Cancel,
+                ..
+            } => None,
             ArrangeDialog::Tempo { place, field } => match tempo_words_from_typed(field.text()) {
                 Ok(words) => self.cell_edit(place, CellValue::Tempo(Some(words)), context),
                 Err(problem) => {
@@ -1244,6 +2317,15 @@ impl ArrangeEditor {
                     say_problem(&format!("{problem}."))
                 }
             },
+            // The Accept button.
+            ArrangeDialog::EntryKey(dialog) => {
+                self.dialog = Some(ArrangeDialog::EntryKey(dialog));
+                self.accept_entry_key()
+            }
+            ArrangeDialog::EntryTempo(dialog) => {
+                self.dialog = Some(ArrangeDialog::EntryTempo(dialog));
+                self.accept_entry_tempo()
+            }
             ArrangeDialog::Key { place, choice, .. } => {
                 self.cell_edit(place, CellValue::Key(Some(choice.key())), context)
             }
@@ -1258,15 +2340,30 @@ impl ArrangeEditor {
                 after_row,
                 names,
                 chosen,
-            } => {
-                let section_name: String = names.get(chosen)?.clone();
-                edit(
-                    ArrangeEdit::AddEntry {
+            } => match chosen.checked_sub(1) {
+                // Choice 0: the change line's own form.
+                None => {
+                    self.dialog = Some(ArrangeDialog::NewChange(ChangeLineForm::new(
                         after_row,
-                        section_name,
-                    },
-                    Some(after_row + 1),
-                )
+                        context.key_at(after_row),
+                    )));
+                    None
+                }
+                Some(section) => {
+                    let section_name: String = names.get(section)?.clone();
+                    edit(
+                        ArrangeEdit::AddEntry {
+                            after_row,
+                            section_name,
+                        },
+                        Some(after_row + 1),
+                    )
+                }
+            },
+            // Its own keys handle Enter.
+            ArrangeDialog::NewChange(form) => {
+                self.dialog = Some(ArrangeDialog::NewChange(form));
+                self.accept_change_line()
             }
             ArrangeDialog::NewSection(form) => self.confirm_section_form(form),
         }
@@ -1284,31 +2381,14 @@ impl ArrangeEditor {
         self.column = column;
         let written: &ArrangeRow = context.rows.get(row)?;
         match value {
-            // An entry given a key of the other mode needs a section of its
-            // own: ask for its name.
-            CellValue::Key(Some(key))
-                if let ArrangeRow::Entry(entry) = written
-                    && let Some(section_key) = context
-                        .entry_view(entry.entry_index)
-                        .and_then(|view: &EntryView| view.section_key)
-                    && section_key.mode() != key.mode() =>
-            {
-                self.dialog = Some(ArrangeDialog::OtherModeSection {
-                    entry: entry.entry_index,
-                    section_name: entry.section_name.clone(),
-                    section_key,
-                    key,
-                    field: TextField::new(&format!("{} ({key})", entry.section_name)),
-                });
-                None
-            }
             CellValue::Key(key) => Self::write_key(written, key),
             CellValue::Tempo(words) => Self::write_tempo(written, words),
             CellValue::Meter(meter) => match written {
                 ArrangeRow::Start(_) => edit(ArrangeEdit::StartMeter(meter), None),
-                ArrangeRow::Entry(entry) => edit(
+                ArrangeRow::Entry(EntryRow { section_name, .. })
+                | ArrangeRow::Section(SectionRow { section_name, .. }) => edit(
                     ArrangeEdit::SectionMeter {
-                        section_name: entry.section_name.clone(),
+                        section_name: section_name.clone(),
                         meter,
                     },
                     None,
@@ -1317,6 +2397,100 @@ impl ArrangeEditor {
                     "The meter belongs to each section; a change line cannot change it.",
                 ),
             },
+        }
+    }
+
+    /// A click on the change line's Key opens the key grid; on its Tempo,
+    /// the cursor goes there.
+    fn click_change_line(
+        &mut self,
+        row: ChangeLineRow,
+        context: &ArrangeContext<'_>,
+    ) -> Option<ArrangeRequest> {
+        if let Some(ArrangeDialog::NewChange(form)) = self.dialog.as_mut() {
+            form.focus = row;
+            form.grid = None;
+            if row == ChangeLineRow::Key {
+                return self.dialog_key(ArrangeKey::Enter, context);
+            }
+        }
+        None
+    }
+
+    /// A click in an entry's tempo dialog: a radio button is selected at
+    /// once (`section` only while the section has a tempo); a field takes
+    /// the cursor.
+    fn click_entry_tempo(&mut self, target: ArrangeTarget) {
+        let Some(ArrangeDialog::EntryTempo(dialog)) = self.dialog.as_mut() else {
+            return;
+        };
+        match target {
+            ArrangeTarget::TempoPlays(plays)
+                if plays != TempoPlays::Section || dialog.section_has_tempo() =>
+            {
+                dialog.focus = EntryTempoRow::Plays;
+                dialog.plays = plays;
+                dialog.plays_cursor = plays;
+            }
+            ArrangeTarget::TempoField(row) => dialog.focus = row,
+            _ => {}
+        }
+    }
+
+    /// A click in an entry's key dialog: the cursor goes where it landed,
+    /// and it acts as Enter there.
+    fn click_entry_key(
+        &mut self,
+        place: impl FnOnce(&mut EntryKeyDialog),
+        context: &ArrangeContext<'_>,
+    ) -> Option<ArrangeRequest> {
+        if let Some(ArrangeDialog::EntryKey(dialog)) = self.dialog.as_mut() {
+            place(dialog);
+        }
+        self.dialog_key(ArrangeKey::Enter, context)
+    }
+
+    /// A click on a key in the key grid: the key picker's choice, written
+    /// at once.
+    fn click_key(
+        &mut self,
+        choice: KeyChoice,
+        context: &ArrangeContext<'_>,
+    ) -> Option<ArrangeRequest> {
+        match self.dialog.as_mut()? {
+            ArrangeDialog::Key { choice: chosen, .. } => {
+                *chosen = choice;
+                self.confirm(context)
+            }
+            // The key goes to the line being chosen for; with the grid only
+            // shown, to the Section Key on its line, else to the Entry Key.
+            ArrangeDialog::EntryKey(_) => self.click_entry_key(
+                |dialog: &mut EntryKeyDialog| {
+                    if dialog.grid.is_none() && dialog.focus != EntryKeyRow::SectionKey {
+                        dialog.focus = EntryKeyRow::EntryKey;
+                    }
+                    dialog.grid = Some(choice);
+                },
+                context,
+            ),
+            // A click on a key puts it on the change line's Key line.
+            ArrangeDialog::NewChange(form) => {
+                form.key = Some(choice.key());
+                form.focus = ChangeLineRow::Key;
+                form.grid = None;
+                None
+            }
+            ArrangeDialog::NewSection(form) => {
+                form.key = Some(choice);
+                form.field = FormField::Key;
+                // Opened to choose the key alone: the click writes it.
+                if form.key_only {
+                    form.grid = None;
+                    return self.confirm(context);
+                }
+                None
+            }
+            _ => None,
         }
     }
 
@@ -1349,21 +2523,19 @@ impl ArrangeEditor {
             }
             ArrangeTarget::KeyChoice { fifths, minor } => {
                 let mode: Mode = if minor { Mode::Minor } else { Mode::Major };
-                let choice: KeyChoice = KeyChoice { fifths, mode };
-                match self.dialog.as_mut()? {
-                    ArrangeDialog::Key { choice: chosen, .. } => {
-                        *chosen = choice;
-                        self.confirm(context)
-                    }
-                    ArrangeDialog::NewSection(form) => {
-                        form.key = Some(choice);
-                        form.field = FormField::Key;
-                        None
-                    }
-                    _ => None,
-                }
+                self.click_key(KeyChoice { fifths, mode }, context)
             }
-            ArrangeTarget::UseSectionKeyDefault => self.click_use_section_key_default(context),
+            ArrangeTarget::TempoPlays(_) | ArrangeTarget::TempoField(_) => {
+                self.click_entry_tempo(target);
+                None
+            }
+            ArrangeTarget::ChangeLineField(row) => self.click_change_line(row, context),
+            ArrangeTarget::KeyPlays(plays) => self.click_entry_key(
+                |dialog: &mut EntryKeyDialog| choose_plays(dialog, plays),
+                context,
+            ),
+            ArrangeTarget::EntryKeyRow => self.click_entry_key(focus_entry_key, context),
+            ArrangeTarget::SectionKeyRow => self.click_entry_key(focus_section_key, context),
             ArrangeTarget::NoKey => match self.dialog.as_mut()? {
                 ArrangeDialog::Key {
                     can_clear: true,
@@ -1384,10 +2556,12 @@ impl ArrangeEditor {
             ArrangeTarget::MeterPreset {
                 pulses_per_bar,
                 pulses_per_whole_note,
+                sign,
             } => {
                 let choice: MeterChoice = MeterChoice {
                     pulses_per_bar,
                     pulses_per_whole_note,
+                    sign,
                 };
                 match self.dialog.as_mut()? {
                     ArrangeDialog::Meter { choice: chosen, .. } => {
@@ -1430,11 +2604,46 @@ impl ArrangeEditor {
     }
 }
 
+/// A click on a radio button of the Plays row: chosen at once (Enter on
+/// Plays, which follows the click, does nothing).
+fn choose_plays(dialog: &mut EntryKeyDialog, plays: KeyPlays) {
+    if plays != KeyPlays::Section || dialog.section_key.is_some() {
+        dialog.focus = EntryKeyRow::Plays;
+        dialog.plays = plays;
+        dialog.plays_cursor = plays;
+        dialog.grid = None;
+    }
+}
+
+/// A click on the Entry Key row: the cursor goes there.
+fn focus_entry_key(dialog: &mut EntryKeyDialog) {
+    dialog.focus = EntryKeyRow::EntryKey;
+    dialog.grid = None;
+}
+
+/// A click on the Section Key row: the cursor goes there, unless the
+/// section has no key of its own.
+fn focus_section_key(dialog: &mut EntryKeyDialog) {
+    if dialog.section_key.is_some() {
+        dialog.focus = EntryKeyRow::SectionKey;
+        dialog.grid = None;
+    }
+}
+
+/// What a key in an entry's key dialog leads to.
+enum EntryKeyOutcome {
+    /// The dialog stays open; nothing is written.
+    Stay,
+    /// Closed, nothing written (Cancel, Esc).
+    Close,
+    Accept,
+}
+
 /// A value a dialog gives for a cell.
 enum CellValue {
     Key(Option<Key>),
     Tempo(Option<String>),
-    Meter(TimeSignature),
+    Meter(WrittenMeter),
 }
 
 fn start_choice(key_there: Option<Key>) -> KeyChoice {
@@ -1484,27 +2693,64 @@ fn edit_field(field: &mut TextField, key: ArrangeKey) {
     }
 }
 
+/// The meters typed after the first (`3/4 5/4`), which the bars take in
+/// turn after it; none when nothing is typed.
+///
+/// # Errors
+///
+/// When a word is not a meter in figures, or the first meter is written as
+/// C or ¢: a pattern is written in numbers.
+fn then_meters_of(typed: &str, first_sign: MeterSign) -> Result<Vec<TimeSignature>, String> {
+    let meters: Vec<TimeSignature> = typed
+        .split_whitespace()
+        .map(|word: &str| {
+            if is_meter_figures(word) {
+                parse_meter(word).map_err(|why| format!("Then, in turn: {word}: {why}"))
+            } else {
+                Err(format!(
+                    "Then, in turn: \"{word}\" is not a meter. Type meters such as 3/4 5/4"
+                ))
+            }
+        })
+        .collect::<Result<_, String>>()?;
+    if !meters.is_empty() && first_sign != MeterSign::Numbers {
+        return Err(String::from(
+            "A meter pattern is written in numbers: choose 4/4 or 2/2, not C or cut time",
+        ));
+    }
+    Ok(meters)
+}
+
 fn form_key(form: &mut NewSectionForm, key: ArrangeKey) {
-    let place: usize = FORM_FIELDS
+    // A section's settings do not change its bars, so there the Bars field
+    // is passed over.
+    let shown: Vec<FormField> = FORM_FIELDS
+        .iter()
+        .copied()
+        .filter(|field: &FormField| *field != FormField::Bars || form.editing.is_none())
+        .collect();
+    let place: usize = shown
         .iter()
         .position(|field: &FormField| *field == form.field)
         .unwrap_or(0);
     let step_field = |delta: isize| -> FormField {
         place
             .checked_add_signed(delta)
-            .and_then(|next: usize| FORM_FIELDS.get(next))
+            .and_then(|next: usize| shown.get(next))
             .copied()
-            .unwrap_or(FORM_FIELDS[place])
+            .unwrap_or(shown[place])
     };
     match key {
         ArrangeKey::Up => form.field = step_field(-1),
         ArrangeKey::Down => form.field = step_field(1),
         ArrangeKey::NextField => {
-            form.field = FORM_FIELDS[(place + 1) % FORM_FIELDS.len()];
+            form.field = shown[(place + 1) % shown.len()];
         }
         _ => match form.field {
             FormField::Name => edit_field(&mut form.name, key),
+            FormField::Bars => edit_field(&mut form.bars, key),
             FormField::Tempo => edit_field(&mut form.tempo, key),
+            FormField::ThenMeters => edit_field(&mut form.then_meters, key),
             FormField::Meter => match key {
                 ArrangeKey::Left => form.meter.lower(-1),
                 ArrangeKey::Right => form.meter.lower(1),
@@ -1512,18 +2758,64 @@ fn form_key(form: &mut NewSectionForm, key: ArrangeKey) {
                 ArrangeKey::Minus => form.meter.upper(-1),
                 _ => {}
             },
-            FormField::Key => match key {
-                ArrangeKey::Left | ArrangeKey::Right => {
-                    let mut choice: KeyChoice =
-                        form.key.unwrap_or_else(|| start_choice(form.key_there));
-                    choice.step(if key == ArrangeKey::Left { -1 } else { 1 });
-                    form.key = Some(choice);
+            // The key is chosen in the key grid (Enter opens it).
+            FormField::Key => {
+                if matches!(key, ArrangeKey::Delete | ArrangeKey::Backspace) {
+                    form.key = None;
                 }
-                ArrangeKey::Delete | ArrangeKey::Backspace => form.key = None,
-                _ => {}
-            },
-            FormField::CountIn => {}
+            }
+            // Accept and Cancel sit side by side.
+            FormField::Accept if key == ArrangeKey::Right => form.field = FormField::Cancel,
+            FormField::Cancel if key == ArrangeKey::Left => form.field = FormField::Accept,
+            FormField::CountIn | FormField::Accept | FormField::Cancel => {}
         },
+    }
+}
+
+/// What Enter or Esc does in the section form: the key grid takes them
+/// while it is open; Enter on Key opens it; Enter on Cancel, or Esc,
+/// closes the form; Enter elsewhere accepts it.
+enum FormOutcome {
+    Stay,
+    Close,
+    Accept,
+}
+
+/// Enter or Esc in the section form, and every key while its key grid is
+/// open: ← → along the row, ↑ to major and ↓ to minor, Enter puts the key
+/// in the field, Esc goes back to the field without it.
+fn form_enter_or_grid(form: &mut NewSectionForm, key: ArrangeKey) -> Option<FormOutcome> {
+    if let Some(choice) = form.grid.as_mut() {
+        match key {
+            ArrangeKey::Left => choice.step_in_mode(-1),
+            ArrangeKey::Right => choice.step_in_mode(1),
+            ArrangeKey::Up => choice.move_to_mode(Mode::Major),
+            ArrangeKey::Down => choice.move_to_mode(Mode::Minor),
+            // Opened to choose the key alone, Esc closes the form and
+            // Enter writes the key.
+            ArrangeKey::Escape if form.key_only => return Some(FormOutcome::Close),
+            ArrangeKey::Escape => form.grid = None,
+            ArrangeKey::Enter => {
+                form.key = Some(*choice);
+                form.grid = None;
+                if form.key_only {
+                    return Some(FormOutcome::Accept);
+                }
+            }
+            _ => {}
+        }
+        return Some(FormOutcome::Stay);
+    }
+    match (key, form.field) {
+        (ArrangeKey::Escape, _) | (ArrangeKey::Enter, FormField::Cancel) => {
+            Some(FormOutcome::Close)
+        }
+        (ArrangeKey::Enter, FormField::Key) => {
+            form.grid = Some(form.key.unwrap_or_else(|| start_choice(form.key_there)));
+            Some(FormOutcome::Stay)
+        }
+        (ArrangeKey::Enter, _) => Some(FormOutcome::Accept),
+        _ => None,
     }
 }
 
@@ -1532,7 +2824,7 @@ fn form_key(form: &mut NewSectionForm, key: ArrangeKey) {
 pub fn meter_text(choice: MeterChoice) -> String {
     choice.meter().map_or_else(
         |_| format!("{}/{}", choice.pulses_per_bar, choice.pulses_per_whole_note),
-        meter_words,
+        WrittenMeter::words,
     )
 }
 
@@ -1557,4 +2849,36 @@ fn nearest_column(columns: &[ArrangeColumn], wanted: ArrangeColumn) -> ArrangeCo
         .copied()
         .min_by_key(|column: &ArrangeColumn| place(*column).abs_diff(place(wanted)))
         .unwrap_or(wanted)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The key the grid's arrows reach from `start`: `fifths` along the
+    /// row, then to `mode`'s row when one is given.
+    fn moved(start: &str, fifths: i8, mode: Option<Mode>) -> String {
+        let mut choice: KeyChoice = KeyChoice::of(key_from_words(start).unwrap());
+        choice.step_in_mode(fifths);
+        if let Some(mode) = mode {
+            choice.move_to_mode(mode);
+        }
+        choice.key().to_string()
+    }
+
+    #[test]
+    fn key_grid_arrows_test() {
+        // ← → along the row, a fifth at a time, in the same mode.
+        assert_eq!(moved("C major", 1, None), "G major");
+        assert_eq!(moved("C major", -1, None), "F major");
+        assert_eq!(moved("A minor", 1, None), "E minor");
+        // ↓ to the minor row, ↑ to the major row: the relative key in the
+        // same column; already on that row, it stays.
+        assert_eq!(moved("C major", 0, Some(Mode::Minor)), "A minor");
+        assert_eq!(moved("A minor", 0, Some(Mode::Major)), "C major");
+        assert_eq!(moved("C major", 0, Some(Mode::Major)), "C major");
+        // The row stops at seven flats and seven sharps.
+        assert_eq!(moved("Cb major", -1, None), "Cb major");
+        assert_eq!(moved("A# minor", 1, None), "A# minor");
+    }
 }

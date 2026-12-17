@@ -197,17 +197,14 @@ fn describe_element(element: &RhythmElement, time_signature: TimeSignature) -> S
         AccentLevel::Normal => {}
         AccentLevel::Accent => notes.push("accent"),
         AccentLevel::Marcato => notes.push("marcato"),
-        AccentLevel::Soft => notes.push("softer note"),
-        AccentLevel::Softer => notes.push("still softer note"),
+        AccentLevel::Softer => notes.push("softer note"),
+        AccentLevel::StillSofter => notes.push("still softer note"),
     }
     if marks.staccato() {
         notes.push("staccato");
     }
     if marks.legato() {
         notes.push("legato");
-    }
-    if marks.fermata() {
-        notes.push("fermata");
     }
     if element.tied_to_next() {
         notes.push("tied to the next note");

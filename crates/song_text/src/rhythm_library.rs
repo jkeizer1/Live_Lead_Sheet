@@ -220,7 +220,6 @@ fn finish_block(
                     placed.marks.accent(),
                     placed.marks.staccato(),
                     placed.marks.legato(),
-                    placed.marks.fermata(),
                 ),
                 placed.tied_to_next,
             ) {
@@ -263,7 +262,10 @@ mod tests {
         // The eighth before the barline is tied into the quarter after it.
         let tied: &RhythmElement = &entries[1].pattern().elements()[3];
         assert!(tied.tied_to_next());
-        assert_eq!(tied.start().ticks(), 17_640);
+        assert_eq!(
+            tied.start().ticks(),
+            vocabulary::ticks::TICKS_PER_WHOLE_NOTE - vocabulary::ticks::TICKS_PER_EIGHTH_NOTE
+        );
         assert_eq!(
             entries[1].pattern().elements()[4].kind(),
             ElementKind::Sounding

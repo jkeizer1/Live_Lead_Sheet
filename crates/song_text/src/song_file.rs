@@ -6,27 +6,30 @@
 //! result is the song or all the mistakes found, in line order.
 
 use vocabulary::bar_meters::BarMeters;
-use vocabulary::interval::nearest_tonic;
 use vocabulary::key::Key;
 use vocabulary::midi_values::{
     ControllerNumber, ControllerValue, NoteNumber, ProgramNumber, Velocity,
 };
+use vocabulary::modifier::{Modifier, Modifiers};
 use vocabulary::numeral_standard::NumeralStandard;
-use vocabulary::pitch::Pitch;
 use vocabulary::score_length::ScoreLength;
 use vocabulary::song::{
-    Clef, CueDefinition, CueDestination, CueMessage, Line, LineRole, Section, Song, SongError,
-    Track, TrackKind, TrackNotes, VoiceKind, VoiceLayerName, VoiceLayerNumber,
+    ChordPlace, Clef, CueDefinition, CueDestination, CueMessage, Line, LineRole, Section, Song,
+    SongError, Track, TrackKind, TrackNotes, VoiceKind, VoiceLayerName, VoiceLayerNumber,
 };
 use vocabulary::tempo::{Tempo, TempoError};
 use vocabulary::ticks::TICKS_PER_QUARTER_NOTE;
-use vocabulary::time_signature::TimeSignature;
+use vocabulary::time_signature::{MeterSign, TimeSignature};
+use vocabulary::transposition::Transposition;
 
 use crate::contents_text::{NoteReading, parse_key};
-use crate::meter_pattern::parse_meter_pattern;
+use crate::meter_mark_text::lead_bar_meters;
 use crate::parse_error::ParseError;
 use crate::song_line::{BarsText, build_line};
-use crate::text_line::{Word, keyword_rest, parse_meter, quoted_prefix, without_comment, words};
+use crate::text_line::{
+    Word, is_meter_figures, keyword_rest, parse_meter, parse_meter_with_sign, quoted_prefix,
+    without_comment, words,
+};
 
 /// A track block while it is being read.
 struct OpenTrack {
@@ -55,9 +58,6 @@ struct RawLine {
     sample_source: bool,
     /// `dynamics` written after the track's name: the line holds levels.
     dynamics: bool,
-    /// `tonic_octave n`: the octave of the tonic a pitched line's intervals
-    /// are measured from.
-    tonic_octave: Option<i8>,
     line_number: usize,
     parts: Vec<RawBarsText>,
 }
@@ -68,6 +68,19 @@ struct RawBarsText {
     text: String,
 }
 
+/// The entry commands that choose what an entry plays (Song Notation,
+/// section 5): `use_section_key_default` and `use_section_tempo_default`
+/// play the section's own settings; `use_song_key` plays the current song
+/// key.
+#[derive(Debug, Clone, Copy, Default)]
+struct SectionDefaults {
+    key: bool,
+    tempo: bool,
+    /// `use_song_key`: the current song key, the key line above the entry,
+    /// else the song's starting key.
+    song_key: bool,
+}
+
 /// A section block while it is being read.
 struct OpenSection {
     name: String,
@@ -75,10 +88,16 @@ struct OpenSection {
     count_in: bool,
     repeat_count: Option<u32>,
     key: Option<Key>,
-    /// `use_section_key_default`: on a song composition entry, play the
-    /// Section Key whatever key line stands above it. Refused anywhere else.
-    uses_section_key_default: bool,
+    /// `use_section_key_default` and `use_section_tempo_default`: on a song
+    /// composition entry, play the section's own key or tempo. Refused
+    /// anywhere else.
+    section_defaults: SectionDefaults,
     time_signature: Option<TimeSignature>,
+    /// The meters after the first of a pattern (`meter 4/4 3/4`): the bars
+    /// take the first, then these, in turn. Empty for one meter.
+    meter_pattern_rest: Vec<TimeSignature>,
+    /// `meter C` or `meter CC`: the meter drawn as C or ¢.
+    meter_sign: MeterSign,
     /// `grouping 2+2+3` written after the meter, as written: the pulses of
     /// each group.
     beat_grouping: Option<Vec<u8>>,
@@ -99,13 +118,53 @@ impl OpenSection {
             count_in: false,
             repeat_count: None,
             key: None,
-            uses_section_key_default: false,
+            section_defaults: SectionDefaults::default(),
             time_signature: None,
+            meter_pattern_rest: Vec::new(),
+            meter_sign: MeterSign::Numbers,
             beat_grouping: None,
             tempo: None,
             lines: Vec::new(),
             continuing_line: false,
             errors_at_start,
+        }
+    }
+}
+
+/// What an entry, or a key line, writes about its key (Song Notation,
+/// section 5).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum WrittenKey {
+    /// Nothing written: the key line above, else the section's own key.
+    Unwritten,
+    /// `key D major`: an override on an entry, or a key line's key.
+    Own(Key),
+    /// `use_section_key_default`: the Section Key, whatever key line is
+    /// above.
+    SectionKey,
+    /// `use_song_key`: the current song key, the key line above, else the
+    /// song's starting key.
+    SongKey,
+}
+
+impl WrittenKey {
+    fn of(key: Option<Key>, commands: SectionDefaults) -> WrittenKey {
+        match (key, commands.key, commands.song_key) {
+            (Some(key), _, _) => WrittenKey::Own(key),
+            (None, true, _) => WrittenKey::SectionKey,
+            (None, false, true) => WrittenKey::SongKey,
+            (None, false, false) => WrittenKey::Unwritten,
+        }
+    }
+
+    /// The key that overrides the section's own under `base`; `None`: the
+    /// section plays its own key.
+    fn override_under(self, base: &CompositionBase) -> Option<Key> {
+        match self {
+            WrittenKey::Own(key) => Some(key),
+            WrittenKey::SectionKey => None,
+            WrittenKey::SongKey => Some(base.key_line.unwrap_or(base.key)),
+            WrittenKey::Unwritten => base.key_line,
         }
     }
 }
@@ -116,11 +175,10 @@ struct CompositionEntry {
     name: String,
     line_number: usize,
     repeat_count: u32,
-    key: Option<Key>,
-    /// `use_section_key_default`: the Section Key, whatever key line is
-    /// above.
-    uses_section_key_default: bool,
+    key: WrittenKey,
     tempo: Option<WrittenTempo>,
+    /// `use_section_tempo_default`: the section's own tempo.
+    uses_section_tempo_default: bool,
     /// True for a `key` or `tempo` line standing between entries: it plays
     /// nothing, and every entry after it takes its values as the base.
     rebase: bool,
@@ -137,16 +195,15 @@ struct OpenComposition {
 }
 
 /// What an entry of the composition changes in the section it plays: the
-/// key and tempo, which win over the section's own.
+/// key, which wins over the section's own, and the tempo, which is the
+/// entry's own, the section's when the entry asks for it, else the current
+/// song tempo (Song Notation, section 5).
 #[derive(Default)]
 struct EntryOverrides {
     key: Option<Key>,
     tempo: Option<WrittenTempo>,
-    /// The key comes from a key line between entries, not the entry itself.
-    key_from_key_line: bool,
-    /// Where the entry is written, for a key override that is refused. Only
-    /// read when `key` is given, so the default 0 of no entry is never used.
-    line_number: usize,
+    /// `use_section_tempo_default`: play the section's own tempo.
+    uses_section_tempo: bool,
 }
 
 /// A tempo as the song file writes it. How long a beat is comes from the
@@ -155,7 +212,6 @@ struct EntryOverrides {
 #[derive(Debug, Clone)]
 enum WrittenTempo {
     BeatsPerMinute(MilliBeats),
-    BeatsPerSecond(MilliBeats),
 }
 
 /// The number of a written tempo: whole milli-beats (1000 mbeats = 1 beat)
@@ -174,16 +230,12 @@ impl WrittenTempo {
                 Tempo::from_milli_beats_per_minute(number.milli_beats, beat_length),
                 format!("{} beats/min", number.text),
             ),
-            WrittenTempo::BeatsPerSecond(number) => (
-                Tempo::from_milli_beats_per_second(number.milli_beats, beat_length),
-                format!("{} beats/s", number.text),
-            ),
         };
         result.map_err(|error| match error {
             TempoError::Zero => format!("a tempo of {written} never plays. Use more than 0"),
-            TempoError::TooFast { .. }
-            | TempoError::BeatsTooFast { .. }
-            | TempoError::BeatsPerSecondTooFast { .. } => format!("{written} is too fast"),
+            TempoError::TooFast { .. } | TempoError::BeatsTooFast { .. } => {
+                format!("{written} is too fast")
+            }
             TempoError::BeatNotWholeMilliQuarters { .. } => {
                 format!(
                     "{written} in {}/{}: {error}",
@@ -255,9 +307,30 @@ const SECTION_KEY_DEFAULT_ON_ENTRY_ONLY: &str = "use_section_key_default belongs
 /// The entry command that plays the Section Key (Song Notation, section 5).
 const USE_SECTION_KEY_DEFAULT: &str = "use_section_key_default";
 
-/// An entry plays either a key override or its Section Key, not both.
-const KEY_AND_SECTION_KEY_DEFAULT: &str = "an entry writes either a key or \
-     use_section_key_default, not both. Keep the one it should play";
+/// The entry command that plays the current song key: the key line above
+/// the entry, else the song's starting key.
+const USE_SONG_KEY: &str = "use_song_key";
+
+/// `use_song_key` is only for a song composition entry.
+const SONG_KEY_ON_ENTRY_ONLY: &str = "use_song_key belongs on a song composition entry, where \
+     it plays the current song key. Here write a key, e.g. key C major";
+
+/// The entry command that plays the section's own tempo (Song Notation,
+/// section 5).
+const USE_SECTION_TEMPO_DEFAULT: &str = "use_section_tempo_default";
+
+/// `use_section_tempo_default` is only for a song composition entry.
+const SECTION_TEMPO_DEFAULT_ON_ENTRY_ONLY: &str = "use_section_tempo_default belongs on a \
+     song composition entry, where it plays the section's own tempo. Here write a tempo, e.g. \
+     tempo 120 beats/min";
+
+/// An entry plays either its own tempo or its section's, not both.
+const TEMPO_AND_SECTION_TEMPO_DEFAULT: &str = "an entry writes either a tempo or \
+     use_section_tempo_default, not both. Keep the one it should play";
+
+/// An entry plays one key: its own, its Section Key, or the song key.
+const KEY_AND_SECTION_KEY_DEFAULT: &str = "an entry writes one of key, \
+     use_section_key_default or use_song_key, not two. Keep the one it should play";
 
 struct SongReader<'a> {
     file_name: &'a str,
@@ -265,6 +338,9 @@ struct SongReader<'a> {
     song_name: Option<(String, usize)>,
     /// The `chord_numeral_standard` line, once read.
     numeral_standard: Option<NumeralStandard>,
+    /// True once a `chord_numeral_standard` line is written, even one that
+    /// was refused, so its absence is not reported as well.
+    numeral_standard_written: bool,
     tracks: Vec<Track>,
     /// Tracks that were written but are not usable, so their lines are not
     /// also reported.
@@ -273,6 +349,8 @@ struct SongReader<'a> {
     /// The sections that play, in play order: built from the definitions
     /// when the file has been read, as the composition names them.
     sections: Vec<Section>,
+    /// Every section as composed, in the order written.
+    composed_sections: Vec<Section>,
     /// Every section as written. A section is built when the composition
     /// plays it, since its key, meter and tempo may come from what plays
     /// before it or from the entry.
@@ -299,10 +377,12 @@ pub fn parse_song(file_name: &str, text: &str) -> Result<Song, Vec<ParseError>> 
         errors: Vec::new(),
         song_name: None,
         numeral_standard: None,
+        numeral_standard_written: false,
         tracks: Vec::new(),
         failed_track_names: Vec::new(),
         track: None,
         sections: Vec::new(),
+        composed_sections: Vec::new(),
         definitions: Vec::new(),
         section: None,
         failed_section_names: Vec::new(),
@@ -366,6 +446,7 @@ impl SongReader<'_> {
 
     /// `chord_numeral_standard key_dependent`, on the line after `song`.
     fn read_numeral_standard(&mut self, rest: &str) -> Result<(), String> {
+        self.numeral_standard_written = true;
         if self.song_name.is_none() || self.track.is_some() || !self.tracks.is_empty() {
             return Err(String::from(
                 "write chord_numeral_standard on the line after song, before the first track",
@@ -547,23 +628,10 @@ impl SongReader<'_> {
                         return Err(message);
                     }
                 };
-            let (mut tonic_octave, bars_text): (Option<i8>, &str) =
-                match read_tonic_octave(bars_text) {
-                    Ok(read) => read,
-                    Err(message) => {
-                        section.continuing_line = false;
-                        return Err(message);
-                    }
-                };
-            let (sample_source, mut bars_text): (bool, &str) = read_sample_source(bars_text);
-            if tonic_octave.is_none() {
-                (tonic_octave, bars_text) = match read_tonic_octave(bars_text) {
-                    Ok(read) => read,
-                    Err(message) => {
-                        section.continuing_line = false;
-                        return Err(message);
-                    }
-                };
+            let (sample_source, bars_text): (bool, &str) = read_sample_source(bars_text);
+            if let Err(message) = refuse_tonic_octave(bars_text) {
+                section.continuing_line = false;
+                return Err(message);
             }
             let (dynamics, bars_text): (bool, &str) = read_dynamics(bars_text);
             // The bars may all be on the lines below, so a bare name is fine.
@@ -580,7 +648,6 @@ impl SongReader<'_> {
                 voice_layer,
                 sample_source,
                 dynamics,
-                tonic_octave,
                 line_number,
                 parts,
             });
@@ -617,11 +684,24 @@ impl SongReader<'_> {
             self.failed_section_names.push(open.name);
             return;
         }
-        if open.uses_section_key_default {
+        if open.section_defaults.key {
             self.failed_section_names.push(open.name.clone());
             self.report(
                 open.line_number,
                 String::from(SECTION_KEY_DEFAULT_ON_ENTRY_ONLY),
+            );
+            return;
+        }
+        if open.section_defaults.song_key {
+            self.failed_section_names.push(open.name.clone());
+            self.report(open.line_number, String::from(SONG_KEY_ON_ENTRY_ONLY));
+            return;
+        }
+        if open.section_defaults.tempo {
+            self.failed_section_names.push(open.name.clone());
+            self.report(
+                open.line_number,
+                String::from(SECTION_TEMPO_DEFAULT_ON_ENTRY_ONLY),
             );
             return;
         }
@@ -679,44 +759,37 @@ impl SongReader<'_> {
         repeat_count: u32,
         overrides: &EntryOverrides,
         base: &CompositionBase,
+        numeral_standard: NumeralStandard,
     ) -> Option<Section> {
         let errors_before: usize = self.errors.len();
-        // The entry's tempo wins over the section's own.
-        let written_tempo: Option<&WrittenTempo> = overrides.tempo.as_ref().or(open.tempo.as_ref());
-        let Ok(pattern) = self.meter_pattern_of(open) else {
+        // The entry's own tempo; else the section's, when the entry asks for
+        // it; else (None) the current song tempo.
+        let written_tempo: Option<&WrittenTempo> =
+            overrides
+                .tempo
+                .as_ref()
+                .or(if overrides.uses_section_tempo {
+                    open.tempo.as_ref()
+                } else {
+                    None
+                });
+        let Some(section_meter) = open.time_signature else {
+            // A section never takes its meter from what plays before it, so
+            // it can be edited without knowing the order of play.
+            self.report(
+                open.line_number,
+                format!(
+                    "section \"{}\" has no meter. Add meter 4/4 (or the meter you want)",
+                    open.name
+                ),
+            );
             return None;
         };
-        let bar_meters: BarMeters = match (pattern, open.time_signature) {
-            (Some(_), Some(_)) => {
-                self.report(
-                    open.line_number,
-                    format!(
-                        "section \"{}\" writes a meter and also has a meter_control line. A \
-                         section has one or the other: remove the meter, or the meter_control \
-                         line",
-                        open.name
-                    ),
-                );
-                return None;
-            }
-            (Some(pattern), None) => pattern,
-            (None, Some(time_signature)) => BarMeters::uniform(time_signature),
-            (None, None) => {
-                // A section never takes its meter from what plays before it,
-                // so it can be edited without knowing the order of play.
-                self.report(
-                    open.line_number,
-                    format!(
-                        "section \"{}\" has no meter. Add meter 4/4 (or the meter you want), \
-                         or a meter_control line",
-                        open.name
-                    ),
-                );
-                return None;
-            }
+        let Ok(bar_meters) = self.bar_meters_of(open, section_meter) else {
+            return None;
         };
-        // Every meter of a section has the same beat, so the first bar's
-        // meter gives the beat of the section's tempo.
+        // The section's tempo counts the beat of its first meter in every
+        // bar, whatever meter marks follow.
         let time_signature: TimeSignature = bar_meters.first();
         let tempo: Tempo = match written_tempo {
             Some(written) => match written.to_tempo(time_signature) {
@@ -744,59 +817,36 @@ impl SongReader<'_> {
                 }
             },
         };
-        // A pitched line's intervals are measured from the section's own
-        // key; a count-in has no harmony and needs none.
+        // Every section but the count-in is composed in a key of its own;
+        // the count-in takes the song's (Song Notation, section 5).
         if open.key.is_none() && !open.count_in {
-            let pitched: Option<&RawLine> = open.lines.iter().find(|raw: &&RawLine| {
-                self.track_notes(&raw.track_name) == Some(TrackNotes::Pitched)
-            });
-            if let Some(raw) = pitched {
-                self.report(
-                    open.line_number,
-                    format!(
-                        "section \"{}\" has a line on track \"{}\", whose notes are pitched, and \
-                         no key of its own. Add its key, e.g. key C major: its notes and chords \
-                         are measured from the key's tonic",
-                        open.name, raw.track_name
-                    ),
-                );
-                return None;
-            }
-        }
-        // An override changes the tonic only, so a major section stays major.
-        if let (Some(over), Some(own)) = (overrides.key, open.key)
-            && over.mode() != own.mode()
-        {
-            let message: String = if overrides.key_from_key_line {
+            self.report(
+                open.line_number,
                 format!(
-                    "\"{}\" is in {own}, and the key line above it overrides it with {over}. An \
-                     override keeps major or minor: write use_section_key_default on this entry to play \
-                     {own}, or give it a {} key, e.g. \"{}\"  key {} {}",
-                    open.name,
-                    own.mode().text(),
-                    open.name,
-                    over.tonic(),
-                    own.mode().text()
-                )
-            } else {
-                format!(
-                    "\"{}\" is in {own}. Its key override must be {} too, e.g. {} {}",
-                    open.name,
-                    own.mode().text(),
-                    over.tonic(),
-                    own.mode().text()
-                )
-            };
-            self.report(overrides.line_number, message);
+                    "section \"{}\" has no key. Add its key, e.g. key C major: every section \
+                     but the count-in has one",
+                    open.name
+                ),
+            );
             return None;
         }
-        // A count-in section needs no key, so it does not take the song's.
-        let key: Option<Key> = if open.count_in {
-            overrides.key.or(open.key)
-        } else {
-            Some(overrides.key.or(open.key).unwrap_or(base.key))
-        };
-        let lines: Vec<Line> = self.build_lines(open, &bar_meters, key, open.key);
+        if open.key.is_some() && open.count_in {
+            self.report(
+                open.line_number,
+                format!(
+                    "section \"{}\" is the count-in, which takes the song's key. Remove its key",
+                    open.name
+                ),
+            );
+            return None;
+        }
+        // The count-in has no key of its own and takes the song's. An
+        // override may be major or minor, whatever the section's own mode
+        // (Song Notation, section 5).
+        let key: Key = overrides.key.or(open.key).unwrap_or(base.key);
+        let own_key: Key = open.key.unwrap_or(key);
+        let lines: Vec<Line> =
+            self.build_lines(open, &bar_meters, (key, own_key), numeral_standard);
         if self.errors.len() > errors_before {
             return None;
         }
@@ -806,7 +856,7 @@ impl SongReader<'_> {
             &open.name,
             open.count_in,
             repeat_count,
-            key,
+            Some(key),
             bar_meters.clone(),
             tempo,
             lines,
@@ -815,7 +865,11 @@ impl SongReader<'_> {
             Some(group_pulses) => section.with_beat_grouping(group_pulses),
             None => Ok(section),
         })
-        .map(|section: Section| section.with_own_key(open.key));
+        .map(|section: Section| {
+            section
+                .with_own_key(open.key)
+                .with_meter_sign(open.meter_sign)
+        });
         match built {
             Ok(section) => Some(section),
             Err(error) => {
@@ -866,8 +920,14 @@ impl SongReader<'_> {
         if !line.starts_with('"') {
             if composition.entries.is_empty() {
                 read_composition_start(&mut composition.start, line)?;
-                if composition.start.uses_section_key_default {
+                if composition.start.section_defaults.key {
                     return Err(String::from(SECTION_KEY_DEFAULT_ON_ENTRY_ONLY));
+                }
+                if composition.start.section_defaults.song_key {
+                    return Err(String::from(SONG_KEY_ON_ENTRY_ONLY));
+                }
+                if composition.start.section_defaults.tempo {
+                    return Err(String::from(SECTION_TEMPO_DEFAULT_ON_ENTRY_ONLY));
                 }
                 return Ok(());
             }
@@ -880,16 +940,24 @@ impl SongReader<'_> {
                     "the meter cannot change in song_composition. Write the meter on a section",
                 ));
             }
-            if written.uses_section_key_default {
+            if written.section_defaults.key {
                 return Err(String::from(SECTION_KEY_DEFAULT_ON_ENTRY_ONLY));
+            }
+            if written.section_defaults.song_key {
+                return Err(String::from(SONG_KEY_ON_ENTRY_ONLY));
+            }
+            if written.section_defaults.tempo {
+                return Err(String::from(SECTION_TEMPO_DEFAULT_ON_ENTRY_ONLY));
             }
             composition.entries.push(CompositionEntry {
                 name: String::new(),
                 line_number,
                 repeat_count: 1,
-                key: written.key,
-                uses_section_key_default: false,
+                // A key line: its key, or nothing (the commands are refused
+                // above).
+                key: written.key.map_or(WrittenKey::Unwritten, WrittenKey::Own),
                 tempo: written.tempo,
+                uses_section_tempo_default: false,
                 rebase: true,
             });
             return Ok(());
@@ -916,9 +984,9 @@ impl SongReader<'_> {
             name: name.to_string(),
             line_number,
             repeat_count: written.repeat_count.unwrap_or(1),
-            key: written.key,
-            uses_section_key_default: written.uses_section_key_default,
+            key: WrittenKey::of(written.key, written.section_defaults),
             tempo: written.tempo,
+            uses_section_tempo_default: written.section_defaults.tempo,
             rebase: false,
         });
         Ok(())
@@ -943,6 +1011,16 @@ impl SongReader<'_> {
     /// reporting what is missing or wrong.
     fn starting_values_of(&mut self, composition: &OpenComposition) -> Option<CompositionBase> {
         let start: &OpenSection = &composition.start;
+        if !start.meter_pattern_rest.is_empty() {
+            self.report(
+                composition.line_number,
+                String::from(
+                    "song_composition starts in one meter, e.g. meter 4/4. Write a meter pattern \
+                     on a section",
+                ),
+            );
+            return None;
+        }
         let (Some(key), Some(time_signature), Some(written_tempo)) =
             (start.key, start.time_signature, start.tempo.clone())
         else {
@@ -977,7 +1055,7 @@ impl SongReader<'_> {
     /// definition with the key and tempo the entry gives, else its own, else
     /// the composition's current ones. A definition no entry plays is checked once, as
     /// written, against the composition's starting key, meter and tempo.
-    fn build_composition(&mut self, song_line: usize) {
+    fn build_composition(&mut self, song_line: usize, numeral_standard: NumeralStandard) {
         let Some(composition) = self.composition.take() else {
             self.report(
                 song_line,
@@ -1000,7 +1078,6 @@ impl SongReader<'_> {
         };
         let definitions: Vec<OpenSection> = std::mem::take(&mut self.definitions);
         let mut base: CompositionBase = starting.clone();
-        let mut played_names: Vec<String> = Vec::new();
         let mut failed_names: Vec<String> = Vec::new();
         for entry in &composition.entries {
             if entry.rebase {
@@ -1027,48 +1104,34 @@ impl SongReader<'_> {
             if failed_names.contains(&entry.name) {
                 continue;
             }
-            // The entry's own override, else (unless it plays its section's
-            // key) the key line above it.
-            let key_from_key_line: bool =
-                entry.key.is_none() && !entry.uses_section_key_default && base.key_line.is_some();
             let overrides: EntryOverrides = EntryOverrides {
-                key: if entry.uses_section_key_default {
-                    None
-                } else {
-                    entry.key.or(base.key_line)
-                },
+                key: entry.key.override_under(&base),
                 tempo: entry.tempo.clone(),
-                key_from_key_line,
-                line_number: entry.line_number,
+                uses_section_tempo: entry.uses_section_tempo_default,
             };
             // repeat 0 leaves the entry out, as if commented out: it is
             // checked where it stands, but does not play or change anything.
             if entry.repeat_count == 0 {
                 if self
-                    .build_section(definition, 1, &overrides, &base)
-                    .is_some()
+                    .build_section(definition, 1, &overrides, &base, numeral_standard)
+                    .is_none()
                 {
-                    played_names.push(entry.name.clone());
-                } else {
                     failed_names.push(entry.name.clone());
                 }
                 continue;
             }
-            match self.build_section(definition, entry.repeat_count, &overrides, &base) {
-                Some(section) => {
-                    self.sections.push(section);
-                    played_names.push(entry.name.clone());
-                }
+            match self.build_section(
+                definition,
+                entry.repeat_count,
+                &overrides,
+                &base,
+                numeral_standard,
+            ) {
+                Some(section) => self.sections.push(section),
                 None => failed_names.push(entry.name.clone()),
             }
         }
-        for definition in &definitions {
-            if played_names.contains(&definition.name) || failed_names.contains(&definition.name) {
-                continue;
-            }
-            // Not played: still checked, so a mistake is found when written.
-            let _ = self.build_section(definition, 1, &EntryOverrides::default(), &starting);
-        }
+        self.keep_composed_sections(&definitions, &failed_names, &starting, numeral_standard);
         if self.errors.is_empty() && self.sections.is_empty() {
             let message: &str = if composition.entries.is_empty() {
                 "song_composition lists no sections. Name the sections that play, e.g. \"Verse\""
@@ -1080,10 +1143,50 @@ impl SongReader<'_> {
         }
     }
 
+    /// Keeps every section as composed: its own key, its own tempo if it
+    /// writes one (else the composition's first), as the editor shows it. A
+    /// section no entry plays is checked here, so a mistake in it is found
+    /// when written. Then each section that plays is given what its entry
+    /// changed from the section as composed: its modifiers.
+    fn keep_composed_sections(
+        &mut self,
+        definitions: &[OpenSection],
+        failed_names: &[String],
+        starting: &CompositionBase,
+        numeral_standard: NumeralStandard,
+    ) {
+        let composed_overrides: EntryOverrides = EntryOverrides {
+            uses_section_tempo: true,
+            ..EntryOverrides::default()
+        };
+        for definition in definitions {
+            if failed_names.contains(&definition.name) {
+                continue;
+            }
+            if let Some(composed) = self.build_section(
+                definition,
+                1,
+                &composed_overrides,
+                starting,
+                numeral_standard,
+            ) {
+                self.composed_sections.push(composed);
+            }
+        }
+        let played: Vec<Section> = std::mem::take(&mut self.sections);
+        self.sections = played
+            .into_iter()
+            .map(|section: Section| {
+                let modifiers: Modifiers = self.modifiers_of(&section);
+                section.with_modifiers(modifiers)
+            })
+            .collect();
+    }
+
     /// A `key` or `tempo` line between entries: the new base for the entries
     /// below it.
     fn rebase(&mut self, base: &mut CompositionBase, entry: &CompositionEntry) {
-        if let Some(key) = entry.key {
+        if let WrittenKey::Own(key) = entry.key {
             base.key = key;
             base.key_line = Some(key);
         }
@@ -1096,140 +1199,122 @@ impl SongReader<'_> {
         }
     }
 
-    /// The meter pattern of the section's `meter_control` line, if it has one.
-    /// A mistake is reported and answered with `Err`.
-    fn meter_pattern_of(&mut self, open: &OpenSection) -> Result<Option<BarMeters>, ()> {
-        let mut found: Option<BarMeters> = None;
-        for raw in &open.lines {
-            let is_meter_line: bool = self.tracks.iter().any(|track: &Track| {
-                track.name() == raw.track_name && matches!(track.kind(), TrackKind::MeterControl)
-            });
-            if !is_meter_line {
-                continue;
-            }
-            if found.is_some() {
+    /// The meter of each bar of the section: its `meter`, changed from a
+    /// bar on by the meter marks of its lead line (the lead track's first
+    /// voice layer). A mistake is reported and answered with `Err`.
+    fn bar_meters_of(
+        &mut self,
+        open: &OpenSection,
+        section_meter: TimeSignature,
+    ) -> Result<BarMeters, ()> {
+        let lead_name: Option<String> = self
+            .tracks
+            .iter()
+            .find(|track: &&Track| matches!(track.kind(), TrackKind::Voice { lead: true, .. }))
+            .map(|track: &Track| track.name().to_string());
+        let lead_line: Option<&RawLine> = open.lines.iter().find(|raw: &&RawLine| {
+            Some(&raw.track_name) == lead_name.as_ref()
+                && raw
+                    .voice_layer
+                    .is_none_or(|number| number == VoiceLayerNumber::FIRST)
+                && !raw.sample_source
+                && !raw.dynamics
+        });
+        let section_meters: Vec<TimeSignature> = std::iter::once(section_meter)
+            .chain(open.meter_pattern_rest.iter().copied())
+            .collect();
+        let Some(raw) = lead_line else {
+            if section_meters.len() > 1 {
+                // The bars of a pattern are counted on the lead line.
                 self.report(
-                    raw.line_number,
+                    open.line_number,
                     format!(
-                        "a second meter_control line in section \"{}\". A section has one",
+                        "section \"{}\" has a meter pattern and no lead line. Add the lead's \
+                         line, or write one meter",
                         open.name
                     ),
                 );
                 return Err(());
             }
-            if raw.voice_layer.is_some()
-                || raw.sample_source
-                || raw.dynamics
-                || raw.tonic_octave.is_some()
-            {
+            return Ok(BarMeters::uniform(section_meter));
+        };
+        let parts: Vec<BarsText> = raw
+            .parts
+            .iter()
+            .map(|part: &RawBarsText| BarsText {
+                line_number: part.line_number,
+                text: &part.text,
+            })
+            .collect();
+        match lead_bar_meters(&parts, &section_meters) {
+            Ok(bar_meters) => Ok(bar_meters),
+            Err(error) => {
                 self.report(
-                    raw.line_number,
-                    String::from(
-                        "a meter_control line takes only its bars, e.g. line \"Meter\" | mp [3_4 5_4] |",
-                    ),
+                    error.line_number,
+                    format!("line \"{}\": {}", raw.track_name, error.message),
                 );
-                return Err(());
-            }
-            let text: String = raw
-                .parts
-                .iter()
-                .map(|part: &RawBarsText| part.text.as_str())
-                .collect::<Vec<&str>>()
-                .join(" ");
-            let line_number: usize = raw
-                .parts
-                .first()
-                .map_or(raw.line_number, |part| part.line_number);
-            match parse_meter_pattern(&text) {
-                Ok(pattern) => found = Some(pattern),
-                Err(message) => {
-                    self.report(
-                        line_number,
-                        format!("line \"{}\": {message}", raw.track_name),
-                    );
-                    return Err(());
-                }
+                Err(())
             }
         }
-        Ok(found)
     }
 
-    /// A voice track's `notes`, by the track's name.
-    fn track_notes(&self, track_name: &str) -> Option<TrackNotes> {
-        self.tracks
-            .iter()
-            .find(|track: &&Track| track.name() == track_name)
-            .and_then(|track: &Track| match track.kind() {
-                TrackKind::Voice { notes, .. } => Some(*notes),
-                _ => None,
-            })
-    }
-
-    /// How `raw`'s notes are read: a pitched line's intervals from `key`'s
-    /// tonic nearest `own_key`'s in its `tonic_octave`, a MIDI note track's
-    /// note names. A
-    /// `tonic_octave` on a track that takes note names is refused.
+    /// How `raw`'s notes are read, and where its chord numerals sound: a
+    /// pitched line's notes and numerals moved from `own_key`, the key the
+    /// section is composed in, to `key`, the key the entry plays it in, of
+    /// either mode; a MIDI note track's as written.
     fn note_reading(
-        raw: &RawLine,
         track: &Track,
-        key: Option<Key>,
-        own_key: Option<Key>,
-    ) -> Result<NoteReading, String> {
-        let reading: NoteReading = match (track.kind(), raw.tonic_octave) {
-            (
-                TrackKind::Voice {
-                    notes: TrackNotes::Pitched,
-                    ..
-                },
-                Some(octave),
-            ) => match key {
-                Some(key) => {
-                    // The section's own tonic in the line's octave; under an
-                    // override, the override's tonic nearest it.
-                    let own_tonic: Pitch = Pitch::new(own_key.unwrap_or(key).tonic(), octave);
-                    NoteReading::Intervals {
-                        tonic: Some(nearest_tonic(own_tonic, key.tonic())),
-                        missing: "",
-                    }
-                }
-                None => NoteReading::Intervals {
-                    tonic: None,
-                    missing: "the section has no key, so an interval has no tonic. Add the \
-                              section's key, e.g. key C major",
-                },
-            },
-            (
-                TrackKind::Voice {
-                    notes: TrackNotes::Pitched,
-                    ..
-                },
-                None,
-            ) => NoteReading::Intervals {
-                tonic: None,
-                missing: "this line writes notes or chords and has no tonic_octave. Write \
-                          the octave of the tonic they are measured from after the track's \
-                          name, e.g. tonic_octave 2",
-            },
-            (_, Some(_)) => {
-                return Err(format!(
-                    "line \"{}\": tonic_octave is for a track whose notes are pitched. \
-                     Remove it: this track's notes are written as note names",
-                    raw.track_name
-                ));
+        (key, own_key): (Key, Key),
+        numeral_standard: NumeralStandard,
+    ) -> (NoteReading, Option<ChordPlace>) {
+        match track.kind() {
+            TrackKind::Voice {
+                notes: TrackNotes::Pitched,
+                clef,
+                ..
+            } => {
+                let place: ChordPlace = ChordPlace::new(*clef, own_key, key);
+                (
+                    NoteReading::Pitched {
+                        transposition: place.transposition,
+                        numeral_standard,
+                    },
+                    Some(place),
+                )
             }
-            (_, None) => NoteReading::NoteNames,
-        };
-        Ok(reading)
+            _ => (NoteReading::MidiNotes, None),
+        }
     }
 
-    /// The lines of a section as an entry plays it: a pitched line's
-    /// intervals are read from `key`'s tonic, the key the entry plays in.
+    /// What the entry that plays `section` changed from the section as
+    /// composed: the key it plays in, when not the section's own, and the
+    /// tempo, when not the composed section's.
+    fn modifiers_of(&self, section: &Section) -> Modifiers {
+        let mut modifiers: Vec<Modifier> = Vec::new();
+        if let (Some(own_key), Some(key)) = (section.own_key(), section.key())
+            && own_key != key
+        {
+            modifiers.push(Modifier::Key(Transposition::between(own_key, key)));
+        }
+        let composed_tempo: Option<Tempo> = self
+            .composed_sections
+            .iter()
+            .find(|composed: &&Section| composed.name() == section.name())
+            .map(Section::tempo);
+        if composed_tempo != Some(section.tempo()) {
+            modifiers.push(Modifier::Tempo(section.tempo()));
+        }
+        Modifiers::new(modifiers)
+    }
+
+    /// The lines of a section as an entry plays it: a pitched line's notes
+    /// moved from `own_key` to `key`, the key the entry plays in.
     fn build_lines(
         &mut self,
         open: &OpenSection,
         bar_meters: &BarMeters,
-        key: Option<Key>,
-        own_key: Option<Key>,
+        (key, own_key): (Key, Key),
+        numeral_standard: NumeralStandard,
     ) -> Vec<Line> {
         let mut lines: Vec<Line> = Vec::new();
         for raw in &open.lines {
@@ -1251,10 +1336,6 @@ impl SongReader<'_> {
                 );
                 continue;
             };
-            // The meter pattern is read before the lines; it is not a line.
-            if matches!(track.kind(), TrackKind::MeterControl) {
-                continue;
-            }
             let parts: Vec<BarsText> = raw
                 .parts
                 .iter()
@@ -1273,20 +1354,12 @@ impl SongReader<'_> {
                 }
                 (Some(number), _) => LineRole::VoiceLayer(number),
                 (None, TrackKind::CueControl { .. }) => LineRole::CuePlacement,
-                (
-                    None,
-                    TrackKind::Voice { .. }
-                    | TrackKind::ClockAndTransport
-                    | TrackKind::MeterControl,
-                ) => LineRole::VoiceLayer(VoiceLayerNumber::FIRST),
-            };
-            let reading: NoteReading = match Self::note_reading(raw, track, key, own_key) {
-                Ok(reading) => reading,
-                Err(message) => {
-                    self.report(raw.line_number, message);
-                    continue;
+                (None, TrackKind::Voice { .. } | TrackKind::ClockAndTransport) => {
+                    LineRole::VoiceLayer(VoiceLayerNumber::FIRST)
                 }
             };
+            let (reading, chord_place): (NoteReading, Option<ChordPlace>) =
+                Self::note_reading(track, (key, own_key), numeral_standard);
             match build_line(
                 track,
                 role,
@@ -1295,13 +1368,7 @@ impl SongReader<'_> {
                 bar_meters.clone(),
                 reading,
             ) {
-                Ok(line) => {
-                    let tonic: Option<Pitch> = match reading {
-                        NoteReading::Intervals { tonic, .. } => tonic,
-                        NoteReading::NoteNames => None,
-                    };
-                    lines.push(line.with_tonic(raw.tonic_octave, tonic));
-                }
+                Ok(line) => lines.push(line.with_chord_place(chord_place)),
                 Err(error) => {
                     self.report(
                         error.line_number,
@@ -1323,16 +1390,36 @@ impl SongReader<'_> {
             );
             return Err(self.errors);
         };
-        self.build_composition(name_line);
+        // Every song says how its numerals count; the sections are built with
+        // it, since a key of the other mode rewrites them (Song Notation,
+        // section 5).
+        let Some(numeral_standard) = self.numeral_standard else {
+            // A standard line that was refused has said what to change.
+            if !self.numeral_standard_written {
+                self.report(
+                    name_line,
+                    String::from(
+                        "the song does not say how its chord numerals count. Add \
+                         chord_numeral_standard key_dependent (or major_referential) on the \
+                         line after song",
+                    ),
+                );
+            }
+            self.errors.sort_by_key(ParseError::line_number);
+            return Err(self.errors);
+        };
+        self.build_composition(name_line, numeral_standard);
         if !self.errors.is_empty() {
             // The sections are built at the end, so put the mistakes in line order.
             self.errors.sort_by_key(ParseError::line_number);
             return Err(self.errors);
         }
-        let numeral_standard: Option<NumeralStandard> = self.numeral_standard;
-        match Song::new(&name, self.tracks, self.sections)
-            .and_then(|song: Song| song.with_numeral_standard(numeral_standard))
-        {
+        match Song::new(
+            &name,
+            numeral_standard,
+            self.tracks,
+            (self.sections, self.composed_sections),
+        ) {
             Ok(song) => Ok(song),
             Err(error) => {
                 self.errors.push(ParseError::new(
@@ -1410,7 +1497,13 @@ fn build_track(open: &OpenTrack) -> Result<Track, String> {
         "cue_control" => TrackKind::CueControl {
             cues: open.cues.clone(),
         },
-        "meter_control" => TrackKind::MeterControl,
+        "meter_control" => {
+            return Err(format!(
+                "track \"{}\": meter_control no longer exists. Write a meter mark at the start of \
+                 a bar of the lead track's line, e.g. | meter 5/4 I:w I:q |",
+                open.name
+            ));
+        }
         "tempo_control" => {
             return Err(format!(
                 "track \"{}\": tempo_control no longer exists. Write a tempo mark at the start of a \
@@ -1427,7 +1520,7 @@ fn build_track(open: &OpenTrack) -> Result<Track, String> {
         other => {
             return Err(format!(
                 "track \"{}\": \"{other}\" is not a track type. Use poly_voice, mono_voice, \
-                 clock_and_transport, cue_control or meter_control",
+                 clock_and_transport or cue_control",
                 open.name
             ));
         }
@@ -1444,18 +1537,18 @@ fn build_track(open: &OpenTrack) -> Result<Track, String> {
 /// After a line's track name: `voice_layer 2` and what follows it, or the
 /// text as it is when no voice layer is written.
 fn read_voice_layer(after_name: &str) -> Result<(Option<VoiceLayerNumber>, &str), String> {
+    refuse_tonic_octave(after_name)?;
     let Some(rest) = keyword_rest(after_name.trim(), "voice_layer") else {
         if after_name.trim().is_empty()
             || after_name.trim_start().starts_with('|')
             || keyword_rest(after_name.trim(), "sample_source").is_some()
-            || keyword_rest(after_name.trim(), "tonic_octave").is_some()
             || keyword_rest(after_name.trim(), "dynamics").is_some()
         {
             return Ok((None, after_name));
         }
         return Err(format!(
             "\"{}\" after the track's name is not understood. Write voice_layer and its \
-             number, tonic_octave, sample_source, dynamics, or the bars, e.g. line \"Keys\" voice_layer 2 | C4:q D4 E4 F4 |",
+             number, sample_source, dynamics, or the bars, e.g. line \"Keys\" voice_layer 2 | C4:q D4 E4 F4 |",
             after_name.trim()
         ));
     };
@@ -1466,26 +1559,16 @@ fn read_voice_layer(after_name: &str) -> Result<(Option<VoiceLayerNumber>, &str)
     Ok((Some(number), rest[number_text.len()..].trim_start()))
 }
 
-/// `tonic_octave 2` and the text after it; the text as it is when the word
-/// is not there.
-fn read_tonic_octave(after: &str) -> Result<(Option<i8>, &str), String> {
-    let Some(rest) = keyword_rest(after.trim(), "tonic_octave") else {
-        return Ok((None, after));
-    };
-    // Nothing after the word reads as an empty number, which is reported
-    // as not a number: no value is invented.
-    let number_text: &str = rest.split_whitespace().next().unwrap_or("");
-    let octave: i8 = number_text
-        .parse::<i8>()
-        .ok()
-        .filter(|octave: &i8| (-1..=9).contains(octave))
-        .ok_or_else(|| {
-            format!(
-                "\"{number_text}\" is not an octave for tonic_octave. Write -1 to 9, e.g. \
-                 tonic_octave 2"
-            )
-        })?;
-    Ok((Some(octave), rest[number_text.len()..].trim_start()))
+/// A line that still writes `tonic_octave`, from before notes were named
+/// (Song Notation, section 4), is refused with what to do.
+fn refuse_tonic_octave(after: &str) -> Result<(), String> {
+    if keyword_rest(after.trim(), "tonic_octave").is_some() {
+        return Err(String::from(
+            "tonic_octave is no longer written: notes are named (D3) and the clef places \
+             chords. Remove it",
+        ));
+    }
+    Ok(())
 }
 
 /// `sample_source` right after the track's name or its voice layer, and the
@@ -1634,10 +1717,30 @@ fn read_settings(section: &mut OpenSection, text: &str) -> Result<(), String> {
             "repeat" => read_repeat(section, after)?,
             "key" => read_key(section, after)?,
             USE_SECTION_KEY_DEFAULT => {
-                if section.key.is_some() || section.uses_section_key_default {
+                if section.key.is_some()
+                    || section.section_defaults.key
+                    || section.section_defaults.song_key
+                {
                     return Err(String::from(KEY_AND_SECTION_KEY_DEFAULT));
                 }
-                section.uses_section_key_default = true;
+                section.section_defaults.key = true;
+                after
+            }
+            USE_SONG_KEY => {
+                if section.key.is_some()
+                    || section.section_defaults.key
+                    || section.section_defaults.song_key
+                {
+                    return Err(String::from(KEY_AND_SECTION_KEY_DEFAULT));
+                }
+                section.section_defaults.song_key = true;
+                after
+            }
+            USE_SECTION_TEMPO_DEFAULT => {
+                if section.tempo.is_some() || section.section_defaults.tempo {
+                    return Err(String::from(TEMPO_AND_SECTION_TEMPO_DEFAULT));
+                }
+                section.section_defaults.tempo = true;
                 after
             }
             "meter" => read_meter(section, after)?,
@@ -1685,7 +1788,7 @@ fn read_key<'a>(section: &mut OpenSection, after: &'a [Word]) -> Result<&'a [Wor
         ));
     };
     let key: Key = parse_key(&tonic.text, &mode.text)?;
-    if section.uses_section_key_default {
+    if section.section_defaults.key || section.section_defaults.song_key {
         return Err(String::from(KEY_AND_SECTION_KEY_DEFAULT));
     }
     if section.key.replace(key).is_some() {
@@ -1698,9 +1801,24 @@ fn read_meter<'a>(section: &mut OpenSection, after: &'a [Word]) -> Result<&'a [W
     let Some((meter, mut rest)) = after.split_first() else {
         return Err(String::from("meter needs two numbers, e.g. meter 4/4"));
     };
-    let time_signature: TimeSignature = parse_meter(&meter.text)?;
+    let (time_signature, meter_sign): (TimeSignature, MeterSign) =
+        parse_meter_with_sign(&meter.text)?;
     if section.time_signature.replace(time_signature).is_some() {
         return Err(String::from("meter is written twice in this section"));
+    }
+    section.meter_sign = meter_sign;
+    // `meter 4/4 3/4`: a pattern of meters the bars take in turn.
+    while let Some((word, after_word)) = rest.split_first()
+        && !word.quoted
+        && is_meter_figures(&word.text)
+    {
+        section.meter_pattern_rest.push(parse_meter(&word.text)?);
+        rest = after_word;
+    }
+    if !section.meter_pattern_rest.is_empty() && meter_sign != MeterSign::Numbers {
+        return Err(String::from(
+            "a meter pattern is written in numbers, e.g. meter 4/4 3/4",
+        ));
     }
     // `grouping 2+2+3` belongs to the meter it follows.
     if let Some((word, after_grouping)) = rest.split_first()
@@ -1757,14 +1875,42 @@ pub(crate) fn parse_milli_beats(text: &str) -> Option<u64> {
         .checked_add(milli_part)
 }
 
-/// `tempo 120 beats/min`, `tempo 112.5 beats/min` or `tempo 2 beats/s`: a
-/// number of beats with up to three decimals, the beat being the one the
-/// meter defines.
+/// Why `n beats/s` is refused, with the same tempo in beats per minute to
+/// type instead: milli-beats/s × 60 s/min = milli-beats/min.
+pub(crate) fn beats_per_second_refused(written: &str, milli_beats_per_second: u64) -> String {
+    /// Seconds in a minute, to turn beats per second into beats per minute.
+    const SECONDS_PER_MINUTE: u64 = 60;
+    let instead: String = milli_beats_per_second
+        .checked_mul(SECONDS_PER_MINUTE)
+        .map_or_else(
+            || String::from("its number × 60"),
+            |milli_beats_per_minute: u64| {
+                let whole: u64 = milli_beats_per_minute / 1000;
+                let thousandths: u64 = milli_beats_per_minute % 1000;
+                if thousandths == 0 {
+                    whole.to_string()
+                } else {
+                    format!(
+                        "{whole}.{}",
+                        format!("{thousandths:03}").trim_end_matches('0')
+                    )
+                }
+            },
+        );
+    format!(
+        "{written} beats/s is no longer read. Write the tempo in beats per minute: \
+         {instead} beats/min"
+    )
+}
+
+/// `tempo 120 beats/min` or `tempo 112.5 beats/min`: a number of beats per
+/// minute with up to three decimals, the beat being the one the meter
+/// defines.
 fn read_tempo<'a>(section: &mut OpenSection, after: &'a [Word]) -> Result<&'a [Word], String> {
     let wrong = || {
         String::from(
-            "write the tempo as beats with its unit, e.g. tempo 120 beats/min, \
-             tempo 112.5 beats/min (up to 3 decimals) or tempo 2 beats/s",
+            "write the tempo in beats per minute, e.g. tempo 120 beats/min or \
+             tempo 112.5 beats/min (up to 3 decimals)",
         )
     };
     let [number, unit, rest @ ..] = after else {
@@ -1777,7 +1923,7 @@ fn read_tempo<'a>(section: &mut OpenSection, after: &'a [Word]) -> Result<&'a [W
     };
     let written: WrittenTempo = match unit.text.as_str() {
         "beats/min" => WrittenTempo::BeatsPerMinute(number_written()),
-        "beats/s" => WrittenTempo::BeatsPerSecond(number_written()),
+        "beats/s" => return Err(beats_per_second_refused(&number.text, milli_beats)),
         // The note-value units of earlier song files (q/min, e/min, ...).
         old if old.ends_with("/min") || old.ends_with("/s") => {
             return Err(format!(
@@ -1792,6 +1938,9 @@ fn read_tempo<'a>(section: &mut OpenSection, after: &'a [Word]) -> Result<&'a [W
         return Err(String::from(
             "a tempo of 0 beats never plays. Use more than 0",
         ));
+    }
+    if section.section_defaults.tempo {
+        return Err(String::from(TEMPO_AND_SECTION_TEMPO_DEFAULT));
     }
     if section.tempo.replace(written).is_some() {
         return Err(String::from("tempo is written twice in this section"));
@@ -1826,8 +1975,11 @@ mod tests {
         assert_eq!(verse.repeat_count(), 2);
         assert_eq!(verse.bar_count(), 2);
         assert_eq!(verse.lines().len(), 4);
-        // The count-in carries no key; the verse names one.
-        assert!(song.sections()[0].key().is_none());
+        // The count-in takes the song's key; the verse names its own.
+        assert_eq!(
+            song.sections()[0].key().map(|key| key.to_string()),
+            Some(String::from("C major"))
+        );
         assert!(song.sections()[0].count_in());
     }
 
@@ -1860,7 +2012,7 @@ mod tests {
             "../../../songs_canonical/song_file/undeclared_track.song"
         ));
         assert_eq!(errors.len(), 1);
-        assert!(errors[0].contains("test.song line 17:"));
+        assert!(errors[0].contains("test.song line 18:"));
         assert!(errors[0].contains("\"Drums\" is not a track of the song"));
     }
 
@@ -1909,7 +2061,7 @@ mod tests {
         // A third error follows (section "S" has no usable line, as track "A"
         // failed): the two track mistakes come first.
         assert!(errors.len() >= 2, "{errors:?}");
-        assert!(errors[0].contains("test.song line 8:"));
+        assert!(errors[0].contains("test.song line 9:"));
         assert!(errors[1].contains("\"bass_synth\" is not a track type"));
     }
 
@@ -1945,6 +2097,52 @@ mod tests {
     }
 
     #[test]
+    fn an_entry_plays_its_own_tempo_its_sections_or_the_current_song_tempo() {
+        // milli-beats/min = beats/min × 1000; every meter here is 4/4.
+        assert_eq!(
+            plays_of(include_str!(
+                "../../../songs_canonical/song_file/entry_tempo_choices.song"
+            )),
+            named_plays(&[
+                // The count-in plays the current song tempo, not its 140.
+                ("Count-in", 1, 100_000),
+                ("A", 1, 100_000),
+                ("A", 1, 120_000),
+                ("A", 1, 150_000),
+                // After the tempo line, the current song tempo is 90.
+                ("A", 1, 90_000),
+                ("A", 1, 120_000),
+            ])
+        );
+    }
+
+    #[test]
+    fn use_section_tempo_default_is_only_for_an_entry() {
+        let errors: Vec<String> = errors_of(include_str!(
+            "../../../songs_canonical/song_file/section_tempo_default_on_a_section.song"
+        ));
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert!(errors[0].starts_with("test.song line 15:"), "{errors:?}");
+        assert!(
+            errors[0].contains("use_section_tempo_default belongs on a song composition entry"),
+            "{errors:?}"
+        );
+    }
+
+    #[test]
+    fn an_entry_writes_a_tempo_or_the_section_tempo_default_not_both() {
+        let errors: Vec<String> = errors_of(include_str!(
+            "../../../songs_canonical/song_file/entry_tempo_and_section_tempo_default.song"
+        ));
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert!(errors[0].starts_with("test.song line 20:"), "{errors:?}");
+        assert!(
+            errors[0].contains("an entry writes either a tempo or use_section_tempo_default"),
+            "{errors:?}"
+        );
+    }
+
+    #[test]
     fn a_section_with_repeat_0_is_left_out_as_if_commented_out() {
         // B (140 beats/min) is not played and does not change the tempo for the entries after it:
         // C plays at A's 100 beats/min = 100000 milli-quarters/min.
@@ -1964,8 +2162,8 @@ mod tests {
             )),
             named_plays(&[
                 ("A", 1, 100_000),
-                ("B", 1, 140_000),
-                // B's own tempo affects B only.
+                ("B", 1, 100_000),
+                // B writes its own tempo, and its entry plays the current song tempo.
                 ("A", 3, 100_000),
                 ("D", 1, 100_000),
             ])
@@ -2194,15 +2392,87 @@ mod tests {
     }
 
     #[test]
-    fn a_key_line_of_the_other_mode_is_refused_at_the_entry() {
-        let errors: Vec<String> = errors_of(include_str!(
-            "../../../songs_canonical/song_file/key_line_other_mode.song"
-        ));
-        assert_eq!(errors.len(), 1, "{errors:?}");
-        assert!(errors[0].starts_with("test.song line 21:"), "{errors:?}");
+    fn each_section_is_kept_as_composed_and_each_entry_names_its_modifiers() {
+        let song: Song = parse_song(
+            "test.song",
+            include_str!("../../../songs_canonical/song_file/composed_and_played.song"),
+        )
+        .unwrap();
+        // Every section as composed, played or not, in the order written.
+        let composed: Vec<(&str, String, u64)> = song
+            .composed_sections()
+            .iter()
+            .map(|section: &Section| {
+                (
+                    section.name(),
+                    section
+                        .key()
+                        .map_or_else(String::new, |key| key.to_string()),
+                    section.tempo().milli_quarters_per_minute(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            composed,
+            [
+                ("Riff", String::from("C major"), 90_000),
+                ("Sketch", String::from("D major"), 100_000)
+            ]
+        );
         assert!(
-            errors[0].contains("write use_section_key_default"),
-            "{errors:?}"
+            song.composed_sections()
+                .iter()
+                .all(|section: &Section| section.modifiers().is_empty())
+        );
+        // The first entry plays the Riff in its own key at the song tempo:
+        // a tempo modifier only.
+        let first: &[Modifier] = song.sections()[0].modifiers().list();
+        assert!(
+            matches!(first, [Modifier::Tempo(tempo)] if tempo.milli_quarters_per_minute() == 100_000),
+            "{first:?}"
+        );
+        // The second plays it in A minor at 120: a key of the other mode,
+        // which an edit cannot be written back through, and a tempo.
+        let second = song.sections()[1].modifiers();
+        assert!(
+            second
+                .transposition()
+                .is_some_and(Transposition::changes_mode)
+        );
+        assert!(second.check_edit_written_back().is_err());
+        assert!(second.list().iter().any(|modifier: &Modifier| matches!(
+            modifier,
+            Modifier::Tempo(tempo) if tempo.milli_quarters_per_minute() == 120_000
+        )));
+    }
+
+    #[test]
+    fn a_key_line_of_the_other_mode_plays_a_minor_section_in_major() {
+        let song: Song = parse_song(
+            "test.song",
+            include_str!("../../../songs_canonical/song_file/key_line_other_mode.song"),
+        )
+        .unwrap();
+        let keys: Vec<String> = song
+            .sections()
+            .iter()
+            .map(|section: &Section| {
+                section
+                    .key()
+                    .map_or_else(String::new, |key| key.to_string())
+            })
+            .collect();
+        assert_eq!(keys, ["A minor", "C major"]);
+        // The raised seventh G♯ already sounds C major's seventh step: B.
+        assert_eq!(
+            contents_of_track(&song, "Bass"),
+            vec![vec!["A1", "G#1", "F2", "G2"], vec!["C2", "B1", "A2", "B2"]]
+        );
+        // V7 (E7) is outside A natural minor and keeps its kind and root;
+        // the leading-tone chord (G♯ diminished) is C major's vii°.
+        assert_eq!(
+            contents_of_track(&song, "Keys"),
+            vec![vec!["i", "V7", "VI", "vii°"], vec!["I", "V7", "vi", "vii°"]]
         );
     }
 
@@ -2212,19 +2482,22 @@ mod tests {
             "../../../songs_canonical/song_file/section_key_default_on_a_section.song"
         ));
         assert_eq!(errors.len(), 1, "{errors:?}");
-        assert!(errors[0].starts_with("test.song line 14:"), "{errors:?}");
-        assert!(errors[0].contains("use_section_key_default belongs on a song composition entry"));
+        assert!(errors[0].starts_with("test.song line 15:"), "{errors:?}");
+        assert!(
+            errors[0].contains("use_section_key_default belongs on a song composition entry"),
+            "{errors:?}"
+        );
     }
 
     #[test]
-    fn a_chord_line_needs_a_tonic_octave() {
+    fn tonic_octave_is_refused_and_says_what_replaced_it() {
         let errors: Vec<String> = errors_of(include_str!(
-            "../../../songs_canonical/song_file/chord_without_tonic_octave.song"
+            "../../../songs_canonical/song_file/tonic_octave_removed.song"
         ));
         assert_eq!(errors.len(), 1, "{errors:?}");
-        assert!(errors[0].starts_with("test.song line 17:"), "{errors:?}");
+        assert!(errors[0].starts_with("test.song line 18:"), "{errors:?}");
         assert!(
-            errors[0].contains("writes notes or chords and has no tonic_octave"),
+            errors[0].contains("tonic_octave is no longer written"),
             "{errors:?}"
         );
     }
@@ -2235,7 +2508,7 @@ mod tests {
             "../../../songs_canonical/song_file/key_section_old_spelling.song"
         ));
         assert_eq!(errors.len(), 1, "{errors:?}");
-        assert!(errors[0].starts_with("test.song line 19:"), "{errors:?}");
+        assert!(errors[0].starts_with("test.song line 20:"), "{errors:?}");
         assert!(
             errors[0].contains("key section is now written use_section_key_default"),
             "{errors:?}"
@@ -2248,23 +2521,34 @@ mod tests {
             "../../../songs_canonical/song_file/section_key_override_and_default.song"
         ));
         assert_eq!(errors.len(), 1, "{errors:?}");
-        assert!(errors[0].starts_with("test.song line 19:"), "{errors:?}");
+        assert!(errors[0].starts_with("test.song line 20:"), "{errors:?}");
         assert!(
-            errors[0].contains("an entry writes either a key or use_section_key_default"),
+            errors[0].contains(
+                "an entry writes one of key, use_section_key_default or use_song_key, not two"
+            ),
             "{errors:?}"
         );
     }
 
     #[test]
-    fn a_key_override_of_the_other_mode_is_refused() {
-        let errors: Vec<String> = errors_of(include_str!(
-            "../../../songs_canonical/song_file/key_override_other_mode.song"
-        ));
-        assert_eq!(errors.len(), 1, "{errors:?}");
+    fn a_key_override_of_the_other_mode_moves_each_note_and_chord_to_its_step() {
+        let song: Song = parse_song(
+            "test.song",
+            include_str!("../../../songs_canonical/song_file/key_override_other_mode.song"),
+        )
+        .unwrap();
+        // C major to A minor: the tonic down a minor third, then each note
+        // on its step of A natural minor.
         assert_eq!(
-            errors[0],
-            "test.song line 20: \"Riff\" is in C major. Its key override must be major too, \
-             e.g. A major"
+            contents_of_track(&song, "Bass"),
+            vec![vec!["C2", "E2", "G2", "B2"], vec!["A1", "C2", "E2", "G2"]]
+        );
+        assert_eq!(
+            contents_of_track(&song, "Keys"),
+            vec![
+                vec!["I", "ii7", "V7", "vii°"],
+                vec!["i", "iiø7", "v7", "VII"]
+            ]
         );
     }
 
@@ -2273,39 +2557,40 @@ mod tests {
         let errors: Vec<String> = errors_of(include_str!(
             "../../../songs_canonical/song_file/track_without_notes.song"
         ));
-        assert!(errors[0].starts_with("test.song line 8:"), "{errors:?}");
+        assert!(errors[0].starts_with("test.song line 9:"), "{errors:?}");
         assert!(errors[0].contains("Add notes pitched"), "{errors:?}");
     }
 
     #[test]
-    fn a_section_with_a_pitched_line_needs_its_own_key() {
+    fn every_section_but_the_count_in_needs_its_own_key() {
         let errors: Vec<String> = errors_of(include_str!(
-            "../../../songs_canonical/song_file/pitched_section_without_key.song"
+            "../../../songs_canonical/song_file/section_without_key.song"
         ));
         assert_eq!(errors.len(), 1, "{errors:?}");
-        assert!(errors[0].starts_with("test.song line 14:"), "{errors:?}");
-        assert!(errors[0].contains("Add its key"), "{errors:?}");
+        assert!(errors[0].starts_with("test.song line 15:"), "{errors:?}");
+        assert!(errors[0].contains("has no key. Add its key"), "{errors:?}");
     }
 
     #[test]
-    fn each_track_takes_only_its_own_notation() {
-        let name_on_pitched: Vec<String> = errors_of(include_str!(
-            "../../../songs_canonical/song_file/note_name_on_pitched_track.song"
+    fn the_count_in_takes_the_songs_key() {
+        let errors: Vec<String> = errors_of(include_str!(
+            "../../../songs_canonical/song_file/count_in_with_key.song"
         ));
-        assert_eq!(name_on_pitched.len(), 1, "{name_on_pitched:?}");
-        assert!(
-            name_on_pitched[0].starts_with("test.song line 15:")
-                && name_on_pitched[0].contains("\"C2\" is a note name"),
-            "{name_on_pitched:?}"
-        );
-        let interval_on_midi: Vec<String> = errors_of(include_str!(
-            "../../../songs_canonical/song_file/interval_on_midi_note_track.song"
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert!(errors[0].starts_with("test.song line 20:"), "{errors:?}");
+        assert!(errors[0].contains("takes the song's key"), "{errors:?}");
+    }
+
+    #[test]
+    fn an_interval_is_refused_and_says_notes_are_named() {
+        let errors: Vec<String> = errors_of(include_str!(
+            "../../../songs_canonical/song_file/interval_written.song"
         ));
-        assert_eq!(interval_on_midi.len(), 1, "{interval_on_midi:?}");
+        assert_eq!(errors.len(), 1, "{errors:?}");
         assert!(
-            interval_on_midi[0].starts_with("test.song line 21:")
-                && interval_on_midi[0].contains("\"P5\" is an interval"),
-            "{interval_on_midi:?}"
+            errors[0].starts_with("test.song line 16:")
+                && errors[0].contains("\"P5\" is an interval. Notes are named now"),
+            "{errors:?}"
         );
     }
 
@@ -2426,13 +2711,28 @@ mod tests {
     }
 
     #[test]
-    fn a_tempo_may_come_before_its_meter_and_in_beats_per_second() {
-        // 2 beats/s × 60 s/min = 120 dotted quarters/min × 1.5 q = 180 q/min.
+    fn a_tempo_may_come_before_its_meter() {
+        // 120 dotted quarters/min × 1.5 q = 180 q/min.
         assert_eq!(
             tempos_of(include_str!(
-                "../../../songs_canonical/song_file/tempo_before_meter_and_per_second.song"
+                "../../../songs_canonical/song_file/tempo_before_meter.song"
             )),
             vec![120_000, 180_000]
+        );
+    }
+
+    #[test]
+    fn a_tempo_in_beats_per_second_is_refused() {
+        // 0.5 beats/s × 60 s/min = 30 beats/min, the tempo to write instead.
+        let errors: Vec<String> = errors_of(include_str!(
+            "../../../songs_canonical/song_file/tempo_per_second_refused.song"
+        ));
+        assert_eq!(
+            errors,
+            vec![String::from(
+                "test.song line 17: 0.5 beats/s is no longer read. Write the tempo in beats \
+                 per minute: 30 beats/min"
+            )]
         );
     }
 
@@ -2443,7 +2743,7 @@ mod tests {
         ));
         // The refused track leaves its section without a line: a second
         // message follows from the first, so only the first is checked.
-        assert!(errors[0].starts_with("test.song line 12:"), "{}", errors[0]);
+        assert!(errors[0].starts_with("test.song line 13:"), "{}", errors[0]);
         assert!(errors[0].contains("+8va"), "{}", errors[0]);
     }
 
@@ -2507,7 +2807,7 @@ mod tests {
         ] {
             let errors: Vec<String> = errors_of(text);
             assert_eq!(errors.len(), 1, "{written}: {errors:?}");
-            assert!(errors[0].starts_with("test.song line 16:"), "{}", errors[0]);
+            assert!(errors[0].starts_with("test.song line 17:"), "{}", errors[0]);
         }
     }
 
@@ -2530,10 +2830,6 @@ mod tests {
                 include_str!("../../../songs_canonical/song_file/fractional_tempo_6_8_100_5.song"),
                 150_750,
             ),
-            (
-                include_str!("../../../songs_canonical/song_file/fractional_tempo_per_second.song"),
-                30_000,
-            ),
         ] {
             let song: Song = parse_song("test.song", text).unwrap();
             assert_eq!(
@@ -2553,7 +2849,7 @@ mod tests {
         ));
         assert_eq!(errors.len(), 1, "{errors:?}");
         // Reported at the section's line, where the meter and tempo meet.
-        assert!(errors[0].starts_with("test.song line 15:"), "{}", errors[0]);
+        assert!(errors[0].starts_with("test.song line 16:"), "{}", errors[0]);
     }
 
     #[test]
@@ -2562,8 +2858,30 @@ mod tests {
             "../../../songs_canonical/song_file/meter_15_8.song"
         ));
         assert_eq!(errors.len(), 1, "{errors:?}");
-        assert!(errors[0].starts_with("test.song line 16:"), "{}", errors[0]);
+        assert!(errors[0].starts_with("test.song line 17:"), "{}", errors[0]);
         assert!(errors[0].contains("15/8 is not read yet"), "{}", errors[0]);
+    }
+
+    #[test]
+    fn common_and_cut_time_are_read_with_their_signs() {
+        let song: Song = parse_song(
+            "test.song",
+            include_str!("../../../songs_canonical/song_file/common_and_cut_time.song"),
+        )
+        .unwrap();
+        let meters: Vec<(String, MeterSign)> = song
+            .sections()
+            .iter()
+            .map(|section: &Section| (section.time_signature().to_string(), section.meter_sign()))
+            .collect();
+        assert_eq!(
+            meters,
+            vec![
+                (String::from("4/4"), MeterSign::Common),
+                (String::from("2/2"), MeterSign::Cut),
+                (String::from("4/4"), MeterSign::Numbers),
+            ]
+        );
     }
 
     #[test]
@@ -2597,7 +2915,7 @@ mod tests {
             "../../../songs_canonical/song_file/grouping_not_filling_the_bar.song"
         ));
         assert_eq!(errors.len(), 1, "{errors:?}");
-        assert!(errors[0].starts_with("test.song line 11:"), "{}", errors[0]);
+        assert!(errors[0].starts_with("test.song line 12:"), "{}", errors[0]);
         assert!(
             errors[0].contains("the grouping 2+2+2 adds up to 6 pulses, but a bar of 7/8 has 7"),
             "{}",
@@ -2611,7 +2929,7 @@ mod tests {
             "../../../songs_canonical/song_file/grouping_not_numbers.song"
         ));
         assert_eq!(errors.len(), 1, "{errors:?}");
-        assert!(errors[0].starts_with("test.song line 12:"), "{}", errors[0]);
+        assert!(errors[0].starts_with("test.song line 13:"), "{}", errors[0]);
         assert!(
             errors[0].contains("\"2+x\" is not a grouping"),
             "{}",
@@ -2663,6 +2981,51 @@ mod tests {
     }
 
     #[test]
+    fn a_bar_again_plays_the_bar_before() {
+        let song: Song = parse_song(
+            "test.song",
+            include_str!("../../../songs_canonical/song_file/bar_again.song"),
+        )
+        .unwrap();
+        let bar_counts: Vec<u32> = song.sections().iter().map(Section::bar_count).collect();
+        assert_eq!(bar_counts, vec![4, 7, 2]);
+        let keys: Vec<Vec<String>> = contents_of_track(&song, "Keys");
+        assert_eq!(keys[0], vec!["I", "I", "V", "V"]);
+        assert_eq!(keys[1], vec!["I", "IV", "IV", "IV", "IV", "V", "V"]);
+        assert_eq!(keys[2], vec!["I", "I", "I", "I"]);
+        let bass: Vec<Vec<String>> = contents_of_track(&song, "Bass");
+        assert_eq!(bass[0], vec!["C2", "G2", "C2", "G2", "C2", "G2", "D2"]);
+        assert_eq!(bass[1], vec!["C2", "F2", "F2", "F2", "F2", "G2", "G2"]);
+        assert_eq!(bass[2], vec!["C2", "C2"]);
+    }
+
+    #[test]
+    fn a_bar_again_with_no_bar_before_is_refused() {
+        for (text, bar_number) in [
+            (
+                include_str!("../../../songs_canonical/song_file/bar_again_first.song"),
+                1,
+            ),
+            (
+                include_str!("../../../songs_canonical/song_file/bar_again_in_group.song"),
+                2,
+            ),
+            (
+                include_str!("../../../songs_canonical/song_file/bar_again_after_group.song"),
+                4,
+            ),
+        ] {
+            let message: String = repeat_sign_error(text);
+            assert!(
+                message.contains(&format!(
+                    "bar {bar_number}: % has no bar before it here. Write the bar out"
+                )),
+                "{message}"
+            );
+        }
+    }
+
+    #[test]
     fn adjacent_repeat_signs_share_a_bar_line() {
         let song: Song = parse_song(
             "test.song",
@@ -2676,7 +3039,7 @@ mod tests {
     fn repeat_sign_error(text: &str) -> String {
         let errors: Vec<String> = errors_of(text);
         assert_eq!(errors.len(), 1, "{errors:?}");
-        assert!(errors[0].starts_with("test.song line 13:"), "{}", errors[0]);
+        assert!(errors[0].starts_with("test.song line 14:"), "{}", errors[0]);
         errors[0].clone()
     }
 
@@ -2712,7 +3075,24 @@ mod tests {
         let message: String = repeat_sign_error(include_str!(
             "../../../songs_canonical/song_file/repeat_sign_zero.song"
         ));
-        assert!(message.contains("Use |%2 for twice"), "{message}");
+        assert!(
+            message.contains("bar 2: |%0 plays the bars no times. Write |% to play them twice"),
+            "{message}"
+        );
+    }
+
+    #[test]
+    fn a_repeat_sign_with_one_play_is_refused() {
+        let message: String = repeat_sign_error(include_str!(
+            "../../../songs_canonical/song_file/repeat_sign_once.song"
+        ));
+        assert!(
+            message.contains(
+                "bar 3: |%1 plays the bars only once. Write |% to play them twice, or take the \
+                 repeat signs off to play them once"
+            ),
+            "{message}"
+        );
     }
 
     #[test]
@@ -2757,19 +3137,22 @@ mod tests {
             include_str!("../../../songs_canonical/song_file/euclid.song"),
         )
         .unwrap();
-        // 4/4 bar: 20160 ticks. euclid(3,8) is x..x..x. with steps of 2520 ticks;
-        // euclid(2,5) is x.x.. with steps of 4032 ticks, in the second bar.
+        // euclid(3,8) is x..x..x. in steps of an eighth; euclid(2,5) is
+        // x.x.. in steps of a fifth of the bar, in the second bar.
+        let bar_ticks: u64 = vocabulary::ticks::TICKS_PER_WHOLE_NOTE;
+        let eighth_ticks: u64 = vocabulary::ticks::TICKS_PER_EIGHTH_NOTE;
+        let fifth_ticks: u64 = bar_ticks / 5;
         let expected: Vec<(u64, u64, bool, bool)> = vec![
-            (0, 2520, true, false),
-            (2520, 5040, false, false),
-            (7560, 2520, true, false),
-            (10_080, 5040, false, false),
-            (15_120, 2520, true, false),
-            (17_640, 2520, false, false),
-            (20_160, 4032, true, true),
-            (24_192, 4032, false, false),
-            (28_224, 4032, true, true),
-            (32_256, 8064, false, false),
+            (0, eighth_ticks, true, false),
+            (eighth_ticks, 2 * eighth_ticks, false, false),
+            (3 * eighth_ticks, eighth_ticks, true, false),
+            (4 * eighth_ticks, 2 * eighth_ticks, false, false),
+            (6 * eighth_ticks, eighth_ticks, true, false),
+            (7 * eighth_ticks, eighth_ticks, false, false),
+            (bar_ticks, fifth_ticks, true, true),
+            (bar_ticks + fifth_ticks, fifth_ticks, false, false),
+            (bar_ticks + 2 * fifth_ticks, fifth_ticks, true, true),
+            (bar_ticks + 3 * fifth_ticks, 2 * fifth_ticks, false, false),
         ];
         let bass: Vec<(u64, u64, bool, bool)> = places_of_track(&song, "Bass", false);
         // The first bar's hits carry no accent; the second bar's carry it.
@@ -2782,7 +3165,7 @@ mod tests {
     fn euclid_error(text: &str) -> String {
         let errors: Vec<String> = errors_of(text);
         assert_eq!(errors.len(), 1, "{errors:?}");
-        assert!(errors[0].starts_with("test.song line 17:"), "{}", errors[0]);
+        assert!(errors[0].starts_with("test.song line 18:"), "{}", errors[0]);
         errors[0].clone()
     }
 
@@ -2839,13 +3222,13 @@ mod tests {
 
     #[test]
     fn a_mistake_in_a_continuation_names_its_own_text_line() {
-        // Bar 3, on line 16, is short; the message counts bars along the line.
+        // Bar 3, on line 19, is short; the message counts bars along the line.
         let errors: Vec<String> = errors_of(include_str!(
             "../../../songs_canonical/song_file/continuation_bar_short.song"
         ));
         assert_eq!(errors.len(), 1, "{errors:?}");
         assert!(
-            errors[0].starts_with("test.song line 18: line \"Keys\": bar 3 is 4/4 and short"),
+            errors[0].starts_with("test.song line 19: line \"Keys\": bar 3 is 4/4 and short"),
             "{}",
             errors[0]
         );
@@ -2853,23 +3236,23 @@ mod tests {
 
     #[test]
     fn bars_not_under_a_line_are_refused() {
-        // Before any line in the section (line 17).
+        // Before any line in the section (line 18).
         let errors: Vec<String> = errors_of(include_str!(
             "../../../songs_canonical/song_file/bars_before_any_line.song"
         ));
         assert_eq!(errors.len(), 1, "{errors:?}");
         assert!(
-            errors[0].starts_with("test.song line 17: bars with no line above them"),
+            errors[0].starts_with("test.song line 18: bars with no line above them"),
             "{}",
             errors[0]
         );
-        // After a setting (line 19), which ends the line above it.
+        // After a setting (line 20), which ends the line above it.
         let errors: Vec<String> = errors_of(include_str!(
             "../../../songs_canonical/song_file/bars_after_a_setting.song"
         ));
         assert_eq!(errors.len(), 1, "{errors:?}");
         assert!(
-            errors[0].starts_with("test.song line 19: bars with no line above them"),
+            errors[0].starts_with("test.song line 20: bars with no line above them"),
             "{}",
             errors[0]
         );

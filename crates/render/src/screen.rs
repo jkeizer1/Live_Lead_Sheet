@@ -12,19 +12,21 @@
 //! Every size is in units of 1/90 of the window's height, so the screen
 //! scales with the window (EFS-1.12).
 
+use composer::function_text::FunctionName;
 use composer::repair::Repair;
-use composer::session::{MessageKind, Mode, Pane, Session, Zoom};
+use composer::session::{MessageKind, Mode, Operator, Pane, Session, TextEntry, Zoom};
 use composer::shell::Shell;
 use composer::timeline::{EntryView, Timeline, TimelinePlace};
 
 use crate::canvas::{Align, Canvas, Frame, HitTarget, MessageSource, rect};
 use crate::error::RenderError;
 use crate::glyph_atlas::GlyphAtlas;
+use crate::screen_messages::MessageListView;
 use crate::screen_theme as colors;
 use crate::strip_layout::ScreenRect;
 use crate::{
-    screen_form, screen_harmony, screen_library, screen_repair, screen_shell, screen_staff,
-    screen_tracks,
+    screen_form, screen_harmony, screen_library, screen_messages, screen_repair, screen_shell,
+    screen_staff, screen_tracks,
 };
 
 /// What the player is doing, as the app knows it.
@@ -34,6 +36,9 @@ pub struct PlayView {
     pub looping: bool,
     /// Ticks from the start of the song being played.
     pub position_ticks: Option<u64>,
+    /// Ticks from the start of the song to where the play started: the
+    /// staff turns its pages from that bar.
+    pub start_ticks: Option<u64>,
     /// About the MIDI output, in a few words: "3 ports open", or why
     /// playing is off.
     pub status: String,
@@ -116,7 +121,8 @@ impl ScreenLayout {
 }
 
 /// Draws the whole screen: the song when one is open, else the empty
-/// screen, then the menu bar, then any menu or dialog on top.
+/// screen, then the menu bar, then any menu or dialog on top, and the
+/// message list over all of them when it is open.
 ///
 /// # Errors
 ///
@@ -124,6 +130,7 @@ impl ScreenLayout {
 pub fn draw_screen(
     content: &Content<'_>,
     shell: &Shell,
+    messages: Option<&MessageListView<'_>>,
     play: &PlayView,
     atlas: &GlyphAtlas,
     width_pixels: f32,
@@ -143,11 +150,30 @@ pub fn draw_screen(
     {
         screen_form::draw_dialog(&mut canvas, layout.main, layout.unit_pixels, session)?;
     }
+    if let Content::Song(session) = content
+        && session.zoom == Zoom::Staff
+    {
+        screen_form::draw_tempo_mark_dialog(&mut canvas, layout.main, layout.unit_pixels, session)?;
+        screen_form::draw_section_tempo_dialog(
+            &mut canvas,
+            layout.main,
+            layout.unit_pixels,
+            session,
+        )?;
+        screen_form::draw_dynamics_dialog(&mut canvas, layout.main, layout.unit_pixels, session)?;
+        screen_form::draw_line_menu(&mut canvas, layout.main, layout.unit_pixels, session)?;
+        screen_form::draw_meter_dialog(&mut canvas, layout.main, layout.unit_pixels, session)?;
+    }
     let session: Option<&Session> = match content {
         Content::Song(session) => Some(session),
         Content::Repair(_) | Content::Empty => None,
     };
     screen_shell::draw_overlays(&mut canvas, &layout, shell, session)?;
+    if let Some(messages) = messages {
+        // Its own layer, so no dialog's text shows through it.
+        canvas.begin_top();
+        screen_messages::draw(&mut canvas, &layout, messages)?;
+    }
     Ok(canvas.finish())
 }
 
@@ -157,7 +183,9 @@ fn draw_song_screen(
     session: &Session,
     play: &PlayView,
 ) -> Result<(), RenderError> {
-    let timeline: &Timeline = session.timeline();
+    // Play is always of the composition; Play leaves a section shown as
+    // composed, so the editors show the composition while it plays.
+    let timeline: &Timeline = session.composition();
     let place: Option<TimelinePlace> = play
         .position_ticks
         .and_then(|ticks: u64| timeline.place_at(ticks));
@@ -242,7 +270,7 @@ fn draw_header(
     // The counter and the player's state, on the right.
     let right: f32 = layout.header.right_x_pixels - MARGIN_UNITS * unit;
     let counter: String = match place {
-        Some(place) => counter_text(session.timeline(), place),
+        Some(place) => counter_text(session.composition(), place),
         None => String::new(),
     };
     let state: String = match (play.playing, play.looping) {
@@ -435,11 +463,14 @@ fn draw_form_strip(
     play: &PlayView,
 ) -> Result<(), RenderError> {
     let unit: f32 = layout.unit_pixels;
-    let timeline: &Timeline = session.timeline();
+    // The whole composition, whatever the editors show; while a section is
+    // shown as composed, no entry is selected.
+    let timeline: &Timeline = session.composition();
     let blocks_top: f32 = layout.form_strip.top_y_pixels + 0.6 * unit;
     let blocks: Vec<(f32, f32)> = strip_blocks(timeline, layout.form_strip, unit);
     for (index, (entry, (x, width))) in timeline.entries.iter().zip(&blocks).enumerate() {
-        let selected: bool = index == session.selection.entry;
+        let selected: bool =
+            session.composed_section().is_none() && index == session.selection.entry;
         draw_strip_block(canvas, entry, *x, *width, blocks_top, unit, selected)?;
         canvas.hit(
             rect(
@@ -448,7 +479,7 @@ fn draw_form_strip(
                 *width,
                 STRIP_BLOCK_UNITS * unit + 1.9 * unit,
             ),
-            HitTarget::Entry(index),
+            HitTarget::CompositionEntry(index),
         );
     }
     if let Some(position_ticks) = play.position_ticks {
@@ -565,6 +596,35 @@ pub fn count_as_f32(count: usize) -> f32 {
     value
 }
 
+/// The chooser or field asked at the bottom of the screen, with its prompt:
+/// the chosen function in brackets, the cursor in a field as |.
+fn entry_text(entry: &TextEntry) -> String {
+    match entry {
+        TextEntry::FunctionChooser { choice } => {
+            let names: Vec<String> = FunctionName::ALL
+                .iter()
+                .enumerate()
+                .map(|(index, function)| {
+                    if index == *choice {
+                        format!("[{}]", function.word())
+                    } else {
+                        function.word().to_string()
+                    }
+                })
+                .collect();
+            format!("{}  {}", entry.prompt(), names.join("  "))
+        }
+        TextEntry::EuclidSteps { field }
+        | TextEntry::ElementText { field, .. }
+        | TextEntry::CueBarText { field, .. } => format!(
+            "{}  {}|{}",
+            entry.prompt(),
+            field.text_before_cursor(),
+            &field.text()[field.text_before_cursor().len()..]
+        ),
+    }
+}
+
 fn draw_footer(
     canvas: &mut Canvas<'_>,
     layout: &ScreenLayout,
@@ -574,33 +634,86 @@ fn draw_footer(
     canvas.fill(layout.footer, colors::panel());
     let left: f32 = MARGIN_UNITS * unit;
     let width: f32 = layout.footer.right_x_pixels - 2.0 * left;
-    if let Some(message) = session.message() {
-        let color: [f32; 4] = match message.kind {
-            MessageKind::Done => colors::done(),
-            MessageKind::Problem => colors::problem(),
-        };
-        canvas.hit(
-            rect(
-                0.0,
-                layout.footer.top_y_pixels,
-                layout.footer.right_x_pixels,
-                3.4 * unit,
-            ),
-            HitTarget::CopyMessage(MessageSource::Footer),
-        );
-        screen_shell::draw_wrapped(
-            canvas,
-            &message.text,
-            screen_shell::WrappedText {
-                left_pixels: left,
-                first_baseline_pixels: layout.footer.top_y_pixels + 1.6 * unit,
-                line_step_pixels: 1.5 * unit,
-                em_pixels: 1.2 * unit,
-                max_width_pixels: width,
-                max_lines: 2,
-            },
-            color,
+    if let Some(entry) = session.text_entry() {
+        // The chooser or field asked at the bottom of the screen, in place
+        // of the message.
+        canvas.text_fitted(
+            &entry_text(entry),
+            left,
+            layout.footer.top_y_pixels + 1.6 * unit,
+            1.2 * unit,
+            width,
+            colors::text(),
         )?;
+        // Why the text was not taken stands under the field, one line step
+        // (1.5 units) lower, so it can be fixed.
+        if let Some(message) = session
+            .message()
+            .filter(|message| message.kind == MessageKind::Problem)
+        {
+            screen_shell::draw_wrapped(
+                canvas,
+                &message.text,
+                screen_shell::WrappedText {
+                    left_pixels: left,
+                    first_baseline_pixels: layout.footer.top_y_pixels + (1.6 + 1.5) * unit,
+                    line_step_pixels: 1.5 * unit,
+                    em_pixels: 1.2 * unit,
+                    max_width_pixels: width,
+                    max_lines: 1,
+                },
+                colors::problem(),
+            )?;
+        }
+    } else {
+        // A key (B, S, `"`, B I) waiting for the next one blocks every other
+        // key, so its menu stands on the message's first line, bright; a
+        // message said meanwhile takes the second line.
+        let operator: Option<Operator> = session.operator();
+        if let Some(operator) = operator {
+            canvas.text_fitted(
+                operator.keys_text(),
+                left,
+                layout.footer.top_y_pixels + 1.6 * unit,
+                1.3 * unit,
+                width,
+                colors::waiting_for_key(),
+            )?;
+        }
+        if let Some(message) = session.message() {
+            let color: [f32; 4] = match message.kind {
+                MessageKind::Done => colors::done(),
+                MessageKind::Problem => colors::problem(),
+            };
+            canvas.hit(
+                rect(
+                    0.0,
+                    layout.footer.top_y_pixels,
+                    layout.footer.right_x_pixels,
+                    3.4 * unit,
+                ),
+                HitTarget::CopyMessage(MessageSource::Footer),
+            );
+            // Under the menu, one line step (1.5 units) lower, and one line.
+            let (first_baseline_units, max_lines): (f32, usize) = if operator.is_some() {
+                (1.6 + 1.5, 1)
+            } else {
+                (1.6, 2)
+            };
+            screen_shell::draw_wrapped(
+                canvas,
+                &message.text,
+                screen_shell::WrappedText {
+                    left_pixels: left,
+                    first_baseline_pixels: layout.footer.top_y_pixels + first_baseline_units * unit,
+                    line_step_pixels: 1.5 * unit,
+                    em_pixels: 1.2 * unit,
+                    max_width_pixels: width,
+                    max_lines,
+                },
+                color,
+            )?;
+        }
     }
     let (first, second): (String, String) = help_lines(session);
     canvas.text_fitted(
@@ -626,27 +739,36 @@ fn draw_footer(
 /// always work.
 #[must_use]
 pub fn help_lines(session: &Session) -> (String, String) {
+    // While B, S, `"` or B I waits, its menu stands above, in the
+    // message's place (`draw_footer`).
+    // Short, so each line fits the footer whole: the main keys only; the
+    // Editor Keys Cheat Sheet has them all.
     let specific: &str = if session.pane == Pane::Library {
-        "Library:  Up/Down browse (shows a preview)   Left/Right Progressions or Rhythms   Enter apply   Esc drop   Space hear the preview   N new section from the progression   Tab back"
+        "Library:  Up/Down browse   Left/Right tab   Enter apply   Esc drop   Space hear   N new section   Tab back"
     } else {
         match session.mode {
             Mode::ArrangeSongSections => {
-                "F1 Arrange Song Sections:  Up/Down row   Left/Right cell   Enter or click edit   + - plays or tempo   Delete clears an entry's own key or tempo (on the name: removes the row)   Alt+Up/Down move row   N new section   S section settings   Shift+Del delete section   E add entry   K key change   D duplicate   M leave out"
+                "F1:  Up/Down row   Left/Right cell   Enter edit   K key   T tempo   S settings   + - plays, tempo   Del clear   Alt+Up/Down move   N new section   E add entry   \" copy   M leave out"
             }
             Mode::ComposeSections => {
-                "F2 Compose Sections:  Left/Right bar   Up/Down line   Shift+Up/Down or K/Shift+K section key by semitone   Ctrl+Up/Down or F/Shift+F section key by fifth   T/Shift+T section tempo   C coupled/sampled"
+                "F2:  Left/Right bar   Up/Down line   K key by semitone   F key by fifth   T tempo   (Shift: down)   C coupled/sampled"
             }
             Mode::SectionEditor => {
-                "F3 Section Editor:  Left/Right note, round the section   Shift+Left/Right bars   Up/Down line   Ctrl+- / Ctrl+= more/fewer bars   Ctrl+Up/Down scale step   Ctrl+Shift+Up/Down chord tone   Shift+Up/Down semitone   Alt+Up/Down octave   A accent   R rest/note   B bass from roots"
+                "F3:  Left/Right note   Ctrl+Left/Right bar   Shift select   1 2 4 8 6 3 length   . dots   D delete   R rest   > < ' _ ~ marks   E text   B bars   S section   K key   T tempo   Shift/Ctrl/Alt+Up/Down pitch"
             }
             Mode::SongHarmony => {
-                "F4 Song Harmony:  Left/Right bar   Up/Down entry   Shift+Left/Right bar range   Ctrl+Up/Down chords by scale step   Shift+Up/Down chords by semitone   Tab progressions"
+                "F4:  Left/Right bar   Up/Down entry   Shift+Left/Right range   Ctrl+Up/Down chords by step   Shift+Up/Down by semitone   Tab progressions"
             }
             Mode::TrackHarmony => {
-                "F5 Track Harmony:  Left/Right bar   Shift+Left/Right bar range   Up/Down track   Ctrl+Up/Down chords by scale step   Shift+Up/Down by semitone   Alt+Up/Down by octave   Tab progressions"
+                "F5:  Left/Right bar   Up/Down track   Shift+Left/Right range   Ctrl+Up/Down chords by step   Shift+Up/Down by semitone   Alt+Up/Down octave   Tab progressions"
             }
         }
     };
-    let always: &str = "F1-F5 mode   Ctrl+Left/Right section   Tab library   Space play/stop from the selected entry   Shift+Space from the start   L loop entry   Ctrl+Z/Ctrl+Y undo/redo   Ctrl+S save   Ctrl+Q quit";
+    // In F3 Ctrl+Left/Right step bars, and S then Left/Right the section.
+    let always: &str = if session.mode == Mode::SectionEditor {
+        "F1-F5 mode   S Left/Right section   Tab library   Space play/stop   Shift+Space from start   L loop   Ctrl+Z/Y undo/redo   Ctrl+S save   Ctrl+Q quit"
+    } else {
+        "F1-F5 mode   Ctrl+Left/Right section   Tab library   Space play/stop   Shift+Space from start   L loop   Ctrl+Z/Y undo/redo   Ctrl+S save   Ctrl+Q quit"
+    };
     (specific.to_string(), always.to_string())
 }

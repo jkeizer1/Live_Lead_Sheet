@@ -10,6 +10,7 @@
 #   cargo run --release -p song_text --example song_play_test -- \
 #     songs/Legato_test.song songs/Demo.studio
 song "Legato test"
+chord_numeral_standard key_dependent
 
 track "Clock"
   type clock_and_transport
@@ -37,6 +38,6 @@ song_composition_close
 
 section "One whole note, two source notes"
   key C major  meter 4/4  tempo 120 beats/min
-  line "Bass"  tonic_octave 1  sample_source  | P1 P5 |
-  line "Bass"                 | :w |
-  line "Beat"                 | C4:q / / / |
+  line "Bass"  sample_source  | C1 G1 |
+  line "Bass"                 | ?:w |
+  line "Beat"                 | C4:q C4:q C4:q C4:q |

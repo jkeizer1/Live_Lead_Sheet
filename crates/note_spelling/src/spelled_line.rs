@@ -3,14 +3,14 @@
 //! vocabulary in ticks; the note values, dots and groups are worked out
 //! here, once, for every converter.
 
-use vocabulary::key::Key;
 use vocabulary::numeral_standard::NumeralStandard;
 use vocabulary::pitch::Pitch;
 use vocabulary::rhythm_pattern::{ElementKind, ElementMarks, RhythmElement};
 use vocabulary::roman_chord::RomanChord;
-use vocabulary::song::{ElementContents, Line, LineElement, Section, Track};
+use vocabulary::song::{ChordPlace, ElementContents, Line, LineElement, Section, Track};
 
-use crate::chord_pitches::{chord_pitches, inverted_chord_pitches};
+use player::voicing::sounding_chord;
+
 use crate::note_value::{BaseValue, NoteValue};
 use crate::spelling_error::{SpellingError, SpellingProblem};
 
@@ -61,12 +61,12 @@ pub struct SpelledBar {
 pub fn spell_line(
     track: &Track,
     section: &Section,
-    numeral_standard: Option<NumeralStandard>,
+    numeral_standard: NumeralStandard,
     line: &Line,
 ) -> Result<Vec<SpelledBar>, SpellingError> {
     let bar_meters = section.bar_meters();
-    // A chord numeral is placed from the line's tonic in its `tonic_octave`.
-    let tonic: Option<Pitch> = line.tonic();
+    // Where the line's chord numerals sound (Song Notation, section 4).
+    let place: Option<ChordPlace> = line.chord_place();
     let error_at = |bar_index: usize, problem: SpellingProblem| SpellingError {
         section_name: section.name().to_string(),
         track_name: track.name().to_string(),
@@ -101,7 +101,7 @@ pub fn spell_line(
         }
         let length_ticks: u64 = element.length().ticks();
         let (sound, chord): (Sound, Option<RomanChord>) =
-            sound_of(line_element, section.key(), numeral_standard, tonic)
+            sound_of(line_element, numeral_standard, place)
                 .map_err(|problem| error_at(bar_index, problem))?;
         // The staff shows the sounding pitch, so `+8va` or `-8va` moves the
         // notes. (Drawing the ottava sign is not built.)
@@ -186,9 +186,8 @@ fn shifted_by_octaves(sound: Sound, octaves: i8) -> Sound {
 /// What an element sounds, and the chord it names if any.
 fn sound_of(
     line_element: &LineElement,
-    key: Option<Key>,
-    numeral_standard: Option<NumeralStandard>,
-    tonic: Option<Pitch>,
+    numeral_standard: NumeralStandard,
+    place: Option<ChordPlace>,
 ) -> Result<(Sound, Option<RomanChord>), SpellingProblem> {
     if line_element.element().kind() == ElementKind::Rest {
         return Ok((Sound::Rest, None));
@@ -201,20 +200,11 @@ fn sound_of(
             Ok((Sound::Pitches(notes.clone()), Some(*chord)))
         }
         Some(ElementContents::Cue(name)) => Ok((Sound::Cue(name.clone()), None)),
-        Some(ElementContents::InvertedChord { chord, inversion }) => {
-            let key: Key = key.ok_or(SpellingProblem::ChordWithoutKey)?;
-            let tonic: Pitch = tonic.ok_or(SpellingProblem::ChordWithoutTonic)?;
-            let pitches: Vec<Pitch> =
-                inverted_chord_pitches(*chord, key, numeral_standard, tonic, *inversion)
-                    .map_err(SpellingProblem::Voicing)?;
-            Ok((Sound::Pitches(pitches), Some(*chord)))
-        }
-        Some(ElementContents::Chord(chord)) => {
-            let key: Key = key.ok_or(SpellingProblem::ChordWithoutKey)?;
-            let tonic: Pitch = tonic.ok_or(SpellingProblem::ChordWithoutTonic)?;
-            let pitches: Vec<Pitch> = chord_pitches(*chord, key, numeral_standard, tonic)
+        Some(ElementContents::Chord(voiced)) => {
+            let place: ChordPlace = place.ok_or(SpellingProblem::ChordWithoutPlace)?;
+            let pitches: Vec<Pitch> = sounding_chord(*voiced, place, numeral_standard)
                 .map_err(SpellingProblem::Voicing)?;
-            Ok((Sound::Pitches(pitches), Some(*chord)))
+            Ok((Sound::Pitches(pitches), Some(voiced.chord())))
         }
     }
 }
@@ -231,7 +221,12 @@ mod tests {
     fn spelled(text: &str) -> Result<Vec<SpelledBar>, SpellingError> {
         let song: Song = parse_song("test.song", text).unwrap();
         let section: &Section = &song.sections()[0];
-        spell_line(&song.tracks()[1], section, None, &section.lines()[0])
+        spell_line(
+            &song.tracks()[1],
+            section,
+            song.numeral_standard(),
+            &section.lines()[0],
+        )
     }
 
     fn values(item: &SpelledItem) -> Vec<(u64, u8)> {
@@ -259,7 +254,8 @@ mod tests {
         let SpelledItem::Single(f4) = &bars[0].items[3] else {
             panic!("F4 is a single note");
         };
-        assert_eq!(f4.start_ticks, 10_080);
+        // On beat 3.
+        assert_eq!(f4.start_ticks, vocabulary::ticks::TICKS_PER_HALF_NOTE);
         assert_eq!(bars[1].items.len(), 1);
     }
 
@@ -330,6 +326,9 @@ mod tests {
             vocabulary::rhythm_pattern::AccentLevel::Accent
         );
         assert!(elements[2].tied_to_next);
-        assert!(elements[3].marks.fermata());
+        assert_eq!(
+            elements[3].marks.accent(),
+            vocabulary::rhythm_pattern::AccentLevel::Marcato
+        );
     }
 }

@@ -1,0 +1,7 @@
+# Canonical test studio (deliberately wrong): crates/song_text/src/studio_file.rs, test `an_unwritten_mezzo_forte_outside_the_range_is_refused`.
+# The range is 70 to 127 and mezzo_forte is not written, so its default 64 lies outside. The loader must refuse it, saying to write mezzo_forte inside the range.
+studio "S"
+port "P"
+track "A"
+  port "P"  channel 1
+  velocity minimum 70  maximum 127

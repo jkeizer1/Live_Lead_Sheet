@@ -1,6 +1,7 @@
 # Canonical test song (deliberately wrong): crates/song_text/src/song_file.rs, test `track_block_mistakes`.
 # Two mistakes in track blocks: an unknown setting (wobble) and an unknown track type. The loader must refuse it: both are reported.
 song "T"
+chord_numeral_standard key_dependent
 track "A"
   clef treble
   type poly_voice
@@ -9,7 +10,7 @@ track "A"
 track "B"
   type bass_synth
 section "S"  meter 4/4  key C major
-  line "A"  tonic_octave 4 | P1:w |
+  line "A" | C4:w |
 
 song_composition
   key C major  meter 4/4  tempo 100 beats/min

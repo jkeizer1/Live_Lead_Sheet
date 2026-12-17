@@ -15,7 +15,7 @@ const SONG: &str = include_str!("../../../songs_canonical/layer_merge/layer_merg
 const STUDIO: &str = include_str!("../../../songs_canonical/layer_merge/layer_merge.studio");
 
 /// Ticks in a quarter note and a 4/4 bar.
-const QUARTER: u64 = 5040;
+const QUARTER: u64 = vocabulary::ticks::TICKS_PER_QUARTER_NOTE;
 const BAR: u64 = 4 * QUARTER;
 
 /// (start within the bar, length, MIDI note) of the notes of the section

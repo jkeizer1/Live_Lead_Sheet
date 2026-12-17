@@ -1,7 +1,8 @@
-//! How the pulses of an irregular bar are grouped for accents and beaming:
-//! `meter 7/8  grouping 2+2+3`. The beat and the tempo do not change; the
-//! grouping says where the accents fall and how the notes are beamed
-//! (Song Notation, section 5, "Beat grouping").
+//! How the pulses of an irregular bar are grouped (`meter 7/8  grouping
+//! 2+2+3`), for the eye: a count that stresses each group's first pulse,
+//! and beaming. The beat, the tempo and what is played do not change; an
+//! accent that plays is written with `>` (Song Notation, section 5, "Beat
+//! grouping").
 
 use std::fmt;
 

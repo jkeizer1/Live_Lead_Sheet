@@ -1,6 +1,7 @@
 # Canonical test song (valid): crates/lilypond_export/src/score.rs, test `repeat_and_rests`.
 # A section repeated twice in 3/8 with one chord line; the Bass has no line and rests.
 song "T"
+chord_numeral_standard key_dependent
 track "Clock"
   type clock_and_transport
 track "Manual"
@@ -17,9 +18,9 @@ track "Cues"
   cue "Go" destination "X" start
 section "A"
   key C major  meter 3/8  tempo 60 beats/min
-  line "Manual"  tonic_octave 4  | I:q. | / |
+  line "Manual"  | I:q. | /:q. |
 
 song_composition
   key C major  meter 4/4  tempo 100 beats/min
-  "A"  repeat 2
+  "A"  repeat 2  use_section_tempo_default
 song_composition_close

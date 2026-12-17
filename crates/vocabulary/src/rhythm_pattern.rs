@@ -24,11 +24,10 @@ pub enum AccentLevel {
     /// `>>`, marcato.
     Marcato,
     /// `<`, a softer note: a lower velocity and nothing else (Song
-    /// Notation, section 3). It has no name in the notation and no sign on
-    /// the staff.
-    Soft,
-    /// `<<`, a still softer note.
+    /// Notation, section 3). The studio's word for its velocity is `softer`.
     Softer,
+    /// `<<`, a still softer note. The studio's word is `still_softer`.
+    StillSofter,
 }
 
 /// The marks an element carries (Song Notation, section 3).
@@ -37,7 +36,6 @@ pub struct ElementMarks {
     accent: AccentLevel,
     staccato: bool,
     legato: bool,
-    fermata: bool,
 }
 
 impl ElementMarks {
@@ -46,21 +44,14 @@ impl ElementMarks {
         accent: AccentLevel::Normal,
         staccato: false,
         legato: false,
-        fermata: false,
     };
 
     #[must_use]
-    pub const fn new(
-        accent: AccentLevel,
-        staccato: bool,
-        legato: bool,
-        fermata: bool,
-    ) -> ElementMarks {
+    pub const fn new(accent: AccentLevel, staccato: bool, legato: bool) -> ElementMarks {
         ElementMarks {
             accent,
             staccato,
             legato,
-            fermata,
         }
     }
 
@@ -79,13 +70,8 @@ impl ElementMarks {
         self.legato
     }
 
-    #[must_use]
-    pub const fn fermata(self) -> bool {
-        self.fermata
-    }
-
-    /// A rest may carry only a fermata.
-    const fn only_fermata(self) -> bool {
+    /// No mark at all: what a rest carries.
+    const fn is_none(self) -> bool {
         matches!(self.accent, AccentLevel::Normal) && !self.staccato && !self.legato
     }
 }
@@ -111,8 +97,8 @@ pub struct RhythmElement {
 impl RhythmElement {
     /// # Errors
     ///
-    /// When the length is zero, when a rest carries a mark other than a
-    /// fermata, or when a rest is tied.
+    /// When the length is zero, when a rest carries a mark, or when a rest
+    /// is tied.
     pub fn new(
         start: ScoreLength,
         length: ScoreLength,
@@ -125,7 +111,7 @@ impl RhythmElement {
                 start_ticks: start.ticks(),
             });
         }
-        if kind == ElementKind::Rest && (!marks.only_fermata() || tied_to_next) {
+        if kind == ElementKind::Rest && (!marks.is_none() || tied_to_next) {
             return Err(RhythmPatternError::RestWithNoteMarks {
                 start_ticks: start.ticks(),
             });
@@ -343,8 +329,8 @@ impl fmt::Display for RhythmPatternError {
             ),
             RhythmPatternError::RestWithNoteMarks { start_ticks } => write!(
                 f,
-                "the rest at {start_ticks} ticks from the pattern's start has a mark that \
-                 only a note can have, or a tie. Only a fermata may stand on a rest"
+                "the rest at {start_ticks} ticks from the pattern's start has a mark or \
+                 a tie; only a note can have them"
             ),
             RhythmPatternError::BarCountNotAllowed { name, bar_count } => write!(
                 f,
@@ -409,13 +395,25 @@ mod tests {
         TimeSignature::new(4, 4).unwrap()
     }
 
+    const WHOLE_TICKS: u64 = crate::ticks::TICKS_PER_WHOLE_NOTE;
+    const HALF_TICKS: u64 = crate::ticks::TICKS_PER_HALF_NOTE;
+    const QUARTER_TICKS: u64 = crate::ticks::TICKS_PER_QUARTER_NOTE;
+    const EIGHTH_TICKS: u64 = crate::ticks::TICKS_PER_EIGHTH_NOTE;
+    const DOTTED_QUARTER_TICKS: u64 = 3 * EIGHTH_TICKS;
+    const DOTTED_HALF_TICKS: u64 = 3 * QUARTER_TICKS;
+
     #[test]
     fn charleston_is_one_full_bar() {
-        // Dotted quarter, eighth, half rest: 7560 + 2520 + 10080 = 20160 ticks.
+        // Dotted quarter, eighth, half rest: one 4/4 bar.
         let elements: Vec<RhythmElement> = vec![
-            element(0, 7560, ElementKind::Sounding, false),
-            element(7560, 2520, ElementKind::Sounding, false),
-            element(10_080, 10_080, ElementKind::Rest, false),
+            element(0, DOTTED_QUARTER_TICKS, ElementKind::Sounding, false),
+            element(
+                DOTTED_QUARTER_TICKS,
+                EIGHTH_TICKS,
+                ElementKind::Sounding,
+                false,
+            ),
+            element(HALF_TICKS, HALF_TICKS, ElementKind::Rest, false),
         ];
         let pattern: RhythmPattern =
             RhythmPattern::new("Charleston", four_four(), 1, elements).unwrap();
@@ -425,14 +423,15 @@ mod tests {
 
     #[test]
     fn a_short_pattern_is_refused() {
-        let elements: Vec<RhythmElement> = vec![element(0, 15_120, ElementKind::Sounding, false)];
+        let elements: Vec<RhythmElement> =
+            vec![element(0, DOTTED_HALF_TICKS, ElementKind::Sounding, false)];
         let error: RhythmPatternError =
             RhythmPattern::new("Short", four_four(), 1, elements).unwrap_err();
         assert!(matches!(
             error,
             RhythmPatternError::LengthNotWholeBars {
-                found_ticks: 15_120,
-                expected_ticks: 20_160,
+                found_ticks: DOTTED_HALF_TICKS,
+                expected_ticks: WHOLE_TICKS,
                 ..
             }
         ));
@@ -442,9 +441,14 @@ mod tests {
     fn an_element_may_not_cross_a_barline() {
         // A half note starting on beat 4 of bar 1.
         let elements: Vec<RhythmElement> = vec![
-            element(0, 15_120, ElementKind::Rest, false),
-            element(15_120, 10_080, ElementKind::Sounding, false),
-            element(25_200, 15_120, ElementKind::Rest, false),
+            element(0, DOTTED_HALF_TICKS, ElementKind::Rest, false),
+            element(DOTTED_HALF_TICKS, HALF_TICKS, ElementKind::Sounding, false),
+            element(
+                DOTTED_HALF_TICKS + HALF_TICKS,
+                DOTTED_HALF_TICKS,
+                ElementKind::Rest,
+                false,
+            ),
         ];
         let error: RhythmPatternError =
             RhythmPattern::new("Crossing", four_four(), 2, elements).unwrap_err();
@@ -456,18 +460,34 @@ mod tests {
 
     #[test]
     fn a_tie_across_a_barline_is_allowed_and_a_tie_to_a_rest_is_not() {
+        // An eighth on the "and" of beat 4, tied to a quarter on bar 2's beat 1.
         let tied: Vec<RhythmElement> = vec![
-            element(0, 17_640, ElementKind::Rest, false),
-            element(17_640, 2520, ElementKind::Sounding, true),
-            element(20_160, 5040, ElementKind::Sounding, false),
-            element(25_200, 15_120, ElementKind::Rest, false),
+            element(0, WHOLE_TICKS - EIGHTH_TICKS, ElementKind::Rest, false),
+            element(
+                WHOLE_TICKS - EIGHTH_TICKS,
+                EIGHTH_TICKS,
+                ElementKind::Sounding,
+                true,
+            ),
+            element(WHOLE_TICKS, QUARTER_TICKS, ElementKind::Sounding, false),
+            element(
+                WHOLE_TICKS + QUARTER_TICKS,
+                DOTTED_HALF_TICKS,
+                ElementKind::Rest,
+                false,
+            ),
         ];
         assert!(RhythmPattern::new("Anticipation", four_four(), 2, tied).is_ok());
 
         let to_rest: Vec<RhythmElement> = vec![
-            element(0, 15_120, ElementKind::Rest, false),
-            element(15_120, 5040, ElementKind::Sounding, true),
-            element(20_160, 20_160, ElementKind::Rest, false),
+            element(0, DOTTED_HALF_TICKS, ElementKind::Rest, false),
+            element(
+                DOTTED_HALF_TICKS,
+                QUARTER_TICKS,
+                ElementKind::Sounding,
+                true,
+            ),
+            element(WHOLE_TICKS, WHOLE_TICKS, ElementKind::Rest, false),
         ];
         assert!(matches!(
             RhythmPattern::new("Bad tie", four_four(), 2, to_rest).unwrap_err(),
@@ -476,23 +496,23 @@ mod tests {
     }
 
     #[test]
-    fn a_rest_takes_only_a_fermata() {
+    fn a_rest_takes_no_mark() {
         let accented_rest = RhythmElement::new(
             ScoreLength::ZERO,
-            ScoreLength::from_ticks(5040),
+            ScoreLength::from_ticks(QUARTER_TICKS),
             ElementKind::Rest,
-            ElementMarks::new(AccentLevel::Accent, false, false, false),
+            ElementMarks::new(AccentLevel::Accent, false, false),
             false,
         );
         assert!(accented_rest.is_err());
-        let fermata_rest = RhythmElement::new(
+        let plain_rest = RhythmElement::new(
             ScoreLength::ZERO,
-            ScoreLength::from_ticks(5040),
+            ScoreLength::from_ticks(QUARTER_TICKS),
             ElementKind::Rest,
-            ElementMarks::new(AccentLevel::Normal, false, false, true),
+            ElementMarks::NONE,
             false,
         );
-        assert!(fermata_rest.is_ok());
+        assert!(plain_rest.is_ok());
     }
 
     #[test]

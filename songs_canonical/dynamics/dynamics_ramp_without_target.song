@@ -1,6 +1,7 @@
 # Canonical test song: crates/song_text/tests/dynamics_plan.rs reads this file.
 # A crescendo with no level after it: the loader must refuse it and say to write the target level.
 song "Dynamics ramp without target"
+chord_numeral_standard key_dependent
 
 track "Clock"
   type clock_and_transport
@@ -13,7 +14,7 @@ track "Keys"
 
 section "ramp"
   key C major  meter 4/4  tempo 100 beats/min
-  line "Keys"  tonic_octave 4  | P1:w | / |
+  line "Keys"  | C4:w | C4:w |
   line "Keys"  dynamics  | p:w | <:w |
 
 song_composition

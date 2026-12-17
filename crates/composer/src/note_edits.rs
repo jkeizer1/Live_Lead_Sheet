@@ -1,0 +1,718 @@
+//! The Section Editor's edits of notes (EFS-5.15), made on the work copy of a line: lengths, inserting and deleting,
+//! and marks. What a bar does after an edit is the same for all of them
+//! (EFS-5.15). A note that grows, or one
+//! inserted, takes its time from the rests after the last note of the bar,
+//! and the notes after it move later; rests between notes are never
+//! touched, since taking them would change the music. When those rests run
+//! out the bar is over full and held in the editor. Time freed by a delete
+//! or a shorter note joins the rests at the end of the bar, written on the
+//! beat (`bar_fill`).
+
+/// The note values a length key names, for the keys that name them.
+pub use note_spelling::note_value::BaseValue;
+use note_spelling::note_value::NoteValue;
+use vocabulary::rhythm_pattern::{AccentLevel, ElementMarks};
+use vocabulary::time_signature::TimeSignature;
+
+use crate::line_edit::{WorkElement, WorkLine, rests};
+use crate::line_text::{WrittenElement, WrittenSound};
+
+/// The selected elements of a line: from `first` to `last`, both included,
+/// as indices in the line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NoteRange {
+    pub first: usize,
+    pub last: usize,
+}
+
+impl NoteRange {
+    #[must_use]
+    pub fn one(index: usize) -> NoteRange {
+        NoteRange {
+            first: index,
+            last: index,
+        }
+    }
+
+    fn indices(self) -> std::ops::RangeInclusive<usize> {
+        self.first..=self.last
+    }
+}
+
+/// A length key of the Section Editor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LengthKey {
+    /// 1 2 4 8 6 3: whole, half, quarter, eighth, sixteenth or
+    /// thirty-second note, with no dot (4 on a dotted half note composes a
+    /// quarter note); `.` adds a dot.
+    Value(BaseValue),
+    /// `.`: none, one, two, three dots, round again.
+    Dots,
+    /// `-`: half as long.
+    Halve,
+    /// `=`: twice as long.
+    Double,
+}
+
+/// A mark key of the Section Editor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MarkKey {
+    /// `>` and A: accent, marcato, none.
+    Accent,
+    /// `<`: softer, still softer, none.
+    Soft,
+    /// `'`
+    Staccato,
+    /// `_`
+    Legato,
+    /// `~`
+    Tie,
+}
+
+const BASES_LONGEST_FIRST: [BaseValue; 6] = [
+    BaseValue::Whole,
+    BaseValue::Half,
+    BaseValue::Quarter,
+    BaseValue::Eighth,
+    BaseValue::Sixteenth,
+    BaseValue::ThirtySecond,
+];
+
+/// The words for a base value, for messages.
+fn base_words(base: BaseValue) -> &'static str {
+    match base {
+        BaseValue::Whole => "whole note",
+        BaseValue::Half => "half note",
+        BaseValue::Quarter => "quarter note",
+        BaseValue::Eighth => "eighth note",
+        BaseValue::Sixteenth => "sixteenth note",
+        BaseValue::ThirtySecond => "thirty-second note",
+    }
+}
+
+/// The new length of an element for `key`.
+fn new_length(element: &WrittenElement, key: LengthKey) -> Result<u64, String> {
+    let value: NoteValue = NoteValue::from_ticks(element.length_ticks).ok_or_else(|| {
+        String::from(
+            "this note's length is set by a function (trp, fit). Edit the function as text (E)",
+        )
+    })?;
+    let place: usize = BASES_LONGEST_FIRST
+        .iter()
+        .position(|base: &BaseValue| *base == value.base())
+        .unwrap_or(0);
+    let changed: NoteValue = match key {
+        LengthKey::Value(base) => NoteValue::new(base, 0),
+        LengthKey::Dots => {
+            // Round from three dots back to none; a value whose next dot is
+            // not whole ticks goes back to none too.
+            let dots: u8 = (value.dots() + 1) % 4;
+            let dotted: NoteValue = NoteValue::new(value.base(), dots);
+            if NoteValue::from_ticks(dotted.ticks()) == Some(dotted) {
+                dotted
+            } else {
+                NoteValue::new(value.base(), 0)
+            }
+        }
+        LengthKey::Halve => {
+            let base: BaseValue = *BASES_LONGEST_FIRST
+                .get(place + 1)
+                .ok_or_else(|| String::from("a thirty-second note is the shortest value"))?;
+            NoteValue::new(base, value.dots())
+        }
+        LengthKey::Double => {
+            let base: BaseValue = *place
+                .checked_sub(1)
+                .and_then(|longer: usize| BASES_LONGEST_FIRST.get(longer))
+                .ok_or_else(|| String::from("a whole note is the longest value"))?;
+            NoteValue::new(base, value.dots())
+        }
+    };
+    if NoteValue::from_ticks(changed.ticks()) != Some(changed) {
+        return Err(format!(
+            "a {} with {} dots is no whole number of ticks",
+            base_words(changed.base()),
+            changed.dots()
+        ));
+    }
+    Ok(changed.ticks())
+}
+
+/// The selected elements take a new length; each bar touched is fitted
+/// again (`fit_bar`).
+///
+/// # Errors
+///
+/// When a length has no value to change, or a bar cannot be padded.
+pub fn change_length(work: &mut WorkLine, range: NoteRange, key: LengthKey) -> Result<(), String> {
+    let mut touched: Vec<(usize, usize)> = Vec::new();
+    for index in range.indices() {
+        let (bar_index, place) = work
+            .locate(index)
+            .ok_or_else(|| String::from("no note is selected"))?;
+        let element: &mut WorkElement = &mut work.bars[bar_index][place];
+        element.written.length_ticks = new_length(&element.written, key)?;
+        touched.push((bar_index, place));
+    }
+    fit_touched_bars(work, &touched)
+}
+
+/// Fits every bar of `touched` (bar, place), keeping each element the edit
+/// set as it was set.
+fn fit_touched_bars(work: &mut WorkLine, touched: &[(usize, usize)]) -> Result<(), String> {
+    let mut bars: Vec<usize> = touched.iter().map(|(bar_index, _)| *bar_index).collect();
+    bars.dedup();
+    for bar_index in bars {
+        let last_place: Option<usize> = touched
+            .iter()
+            .filter(|(bar, _)| *bar == bar_index)
+            .map(|(_, place)| *place)
+            .max();
+        fit_bar(work, bar_index, last_place)?;
+    }
+    Ok(())
+}
+
+/// Where the rests at the end of a bar start: after its last note, and
+/// after `kept`, the element an edit has just set (a rest given a new length
+/// stays as it was given).
+fn end_rests_start(bar: &[WorkElement], kept: Option<usize>) -> usize {
+    let after_last_note: usize = bar
+        .iter()
+        .rposition(|element: &WorkElement| element.written.sound != WrittenSound::Rest)
+        .map_or(0, |place: usize| place + 1);
+    kept.map_or(after_last_note, |place: usize| {
+        after_last_note.max(place + 1)
+    })
+}
+
+/// A bar after an edit (EFS-5.15). The rests
+/// after its last note give what an edit added, or take back what an edit
+/// freed, and are written again on the beat. When they cannot give enough,
+/// they are used up and the bar is over full, held in the editor. A bar
+/// that fits exactly is left as it is.
+///
+/// # Errors
+///
+/// When the time left cannot be filled with rests on the beat.
+pub fn fit_bar(work: &mut WorkLine, bar_index: usize, kept: Option<usize>) -> Result<(), String> {
+    let length_ticks: u64 = work.bar_lengths_ticks[bar_index];
+    let filled_ticks: u64 = work.filled_ticks(bar_index);
+    if filled_ticks == length_ticks {
+        return Ok(());
+    }
+    let bar: &mut Vec<WorkElement> = &mut work.bars[bar_index];
+    let start: usize = end_rests_start(bar, kept);
+    let end_rests_ticks: u64 = bar[start..]
+        .iter()
+        .map(|element: &WorkElement| element.written.length_ticks)
+        .sum();
+    // The rests at the end after the edit: ticks = bar − (filled − end
+    // rests), none when the notes alone fill more than the bar.
+    let free_ticks: u64 = (length_ticks + end_rests_ticks).saturating_sub(filled_ticks);
+    // A rest is written in the octave in force where it stands.
+    let octave: i8 = bar
+        .get(start)
+        .or_else(|| start.checked_sub(1).and_then(|before| bar.get(before)))
+        .map_or(0, |element: &WorkElement| {
+            element.written.octave_shift_octaves
+        });
+    bar.truncate(start);
+    if free_ticks > 0 {
+        // The rests run from the end of what stays to the bar's end.
+        let from_ticks: u64 = length_ticks - free_ticks;
+        let meter: TimeSignature = work.bar_meters[bar_index];
+        work.bars[bar_index].extend(rests(meter, from_ticks, length_ticks, octave)?);
+    }
+    Ok(())
+}
+
+/// A copy of element `index` (what it plays, its length, its marks and its
+/// tie) after it, or before it; the notes after it move later, taking the
+/// time from the rests at the end of the bar. The copy after a bar's last
+/// element goes at the start of the next bar; the copy before a bar's
+/// first element goes at the end of the bar before (Editor Keys Cheat
+/// Sheet, `"` Left and `"` Right). Returns the copy's index.
+///
+/// # Errors
+///
+/// When nothing is selected, the bar the copy goes into does not exist, or
+/// the bar cannot be fitted.
+pub fn insert_copy(work: &mut WorkLine, index: usize, before: bool) -> Result<usize, String> {
+    let (bar_index, place) = work
+        .locate(index)
+        .ok_or_else(|| String::from("no note is selected"))?;
+    let copy: WrittenElement = work.bars[bar_index][place].written.clone();
+    if before && place == 0 {
+        let previous: usize = bar_index
+            .checked_sub(1)
+            .ok_or_else(|| String::from("there is no bar before this one for the copy"))?;
+        return insert_at_bar_end(work, previous, copy);
+    }
+    if !before && place + 1 == work.bars[bar_index].len() {
+        let next: usize = bar_index + 1;
+        if next >= work.bars.len() {
+            return Err(String::from("there is no bar after this one for the copy"));
+        }
+        work.bars[next].insert(
+            0,
+            WorkElement {
+                written: copy,
+                origin: None,
+            },
+        );
+        fit_bar(work, next, Some(0))?;
+        return Ok(work.index_of(next, 0));
+    }
+    let new_place: usize = if before { place } else { place + 1 };
+    work.bars[bar_index].insert(
+        new_place,
+        WorkElement {
+            written: copy,
+            origin: None,
+        },
+    );
+    fit_bar(work, bar_index, Some(new_place.max(place)))?;
+    Ok(work.index_of(bar_index, new_place))
+}
+
+/// `copy` as the last element of bar `bar_index`, ending where the bar
+/// ends. The rests after the bar's last note give it its time, and what is
+/// left of them is written again on the beat before it; when they are too
+/// short, the copy goes after them and the bar is over full, held in the
+/// editor. Returns the copy's index.
+fn insert_at_bar_end(
+    work: &mut WorkLine,
+    bar_index: usize,
+    copy: WrittenElement,
+) -> Result<usize, String> {
+    let length_ticks: u64 = work.bar_lengths_ticks[bar_index];
+    let copy_ticks: u64 = copy.length_ticks;
+    let start: usize = end_rests_start(&work.bars[bar_index], None);
+    let end_rests_ticks: u64 = work.bars[bar_index][start..]
+        .iter()
+        .map(|element: &WorkElement| element.written.length_ticks)
+        .sum();
+    if end_rests_ticks >= copy_ticks {
+        // A rest is written in the octave in force where it stands.
+        let octave: i8 = work.bars[bar_index]
+            .get(start)
+            .or_else(|| {
+                start
+                    .checked_sub(1)
+                    .and_then(|before| work.bars[bar_index].get(before))
+            })
+            .map_or(0, |element: &WorkElement| {
+                element.written.octave_shift_octaves
+            });
+        work.bars[bar_index].truncate(start);
+        // The rests left run from the last note's end to where the copy
+        // starts: ticks = bar − copy.
+        let from_ticks: u64 = work.filled_ticks(bar_index);
+        let to_ticks: u64 = length_ticks - copy_ticks;
+        if to_ticks > from_ticks {
+            let meter: TimeSignature = work.bar_meters[bar_index];
+            work.bars[bar_index].extend(rests(meter, from_ticks, to_ticks, octave)?);
+        }
+    }
+    work.bars[bar_index].push(WorkElement {
+        written: copy,
+        origin: None,
+    });
+    let last_place: usize = work.bars[bar_index].len() - 1;
+    Ok(work.index_of(bar_index, last_place))
+}
+
+/// Whether element `index` is one of the rests after the last note of its
+/// bar.
+fn among_end_rests(work: &WorkLine, index: usize) -> bool {
+    work.locate(index).is_some_and(|(bar_index, place)| {
+        work.bars[bar_index][place..]
+            .iter()
+            .all(|element: &WorkElement| element.written.sound == WrittenSound::Rest)
+    })
+}
+
+/// The selected elements removed: the notes after them move earlier, and
+/// the freed time joins the rests at the end of the bar. When only rests
+/// after the bar's last note are selected, the rests before them stay as
+/// written and the time from the first removed one to the bar's end is
+/// written again as rests on the beat. Returns the index of the element now
+/// where the first removed one was (Delete), or of the one before it
+/// (Backspace).
+///
+/// # Errors
+///
+/// When nothing is selected, or a bar cannot be padded.
+pub fn delete(work: &mut WorkLine, range: NoteRange, backspace: bool) -> Result<usize, String> {
+    let (first_bar, first_place) = work
+        .locate(range.first)
+        .ok_or_else(|| String::from("no note is selected"))?;
+    let only_end_rests: bool = range
+        .indices()
+        .all(|index: usize| among_end_rests(work, index));
+    // (bar, the place of the first element removed in it)
+    let mut touched: Vec<(usize, usize)> = Vec::new();
+    // From the last back, so the places of the earlier ones still hold.
+    for index in range.indices().rev() {
+        let (bar_index, place) = work
+            .locate(index)
+            .ok_or_else(|| String::from("no note is selected"))?;
+        work.bars[bar_index].remove(place);
+        match touched.last_mut() {
+            Some((bar, first_removed)) if *bar == bar_index => *first_removed = place,
+            _ => touched.push((bar_index, place)),
+        }
+    }
+    for (bar_index, first_removed) in touched {
+        // Rests before the removed ones keep their lengths; otherwise the
+        // rests after the last note are written again.
+        let kept: Option<usize> = if only_end_rests {
+            first_removed.checked_sub(1)
+        } else {
+            None
+        };
+        fit_bar(work, bar_index, kept)?;
+    }
+    clear_broken_ties(work);
+    let at: usize = work.index_of(first_bar, first_place);
+    Ok(if backspace {
+        at.saturating_sub(1)
+    } else {
+        at.min(work.element_count().saturating_sub(1))
+    })
+}
+
+/// A tie needs a sounding note after it: one left before a rest, or at the
+/// end of the line, is taken off.
+pub fn clear_broken_ties(work: &mut WorkLine) {
+    let count: usize = work.element_count();
+    for index in 0..count {
+        let next_sounds: bool = work
+            .element(index + 1)
+            .is_some_and(|next: &WorkElement| next.written.sound != WrittenSound::Rest);
+        if let Some((bar_index, place)) = work.locate(index) {
+            let element: &mut WorkElement = &mut work.bars[bar_index][place];
+            if element.written.tied_to_next
+                && (!next_sounds || element.written.sound == WrittenSound::Rest)
+            {
+                element.written.tied_to_next = false;
+            }
+        }
+    }
+}
+
+/// A mark set on every selected note, or taken off every one when each
+/// has it. The level marks go round instead: none, the mark, its stronger
+/// form, none (`>`: accent, marcato; `<`: softer, still softer), taking the
+/// next step from the first selected note. A rest takes no mark.
+///
+/// # Errors
+///
+/// When no selected element is a note.
+pub fn toggle_mark(work: &mut WorkLine, range: NoteRange, mark: MarkKey) -> Result<(), String> {
+    let chosen: Vec<usize> = range
+        .indices()
+        .filter(|index| {
+            work.element(*index)
+                .is_some_and(|element| element.written.sound != WrittenSound::Rest)
+        })
+        .collect();
+    let Some(&first) = chosen.first() else {
+        return Err(String::from("a rest takes no mark. Select a note"));
+    };
+    let has = |written: &WrittenElement| -> bool {
+        let marks: ElementMarks = written.marks;
+        match mark {
+            MarkKey::Accent | MarkKey::Soft => false,
+            MarkKey::Staccato => marks.staccato(),
+            MarkKey::Legato => marks.legato(),
+            MarkKey::Tie => written.tied_to_next,
+        }
+    };
+    let all_have: bool = chosen.iter().all(|index| {
+        work.element(*index)
+            .is_some_and(|element| has(&element.written))
+    });
+    let on: bool = !all_have;
+    let first_level: AccentLevel = work.element(first).map_or(AccentLevel::Normal, |element| {
+        element.written.marks.accent()
+    });
+    let next_level: AccentLevel = match (mark, first_level) {
+        (MarkKey::Accent, AccentLevel::Accent) => AccentLevel::Marcato,
+        (MarkKey::Accent, AccentLevel::Marcato) | (MarkKey::Soft, AccentLevel::StillSofter) => {
+            AccentLevel::Normal
+        }
+        (MarkKey::Accent, _) => AccentLevel::Accent,
+        (MarkKey::Soft, AccentLevel::Softer) => AccentLevel::StillSofter,
+        (MarkKey::Soft, _) => AccentLevel::Softer,
+        (_, level) => level,
+    };
+    for index in chosen {
+        let Some((bar_index, place)) = work.locate(index) else {
+            continue;
+        };
+        let written: &mut WrittenElement = &mut work.bars[bar_index][place].written;
+        let marks: ElementMarks = written.marks;
+        written.marks = match mark {
+            MarkKey::Accent | MarkKey::Soft => {
+                ElementMarks::new(next_level, marks.staccato(), marks.legato())
+            }
+            MarkKey::Staccato => ElementMarks::new(marks.accent(), on, marks.legato()),
+            MarkKey::Legato => ElementMarks::new(marks.accent(), marks.staccato(), on),
+            MarkKey::Tie => marks,
+        };
+        if mark == MarkKey::Tie {
+            written.tied_to_next = on;
+        }
+    }
+    Ok(())
+}
+
+/// The mark in words, for the message line.
+#[must_use]
+pub fn mark_words(mark: MarkKey) -> &'static str {
+    match mark {
+        MarkKey::Accent => "Accent",
+        MarkKey::Soft => "Softer note",
+        MarkKey::Staccato => "Staccato",
+        MarkKey::Legato => "Legato",
+        MarkKey::Tie => "Tie",
+    }
+}
+
+/// The length key in words, for the message line.
+#[must_use]
+pub fn length_words(key: LengthKey) -> String {
+    match key {
+        LengthKey::Value(base) => format!("now {}s", base_words(base)),
+        LengthKey::Dots => String::from("dotted"),
+        LengthKey::Halve => String::from("half as long"),
+        LengthKey::Double => String::from("twice as long"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vocabulary::ticks::TICKS_PER_QUARTER_NOTE;
+
+    const QUARTER_TICKS: u64 = TICKS_PER_QUARTER_NOTE;
+
+    fn four_four() -> TimeSignature {
+        TimeSignature::new(4, 4).unwrap()
+    }
+
+    fn rest_line() -> WorkLine {
+        WorkLine {
+            bars: vec![rests(four_four(), 0, 4 * QUARTER_TICKS, 0).unwrap()],
+            bar_lengths_ticks: vec![4 * QUARTER_TICKS],
+            bar_meters: vec![four_four()],
+        }
+    }
+
+    fn lengths(work: &WorkLine) -> Vec<u64> {
+        work.bars[0]
+            .iter()
+            .map(|element| element.written.length_ticks / (QUARTER_TICKS / 2))
+            .collect()
+    }
+
+    /// One 4/4 bar written as `C:q r:q D:h.`-like words: a letter plays
+    /// that note in octave 4, `r` rests; the length is in eighths.
+    fn bar_of(words: &[(&str, u64)]) -> WorkLine {
+        use vocabulary::pitch::{Accidental, NoteLetter, NoteName, Pitch};
+        use vocabulary::song::ElementContents;
+        let elements: Vec<WorkElement> = words
+            .iter()
+            .map(|(word, eighths)| {
+                let sound: WrittenSound = match *word {
+                    "r" => WrittenSound::Rest,
+                    letter => {
+                        let note_letter: NoteLetter = match letter {
+                            "C" => NoteLetter::C,
+                            "D" => NoteLetter::D,
+                            "E" => NoteLetter::E,
+                            _ => NoteLetter::F,
+                        };
+                        WrittenSound::Plays(ElementContents::Notes(vec![Pitch::new(
+                            NoteName::new(note_letter, Accidental::Natural),
+                            4,
+                        )]))
+                    }
+                };
+                WorkElement {
+                    written: WrittenElement {
+                        sound,
+                        length_ticks: eighths * QUARTER_TICKS / 2,
+                        marks: ElementMarks::NONE,
+                        tied_to_next: false,
+                        octave_shift_octaves: 0,
+                    },
+                    origin: None,
+                }
+            })
+            .collect();
+        WorkLine {
+            bars: vec![elements],
+            bar_lengths_ticks: vec![4 * QUARTER_TICKS],
+            bar_meters: vec![four_four()],
+        }
+    }
+
+    /// The bar as (note letter or `r`, length in eighths).
+    fn words(work: &WorkLine) -> Vec<(String, u64)> {
+        work.bars[0]
+            .iter()
+            .map(|element| {
+                let word: String = match &element.written.sound {
+                    WrittenSound::Rest => String::from("r"),
+                    WrittenSound::Plays(vocabulary::song::ElementContents::Notes(notes)) => {
+                        notes[0].to_string()[..1].to_string()
+                    }
+                    _ => String::from("?"),
+                };
+                (word, element.written.length_ticks / (QUARTER_TICKS / 2))
+            })
+            .collect()
+    }
+
+    fn expected(words: &[(&str, u64)]) -> Vec<(String, u64)> {
+        words
+            .iter()
+            .map(|(word, eighths)| ((*word).to_string(), *eighths))
+            .collect()
+    }
+
+    #[test]
+    fn a_longer_note_takes_only_the_rests_at_the_end_of_the_bar() {
+        // C, a quarter rest, D, a quarter rest: C becomes a half note. The
+        // rest between the notes stays; D moves to beat 4; the last rest goes.
+        let mut work: WorkLine = bar_of(&[("C", 2), ("r", 2), ("D", 2), ("r", 2)]);
+        change_length(&mut work, NoteRange::one(0), LengthKey::Double).unwrap();
+        assert_eq!(words(&work), expected(&[("C", 4), ("r", 2), ("D", 2)]));
+        assert_eq!(work.over_ticks(0), 0);
+    }
+
+    #[test]
+    fn with_no_rests_at_the_end_a_longer_note_overfills_the_bar() {
+        let mut work: WorkLine = bar_of(&[("C", 2), ("D", 2), ("E", 2), ("F", 2)]);
+        change_length(&mut work, NoteRange::one(0), LengthKey::Double).unwrap();
+        assert_eq!(work.over_ticks(0), QUARTER_TICKS);
+        assert_eq!(work.bars[0].len(), 4);
+    }
+
+    #[test]
+    fn a_note_duration_key_composes_the_note_with_no_dot() {
+        // A dotted half note and a quarter rest: 4 composes a quarter note,
+        // and the freed time joins the rest at the end, on the beat: a
+        // quarter rest on beat 2, a half rest on beats 3 and 4.
+        let mut work: WorkLine = bar_of(&[("C", 6), ("r", 2)]);
+        change_length(
+            &mut work,
+            NoteRange::one(0),
+            LengthKey::Value(BaseValue::Quarter),
+        )
+        .unwrap();
+        assert_eq!(words(&work), expected(&[("C", 2), ("r", 2), ("r", 4)]));
+    }
+
+    #[test]
+    fn an_inserted_copy_carries_the_tie_and_the_marks() {
+        let mut work: WorkLine = bar_of(&[("C", 2), ("C", 2), ("r", 4)]);
+        work.bars[0][0].written.tied_to_next = true;
+        work.bars[0][0].written.marks = ElementMarks::new(AccentLevel::Accent, false, false);
+        let copy: usize = insert_copy(&mut work, 0, false).unwrap();
+        assert_eq!(copy, 1);
+        assert!(work.bars[0][1].written.tied_to_next);
+        assert_eq!(work.bars[0][1].written.marks.accent(), AccentLevel::Accent);
+        assert_eq!(
+            words(&work),
+            expected(&[("C", 2), ("C", 2), ("C", 2), ("r", 2)])
+        );
+    }
+
+    #[test]
+    fn a_delete_closes_the_gap_and_the_time_goes_to_the_end() {
+        let mut work: WorkLine = bar_of(&[("C", 2), ("D", 2), ("E", 2), ("F", 2)]);
+        let at: usize = delete(&mut work, NoteRange::one(1), false).unwrap();
+        assert_eq!(at, 1);
+        assert_eq!(
+            words(&work),
+            expected(&[("C", 2), ("E", 2), ("F", 2), ("r", 2)])
+        );
+        // The freed time joins the rests already at the end, written on the
+        // beat: a quarter rest on beat 2, a half rest on beats 3 and 4.
+        let mut with_rests: WorkLine = bar_of(&[("C", 2), ("D", 2), ("r", 4)]);
+        delete(&mut with_rests, NoteRange::one(0), false).unwrap();
+        assert_eq!(
+            words(&with_rests),
+            expected(&[("D", 2), ("r", 2), ("r", 4)])
+        );
+    }
+
+    #[test]
+    fn a_rest_between_notes_is_deleted_and_the_rests_at_the_end_are_kept() {
+        let mut work: WorkLine = bar_of(&[("C", 2), ("r", 2), ("D", 2), ("r", 2)]);
+        delete(&mut work, NoteRange::one(1), false).unwrap();
+        assert_eq!(words(&work), expected(&[("C", 2), ("D", 2), ("r", 4)]));
+    }
+
+    #[test]
+    fn a_rest_at_the_end_is_deleted_and_the_time_after_it_rests_on_the_beat() {
+        // A bar of rests only, r:q r:q r:e r:e r:q (in eighths): deleting
+        // the first eighth keeps the two quarters and writes beats 3 and 4
+        // again as a half rest.
+        let mut work: WorkLine = bar_of(&[("r", 2), ("r", 2), ("r", 1), ("r", 1), ("r", 2)]);
+        let at: usize = delete(&mut work, NoteRange::one(2), false).unwrap();
+        assert_eq!(at, 2);
+        assert_eq!(words(&work), expected(&[("r", 2), ("r", 2), ("r", 4)]));
+        // Deleting the first rest gives the bar back as one whole rest.
+        delete(&mut work, NoteRange::one(0), false).unwrap();
+        assert_eq!(words(&work), expected(&[("r", 8)]));
+    }
+
+    #[test]
+    fn a_quarter_on_a_whole_rest_leaves_rests_on_the_beat() {
+        let mut work: WorkLine = rest_line();
+        change_length(
+            &mut work,
+            NoteRange::one(0),
+            LengthKey::Value(BaseValue::Quarter),
+        )
+        .unwrap();
+        // In eighths: the quarter, a quarter rest on beat 2, a half rest on
+        // beats 3 and 4 (never a dotted half rest).
+        assert_eq!(lengths(&work), vec![2, 2, 4]);
+    }
+
+    #[test]
+    fn a_longer_note_takes_its_time_from_the_rests_after_it() {
+        let mut work: WorkLine = rest_line();
+        change_length(
+            &mut work,
+            NoteRange::one(0),
+            LengthKey::Value(BaseValue::Quarter),
+        )
+        .unwrap();
+        change_length(&mut work, NoteRange::one(0), LengthKey::Double).unwrap();
+        assert_eq!(lengths(&work), vec![4, 4]);
+        assert_eq!(work.over_ticks(0), 0);
+    }
+
+    #[test]
+    fn an_insert_with_no_rest_after_it_overfills_the_bar() {
+        // Two half notes: a copy of the first, after it.
+        let mut work: WorkLine = bar_of(&[("C", 4), ("D", 4)]);
+        let copy: usize = insert_copy(&mut work, 0, false).unwrap();
+        assert_eq!(copy, 1);
+        assert_eq!(work.over_ticks(0), 2 * QUARTER_TICKS);
+    }
+
+    #[test]
+    fn a_copy_past_the_lines_first_or_last_bar_is_refused() {
+        let mut work: WorkLine = rest_line();
+        assert!(insert_copy(&mut work, 0, false).is_err());
+        assert!(insert_copy(&mut work, 0, true).is_err());
+    }
+}

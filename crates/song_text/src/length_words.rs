@@ -153,58 +153,102 @@ fn greatest_common_divisor(first: u64, second: u64) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vocabulary::ticks::{
+        TICKS_PER_EIGHTH_NOTE, TICKS_PER_HALF_NOTE, TICKS_PER_QUARTER_NOTE,
+        TICKS_PER_SIXTEENTH_NOTE, TICKS_PER_THIRTY_SECOND_NOTE, TICKS_PER_WHOLE_NOTE,
+    };
+
+    const QUARTER_TICKS: u64 = TICKS_PER_QUARTER_NOTE;
+    const EIGHTH_TICKS: u64 = TICKS_PER_EIGHTH_NOTE;
+    const SIXTEENTH_TICKS: u64 = TICKS_PER_SIXTEENTH_NOTE;
 
     #[test]
     fn names_plain_and_dotted_values() {
-        assert_eq!(describe_length(2520).description, "an eighth note");
-        assert_eq!(describe_length(2520).letters.as_deref(), Some("e"));
-        assert_eq!(describe_length(7560).description, "a dotted quarter note");
-        assert_eq!(describe_length(7560).letters.as_deref(), Some("q."));
+        assert_eq!(describe_length(EIGHTH_TICKS).description, "an eighth note");
+        assert_eq!(describe_length(EIGHTH_TICKS).letters.as_deref(), Some("e"));
         assert_eq!(
-            describe_length(8820).description,
+            describe_length(3 * EIGHTH_TICKS).description,
+            "a dotted quarter note"
+        );
+        assert_eq!(
+            describe_length(3 * EIGHTH_TICKS).letters.as_deref(),
+            Some("q.")
+        );
+        assert_eq!(
+            describe_length(7 * SIXTEENTH_TICKS).description,
             "a double-dotted quarter note"
         );
     }
 
     #[test]
     fn says_other_lengths_as_a_fraction_of_a_quarter_note() {
-        // 5040 ticks/q ÷ 7 = 720 ticks: a septuplet sixteenth, no plain name.
-        assert_eq!(describe_length(720).description, "1/7 of a quarter note");
-        assert_eq!(describe_length(5040 * 5).description, "5 quarter notes");
+        // A septuplet sixteenth, 7 in a quarter: no plain name.
+        assert_eq!(
+            describe_length(QUARTER_TICKS / 7).description,
+            "1/7 of a quarter note"
+        );
+        assert_eq!(
+            describe_length(5 * QUARTER_TICKS).description,
+            "5 quarter notes"
+        );
     }
 
     #[test]
     fn names_triplet_values() {
-        assert_eq!(describe_length(3360).description, "a triplet quarter note");
-        assert_eq!(describe_length(1680).description, "a triplet eighth note");
+        // 3 in a half, and 3 in a quarter.
+        assert_eq!(
+            describe_length(TICKS_PER_HALF_NOTE / 3).description,
+            "a triplet quarter note"
+        );
+        assert_eq!(
+            describe_length(QUARTER_TICKS / 3).description,
+            "a triplet eighth note"
+        );
     }
 
     #[test]
     fn says_a_place_in_beats() {
         let four_four: TimeSignature = TimeSignature::new(4, 4).unwrap();
         assert_eq!(describe_place(0, four_four), "bar 1 beat 1");
-        // An eighth after beat 4 (3.5 q × 5040 ticks/q): named by its beat.
-        assert_eq!(describe_place(17_640, four_four), "bar 1 beat 4");
-        assert_eq!(describe_place(20_160 + 5040, four_four), "bar 2 beat 2");
+        // An eighth after beat 4: named by its beat.
+        assert_eq!(
+            describe_place(3 * QUARTER_TICKS + EIGHTH_TICKS, four_four),
+            "bar 1 beat 4"
+        );
+        assert_eq!(
+            describe_place(TICKS_PER_WHOLE_NOTE + QUARTER_TICKS, four_four),
+            "bar 2 beat 2"
+        );
     }
 
     #[test]
     fn says_a_compound_place_in_beats_and_pulses() {
         let six_eight: TimeSignature = TimeSignature::new(6, 8).unwrap();
-        // The fifth eighth: 4 × 2520 ticks, beat 2 (from 7560), its pulse 2.
-        assert_eq!(describe_place(10_080, six_eight), "bar 1 beat 2 pulse 2");
-        // A sixteenth later is still in that pulse.
+        // The fifth eighth, 4 eighths in: beat 2 (from 3 eighths), its pulse 2.
         assert_eq!(
-            describe_place(10_080 + 1260, six_eight),
+            describe_place(4 * EIGHTH_TICKS, six_eight),
             "bar 1 beat 2 pulse 2"
         );
-        // Bar 2 (from 15120 ticks), beat 1, pulse 1.
-        assert_eq!(describe_place(15_120, six_eight), "bar 2 beat 1 pulse 1");
+        // A sixteenth later is still in that pulse.
+        assert_eq!(
+            describe_place(4 * EIGHTH_TICKS + SIXTEENTH_TICKS, six_eight),
+            "bar 1 beat 2 pulse 2"
+        );
+        // Bar 2 (from 6 eighths), beat 1, pulse 1.
+        assert_eq!(
+            describe_place(6 * EIGHTH_TICKS, six_eight),
+            "bar 2 beat 1 pulse 1"
+        );
     }
 
     #[test]
     fn double_dotted_thirty_second_is_a_half_tick() {
         // 630 ticks × 8 subticks/tick × 7 ÷ 4 = 8820 subticks = 1102.5 ticks.
-        assert_eq!(dotted_length_subticks(630, 2, 8), 8820);
+        const SUBTICKS_PER_TICK: u64 = 8;
+        let length_subticks: u64 =
+            dotted_length_subticks(TICKS_PER_THIRTY_SECOND_NOTE, 2, SUBTICKS_PER_TICK);
+        assert_eq!(length_subticks / SUBTICKS_PER_TICK, 1102);
+        // The half tick left over.
+        assert_eq!(length_subticks % SUBTICKS_PER_TICK, SUBTICKS_PER_TICK / 2);
     }
 }

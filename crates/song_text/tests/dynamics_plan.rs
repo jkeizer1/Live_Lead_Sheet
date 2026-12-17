@@ -19,7 +19,7 @@ const WORD_NOT_KNOWN: &str =
     include_str!("../../../songs_canonical/dynamics/dynamics_word_not_known.song");
 
 /// Ticks in a 4/4 bar.
-const BAR_TICKS: u64 = 4 * 5040;
+const BAR_TICKS: u64 = vocabulary::ticks::TICKS_PER_WHOLE_NOTE;
 
 /// The velocity of the note starting at the start of bar `bar` (counted from 0).
 fn velocity_of_bar(bar: u64) -> u8 {
@@ -59,12 +59,14 @@ fn a_section_with_no_dynamics_line_plays_at_normal() {
 }
 
 #[test]
-fn a_studio_accent_is_absolute_and_a_soft_mark_is_measured_from_the_level() {
-    // Bar 11: p. Bar 12: `>` with the studio accent 115, whatever the level.
+fn under_p_marks_are_measured_from_the_level_and_the_studio_accent_is_not_used() {
+    // Bar 11: p. Bar 12: `>` under p, so the studio's accent 115 is not used:
+    // half way from 35 up to the maximum 121 is 35 + 43 = 78.
     assert_eq!(velocity_of_bar(11), 35);
-    assert_eq!(velocity_of_bar(12), 115);
-    // Bar 13: `<` is 3/8 of the way from p (35) toward 1: 22.
-    assert_eq!(velocity_of_bar(13), 22);
+    assert_eq!(velocity_of_bar(12), 78);
+    // Bar 13: `<` is half way from p (35) down to the minimum 6:
+    // 35 − 14.5 = 20.5, which rounds to 21.
+    assert_eq!(velocity_of_bar(13), 21);
 }
 
 #[test]
@@ -72,7 +74,7 @@ fn a_crescendo_with_no_level_after_it_is_refused() {
     let errors = parse_song("ramp.song", RAMP_WITHOUT_TARGET).unwrap_err();
     assert_eq!(errors.len(), 1, "{errors:?}");
     let message: String = errors[0].to_string();
-    assert!(message.starts_with("ramp.song line 17:"), "{message}");
+    assert!(message.starts_with("ramp.song line 18:"), "{message}");
     assert!(message.contains("target level"), "{message}");
 }
 
@@ -81,7 +83,7 @@ fn a_word_that_is_not_a_level_is_refused_with_the_marks_that_exist() {
     let errors = parse_song("word.song", WORD_NOT_KNOWN).unwrap_err();
     assert_eq!(errors.len(), 1, "{errors:?}");
     let message: String = errors[0].to_string();
-    assert!(message.starts_with("word.song line 17:"), "{message}");
+    assert!(message.starts_with("word.song line 18:"), "{message}");
     assert!(message.contains("is not a dynamics mark"), "{message}");
 }
 
@@ -90,7 +92,7 @@ const RAMP_HAS_NO_TIME: &str =
     include_str!("../../../songs_canonical/dynamics/dynamics_ramp_has_no_time.song");
 
 /// Ticks in a quarter note.
-const QUARTER_TICKS: u64 = 5040;
+const QUARTER_TICKS: u64 = vocabulary::ticks::TICKS_PER_QUARTER_NOTE;
 
 /// The velocities of the Keys notes of bar `bar` (from 0) of
 /// `dynamics_within_bar.song`, one per quarter note.
@@ -149,6 +151,6 @@ fn a_ramp_with_no_time_left_in_its_bar_is_refused() {
     let errors = parse_song("no_time.song", RAMP_HAS_NO_TIME).unwrap_err();
     assert_eq!(errors.len(), 1, "{errors:?}");
     let message: String = errors[0].to_string();
-    assert!(message.starts_with("no_time.song line 17:"), "{message}");
+    assert!(message.starts_with("no_time.song line 18:"), "{message}");
     assert!(message.contains("has no time"), "{message}");
 }

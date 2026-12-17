@@ -113,31 +113,44 @@ fn exact_dotted_ticks(base: BaseValue, dots: u8) -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vocabulary::ticks::{
+        TICKS_PER_HALF_NOTE, TICKS_PER_QUARTER_NOTE, TICKS_PER_SIXTEENTH_NOTE,
+    };
+
+    const QUARTER_TICKS: u64 = TICKS_PER_QUARTER_NOTE;
+    const SIXTEENTH_TICKS: u64 = TICKS_PER_SIXTEENTH_NOTE;
 
     #[test]
     fn plain_and_dotted_values_are_found() {
         assert_eq!(
-            NoteValue::from_ticks(5040),
+            NoteValue::from_ticks(QUARTER_TICKS),
             Some(NoteValue::new(BaseValue::Quarter, 0))
         );
+        // A quarter and an eighth.
         assert_eq!(
-            NoteValue::from_ticks(7560),
+            NoteValue::from_ticks(6 * SIXTEENTH_TICKS),
             Some(NoteValue::new(BaseValue::Quarter, 1))
         );
+        // A quarter, an eighth and a sixteenth.
         assert_eq!(
-            NoteValue::from_ticks(8820),
+            NoteValue::from_ticks(7 * SIXTEENTH_TICKS),
             Some(NoteValue::new(BaseValue::Quarter, 2))
         );
         assert_eq!(
-            NoteValue::from_ticks(1260),
+            NoteValue::from_ticks(SIXTEENTH_TICKS),
             Some(NoteValue::new(BaseValue::Sixteenth, 0))
         );
-        assert_eq!(NoteValue::new(BaseValue::Half, 1).ticks(), 15_120);
+        assert_eq!(
+            NoteValue::new(BaseValue::Half, 1).ticks(),
+            3 * QUARTER_TICKS
+        );
     }
 
     #[test]
     fn a_triplet_length_is_no_note_value() {
-        assert_eq!(NoteValue::from_ticks(3360), None);
-        assert_eq!(NoteValue::from_ticks(1008), None);
+        // A triplet quarter (3 in a half) and a quintuplet sixteenth (5 in a
+        // quarter).
+        assert_eq!(NoteValue::from_ticks(TICKS_PER_HALF_NOTE / 3), None);
+        assert_eq!(NoteValue::from_ticks(QUARTER_TICKS / 5), None);
     }
 }

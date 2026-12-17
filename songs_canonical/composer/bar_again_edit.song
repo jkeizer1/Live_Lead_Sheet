@@ -1,0 +1,28 @@
+# Read by crates/composer (session.rs, test b_slash_writes_bars_again_and_r_writes_them_out).
+# B / on bars of the keys and bass (bar 3 of the keys repeats bar 2's chord with /), B / refused on bar 1, a note edit refused on a % bar, the bar before edited, R writing a % bar out, and a bar inserted before a % bar.
+song "Bar again edit"
+chord_numeral_standard key_dependent
+
+track "Clock"
+  type clock_and_transport
+
+track "Keys"
+  type poly_voice
+  notes pitched
+  clef treble
+  lead
+
+track "Bass"
+  type mono_voice
+  notes pitched
+  clef bass
+
+song_composition
+  key C major  meter 4/4  tempo 120 beats/min
+  "Verse"
+song_composition_close
+
+section "Verse"  key C major
+  meter 4/4
+  line "Keys"  | I:w | V:w | /:w | IV:w |
+  line "Bass"  | C2:h G2:h | G2:w | G2:w | F2:w |

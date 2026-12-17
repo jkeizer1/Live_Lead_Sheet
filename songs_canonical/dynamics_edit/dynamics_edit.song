@@ -1,0 +1,54 @@
+# Read by crates/composer (session/dynamics_tests.rs, the tests of the dynamics dialog, B Y in F3, and of the dynamics the timeline carries).
+# One section per case, found by its name: no dynamics line, a dynamics line with a level, a crescendo and a level, bars inside repeat signs, a level in the middle of a bar, a bar of 3/4.
+song "Dynamics edit"
+chord_numeral_standard key_dependent
+
+track "Clock"
+  type clock_and_transport
+
+track "Keys"
+  type poly_voice
+  notes pitched
+  clef treble
+  lead
+
+track "Bass"
+  type mono_voice
+  notes pitched
+  clef bass
+
+song_composition
+  key C major  meter 4/4  tempo 100 beats/min
+  "Plain"
+  "Marked"
+  "Repeated"
+  "Odd"
+  "Three"
+song_composition_close
+
+section "Plain"  key C major
+  meter 4/4
+  line "Keys"  | I:w | IV:w | V:w |
+  line "Bass"  | C2:w | F2:w | G2:w |
+
+section "Marked"  key C major
+  meter 4/4
+  line "Keys"  | I:w | IV:w | V:w |
+  line "Keys"  dynamics  | p:w | < f | mf:w |
+  line "Bass"  | C2:w | F2:w | G2:w |
+
+section "Repeated"  key C major
+  meter 4/4
+  line "Keys"  |% I:w | V:w %| I:w |
+  line "Bass"  |% C2:w | G2:w %| C2:w |
+
+section "Odd"  key C major
+  meter 4/4
+  line "Keys"  | I:w | V:w |
+  line "Keys"  dynamics  | r:h p:h | mf:w |
+  line "Bass"  | C2:w | G2:w |
+
+section "Three"  key C major
+  meter 3/4
+  line "Keys"  | I:h. | V:h. |
+  line "Bass"  | C2:h. | G2:h. |

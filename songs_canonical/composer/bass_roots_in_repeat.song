@@ -1,0 +1,34 @@
+# Read by crates/composer (session.rs, test bass_roots_keep_the_repeat_signs).
+# Bars 2 and 3 between repeat signs and bar 4 between its own; B R on bar 2 of the composed bass ("Composed") and of a bass of rests ("Rests") keeps every sign.
+song "Bass roots in a repeat"
+chord_numeral_standard key_dependent
+
+track "Clock"
+  type clock_and_transport
+
+track "Keys"
+  type poly_voice
+  notes pitched
+  clef treble
+  lead
+
+track "Bass"
+  type mono_voice
+  notes pitched
+  clef bass
+
+song_composition
+  key C major  meter 4/4  tempo 120 beats/min
+  "Composed"
+  "Rests"
+song_composition_close
+
+section "Composed"  key C major
+  meter 4/4
+  line "Keys"  | I:h IV:q r:q |%2 V:h V7:h | vi7:w %|% r:w %|
+  line "Bass"  | C2:q.>> C2:e r:h |%2 F2:q B2:q B2:q B2:q | C3:q E3:q E3:q E3:q %|% C3:q> C3:q E3:q> E3:e E3:e %|
+
+section "Rests"  key C major
+  meter 4/4
+  line "Keys"  | I:h IV:q r:q |%2 V:h V7:h | vi7:w %|% r:w %|
+  line "Bass"  | r:w |%2 r:w | r:w %|% r:w %|

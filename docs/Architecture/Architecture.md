@@ -1,5 +1,13 @@
 # Live Lead Sheet — Architecture
 
+Revision 29 — 16 Dec 2026
+A meter change inside a section is a mark on the lead line; the meter
+control track type is gone.
+
+Revision 28 — 7 Dec 2026
+D-12 is added: what plays is the section as composed, changed by its
+entry's modifiers.
+
 Revision 27 — 29 Nov 2026
 A-5 is rewritten; A-6 is removed; renderers take a defined rendering
 interface.
@@ -535,7 +543,7 @@ an accent) belong to the device, not to the music. Ports and channels in
 the song tied it to one studio.
 
 - **Two kinds of file.** The *song* names tracks, with a type and a clef,
-  and holds sections, lines, cues, meter patterns inside a section (a `meter_control` line) and tempo marks on the lead line; no port,
+  and holds sections, lines, cues, and meter and tempo marks on the lead line; no port,
   channel, velocity number or device. The *studio configuration* declares
   the ports, and for each track of a song, by name: port, channel,
   octave offset, velocity levels and device timing; and maps each cue
@@ -544,15 +552,14 @@ the song tied it to one studio.
   vocabulary, so the configuration's type lives outside it; the parser
   for all the files is one adapter crate, `song_text` (A-3).
 - **Track types** say what a track can do and so what the receiver must
-  be able to do: poly voice, mono voice, clock and transport, cue control and meter control (a line of a section) in V1 (a beat pulse is a mono voice); musician voice and automation control deferred (Song Notation, section 5). Clock and transport has a port and no
+  be able to do: poly voice, mono voice, clock and transport, and cue control in V1 (a beat pulse is a mono voice); musician voice and automation control deferred (Song Notation, section 5). Clock and transport has a port and no
   channel.
 - **Pitch** is stored as the staff pitch in the track's clef; the
   octave offset in the configuration corrects the device (musician voices,
   later, store sounding pitch and draw transposed).
-- **Marks** (accent, Marcato (meaning: strong accent), staccato, legato, fermata) are written
-  on elements; how hard an accent plays is the configuration's. A fermata
-  never changes the clock in V1.
-- **Cues are rhythm lines**, so authors count note values, not bar numbers across repeats. A meter pattern is a `meter_control` line and a tempo change is a mark on the lead line, both inside the section (Song Notation, section 5), so they repeat with it.
+- **Marks** (accent, Marcato (meaning: strong accent), staccato, legato) are written
+  on elements; how hard an accent plays is the configuration's.
+- **Cues are rhythm lines**, so authors count note values, not bar numbers across repeats. A meter change and a tempo change are marks on the lead line, inside the section (Song Notation, section 5), so they repeat with it.
 - **A file with errors** does not load, not even partly, but the program
   starts and shows the errors; the last good song keeps playing.
 - **Deferred:** true polymeter (lines of different lengths in a section). Tempo ramps are required and are designed in Musical Time and Clock.
@@ -563,6 +570,51 @@ voicing without the root is written note by note, and the editor can do
 it for a whole line); bar numbers for cues (hard to calculate through
 repeats); an independent play position per track (one bar position is
 what the counter, cues and strip all rely on).
+
+**D-12 What plays is the section as composed, changed by its entry's
+modifiers.** Decided by Jim, 7 Dec 2026.
+
+*Why.* A section is composed once and played by any number of the song
+composition's entries, each with its own key and tempo. Sampled lines
+will add behaviour that changes what sounds over time (track and hold, a
+source moving by scale steps), some of it known only as it plays. And a
+key of the other mode cannot be undone note for note: in a C minor view
+of a C major section, B and B♭ both show as B♭, so an edit to that B♭
+cannot say which note was composed.
+
+- **Modifiers.** An entry passes parameters, its modifiers, to the player
+  and to the editor's views. There are two: the key (a transposition from
+  the section's own key to the key the entry plays, possibly to the other
+  mode) and the tempo (the tempo the entry plays, when not the section's
+  own). Sampled-line behaviour adds modifiers of the same kind.
+- **The section as composed is kept.** The song keeps every section as
+  composed (its own key, and its own tempo if it writes one, else the
+  composition's starting tempo), whether or not an entry plays it, beside
+  each entry's section as played.
+- **Two views.** The editors show either the section as composed (chosen
+  in F1's sections list or with F3's Section Key line) or an entry as it
+  plays.
+- **Every edit is written into the section as composed.** In an entry's
+  view, an edit is taken back through the entry's modifiers and accepted
+  only when every modifier can take it back exactly; otherwise it is
+  refused, with a message saying where to edit the section as composed.
+  A key of the same mode and a tempo take any edit back exactly; a key of
+  the other mode does not.
+
+*Consequences.*
+
+- Editing never depends on how an entry plays.
+- A section no entry plays can still be edited; Play from it asks for it
+  to be added to an entry.
+- Each new modifier only has to say whether it can take an edit back.
+- Where a modifier changes what sounds over time, the editor edits the
+  composed source and its attributes, not notes known only while playing.
+
+In the code: `vocabulary::modifier` (`Modifier`, `Modifiers`),
+`Section::modifiers` and `Song::composed_sections`.
+
+*Set aside:* a new copy of the section for an entry that plays it in the
+other mode.
 
 ## Development environment
 

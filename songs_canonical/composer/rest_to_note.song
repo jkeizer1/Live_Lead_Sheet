@@ -1,6 +1,7 @@
 # Read by crates/composer (session.rs, test a_rest_becomes_the_chords_root_and_back).
 # A bass rest on beat 3 of a C bar, and a keys rest on beat 3 of a G bar, to turn into notes.
 song "Rest to note"
+chord_numeral_standard key_dependent
 
 track "Clock"
   type clock_and_transport
@@ -23,5 +24,5 @@ song_composition_close
 
 section "Verse"  key C major
   meter 4/4
-  line "Keys"  tonic_octave 4  | I:w | V:h r |
-  line "Bass"  tonic_octave 2  | P1:h r:q P5 | P5:w |
+  line "Keys"  | I:w | V:h r:h |
+  line "Bass"  | C2:h r:q G2:q | G2:w |

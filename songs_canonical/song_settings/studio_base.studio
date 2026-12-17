@@ -11,7 +11,7 @@ track "Clock"
 
 track "Keys"
   port "Harmony"  channel 1
-  velocity mezzo_forte 70  accent 105  marcato 120
+  velocity minimum 20  still_softer 30  softer 50  mezzo_forte 70  accent 105  marcato 120  maximum 127
   octave_offset 1 octaves
   retrigger_gap 2 ms
   delay_trigger 5 ms

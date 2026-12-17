@@ -6,7 +6,7 @@
 //! musician wrote it. Every edit is read back by the song file's reader,
 //! so a mistake here is refused, never saved.
 
-use song_text::text_line::{keyword_rest, quoted_prefix, without_comment};
+use song_text::text_line::{is_meter_figures, keyword_rest, quoted_prefix, without_comment};
 
 /// A line of a section, as written: which track, which role, and the text
 /// lines it covers (its `line` text line and the `|` lines that go on
@@ -95,6 +95,14 @@ pub enum CompositionRowSource {
 /// The entry command that plays the Section Key (Song Notation, section 5).
 pub const USE_SECTION_KEY_DEFAULT: &str = "use_section_key_default";
 
+/// The entry command that plays the current song key: the key line above
+/// the entry, else the song's starting key.
+pub const USE_SONG_KEY: &str = "use_song_key";
+
+/// The entry command that plays the section's own tempo (Song Notation,
+/// section 5).
+pub const USE_SECTION_TEMPO_DEFAULT: &str = "use_section_tempo_default";
+
 /// What an entry writes about the key it plays in (Song Notation,
 /// section 5).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -107,6 +115,9 @@ pub enum EntryKeyChoice {
     /// `use_section_key_default`: the Section Key, whatever key line stands
     /// above.
     UseSectionKeyDefault,
+    /// `use_song_key`: the current song key, the key line above, else the
+    /// song's starting key.
+    UseSongKey,
 }
 
 /// An entry of the composition: `"Verse"  repeat 2  key D major`.
@@ -118,6 +129,8 @@ pub struct EntrySource {
     pub key_choice: EntryKeyChoice,
     /// The entry's own `tempo`, its words as written.
     pub tempo_words: Option<String>,
+    /// `use_section_tempo_default`: the entry plays its section's own tempo.
+    pub uses_section_tempo_default: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -159,16 +172,24 @@ impl CompositionSource {
 }
 
 /// The words after `keyword` in a settings text, as many as the setting
-/// takes: `key` two (`C major`), `meter` one (`4/4`), `tempo` two
-/// (`120 beats/min`). `None` when the keyword is not there.
+/// takes: `key` two (`C major`), `meter` one (`4/4`) or a pattern's
+/// (`4/4 3/4`), `tempo` two (`120 beats/min`). `None` when the keyword is
+/// not there.
 #[must_use]
 pub fn setting_words(text: &str, keyword: &str) -> Option<String> {
-    let count: usize = match keyword {
-        "meter" => 1,
-        _ => 2,
-    };
     let words: Vec<&str> = text.split_whitespace().collect();
     let position: usize = words.iter().position(|word: &&str| *word == keyword)?;
+    let count: usize = match keyword {
+        // The first meter, and the meters of a pattern after it.
+        "meter" => {
+            1 + words
+                .iter()
+                .skip(position + 2)
+                .take_while(|word: &&&str| is_meter_figures(word))
+                .count()
+        }
+        _ => 2,
+    };
     let value: Vec<&str> = words
         .iter()
         .skip(position + 1)
@@ -432,6 +453,7 @@ fn read_composition_line(composition: &mut CompositionSource, index: usize, line
     let mut repeat_count: u32 = 1;
     let mut key_choice: EntryKeyChoice = EntryKeyChoice::Inherited;
     let mut tempo_words: Option<String> = None;
+    let mut uses_section_tempo_default: bool = false;
     let mut position: usize = 0;
     while position < words.len() {
         match words[position] {
@@ -452,9 +474,17 @@ fn read_composition_line(composition: &mut CompositionSource, index: usize, line
                 key_choice = EntryKeyChoice::UseSectionKeyDefault;
                 position += 1;
             }
+            USE_SONG_KEY => {
+                key_choice = EntryKeyChoice::UseSongKey;
+                position += 1;
+            }
             "tempo" => {
                 tempo_words = Some(words[position + 1..(position + 3).min(words.len())].join(" "));
                 position += 3;
+            }
+            USE_SECTION_TEMPO_DEFAULT => {
+                uses_section_tempo_default = true;
+                position += 1;
             }
             _ => position += 1,
         }
@@ -468,6 +498,7 @@ fn read_composition_line(composition: &mut CompositionSource, index: usize, line
         repeat_count,
         key_choice,
         tempo_words,
+        uses_section_tempo_default,
     });
 }
 
@@ -482,9 +513,12 @@ pub fn entry_text(indent: &str, entry: &EntrySource) -> String {
         EntryKeyChoice::Inherited => {}
         EntryKeyChoice::SectionKeyOverride(key) => words.push(format!("key {key}")),
         EntryKeyChoice::UseSectionKeyDefault => words.push(String::from(USE_SECTION_KEY_DEFAULT)),
+        EntryKeyChoice::UseSongKey => words.push(String::from(USE_SONG_KEY)),
     }
     if let Some(tempo) = &entry.tempo_words {
         words.push(format!("tempo {tempo}"));
+    } else if entry.uses_section_tempo_default {
+        words.push(String::from(USE_SECTION_TEMPO_DEFAULT));
     }
     words.join("  ")
 }

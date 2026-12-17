@@ -1,13 +1,14 @@
 # Canonical test song (deliberately wrong): crates/song_text/examples/song_notation_test/main.rs, case "a song with no clock and transport track".
 # The loader must refuse it with one message: the song has 0 clock and transport tracks.
 song "T"
+chord_numeral_standard key_dependent
 track "Beat"
  type mono_voice
  notes midi_note
  clef treble
-section "A"
+section "A"  key C major
  meter 4/4  tempo 120 beats/min
- line "Beat" | C4:q / / / |
+ line "Beat" | C4:q C4:q C4:q C4:q |
 
 song_composition
   key C major  meter 4/4  tempo 100 beats/min

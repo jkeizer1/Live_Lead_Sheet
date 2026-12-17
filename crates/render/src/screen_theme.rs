@@ -88,6 +88,13 @@ pub fn derived_note() -> [f32; 4] {
     srgb(134, 168, 146)
 }
 
+/// A note outside the key signature's scale (EFS-1.9a): a soft violet,
+/// apart from the notes' grey, the derived green and the problem red.
+#[must_use]
+pub fn non_diatonic_note() -> [f32; 4] {
+    srgb(176, 150, 214)
+}
+
 /// The keyboard's focus: which pane the arrows act in.
 #[must_use]
 pub fn focus_edge() -> [f32; 4] {
@@ -104,6 +111,22 @@ pub fn preview() -> [f32; 4] {
 #[must_use]
 pub fn playhead() -> [f32; 4] {
     srgb(214, 160, 90)
+}
+
+/// The bracket over a repeat group and its play count: a soft teal, brighter
+/// than the staff, apart from the selection's blue, the preview's green and
+/// the playhead's amber, so where a repeat starts and stops is seen at once.
+#[must_use]
+pub fn repeat_mark() -> [f32; 4] {
+    srgb(96, 196, 206)
+}
+
+/// The menu of a key waiting for the next one (B, S, `"`, B I): a bright
+/// yellow, the one colour on the screen that is not soft, since every other
+/// key waits on it.
+#[must_use]
+pub fn waiting_for_key() -> [f32; 4] {
+    srgb(255, 214, 72)
 }
 
 #[must_use]

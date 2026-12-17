@@ -1,0 +1,46 @@
+# Read by crates/composer (session/line_menu_tests.rs, the tests of Ins and Delete for cue lines in F3, and of R and E on a cue line's bar).
+# One section per case: "Plain" in 3/4 with only its voice lines; "Full" with a cue line; "Repeats" whose cue line repeats its first bar.
+song "Line menu"
+chord_numeral_standard key_dependent
+
+track "Clock"
+  type clock_and_transport
+
+track "Cues"
+  type cue_control
+  cue "Start SQ-1"  destination "SQ-1"  start
+
+track "Keys"
+  type poly_voice
+  notes pitched
+  clef treble
+  lead
+
+track "Bass"
+  type mono_voice
+  notes pitched
+  clef bass
+
+section "Plain"  key C major
+  meter 3/4
+  line "Keys"  | I:h. | V:h. |
+  line "Bass"  | C2:h. | G2:h. |
+
+section "Full"  key C major
+  meter 4/4
+  line "Cues"  | "Start SQ-1":w | r:w |
+  line "Keys"  | I:w | V:w |
+  line "Bass"  | C2:w | G2:w |
+
+section "Repeats"  key C major
+  meter 4/4
+  line "Cues"  |% "Start SQ-1":w %| r:w |
+  line "Keys"  |% I:w %| V:w |
+  line "Bass"  |% C2:w %| G2:w |
+
+song_composition
+  key C major  meter 4/4  tempo 100 beats/min
+  "Plain"
+  "Full"
+  "Repeats"
+song_composition_close

@@ -1,6 +1,7 @@
 # Canonical test song: crates/song_text/tests/minor_key.rs reads this file and expects exactly this content.
 # A song in C minor and then A minor whose parts are notes: it loads and plans; each section's key is a minor key.
 song "Minor key notes"
+chord_numeral_standard key_dependent
 
 track "Clock"
   type clock_and_transport
@@ -18,13 +19,13 @@ track "Bass"
 
 section "C minor"
   key C minor  meter 4/4  tempo 100 beats/min
-  line "Keys"  tonic_octave 4  | P1:w | -P4:w |
-  line "Bass"  tonic_octave 2  | P1:q / / / | -P4:q / / / |
+  line "Keys"  | C4:w | G3:w |
+  line "Bass"  | C2:q C2:q C2:q C2:q | G1:q G1:q G1:q G1:q |
 
 section "A minor"  meter 4/4
   key A minor
-  line "Keys"  tonic_octave 3  | P1:w | -P4:w |
-  line "Bass"  tonic_octave 1  | P1:q / / / | -P4:q / / / |
+  line "Keys"  | A3:w | E3:w |
+  line "Bass"  | A1:q A1:q A1:q A1:q | E1:q E1:q E1:q E1:q |
 
 song_composition
   key C major  meter 4/4  tempo 100 beats/min

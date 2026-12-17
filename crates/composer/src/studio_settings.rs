@@ -9,22 +9,34 @@
 //! delete."), never detail about the song's music.
 
 use player::studio_configuration::{
-    DestinationOutput, StudioConfiguration, TrackOutput, UnmetNeed, VelocityLevels,
+    DestinationOutput, MarkVelocities, StudioConfiguration, TrackOutput, UnmetNeed, VelocityLevels,
 };
 use vocabulary::duration::Duration;
 use vocabulary::midi_values::{MidiChannel, Velocity};
+use vocabulary::velocity_range::VelocityRange;
 
 use vocabulary::song::{CueDestination, Song, TrackKind};
 
 use crate::song_settings::TrackType;
 
-/// Which of a track's three velocities.
+/// Which of a track's velocities, softest to loudest: the words of the
+/// studio file's `velocity` line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VelocityKind {
-    /// What a note with no mark sends (mezzo forte).
+    /// The softest velocity any level or mark sends (`minimum`).
+    Minimum,
+    /// `still_softer`, for `<<`.
+    StillSofter,
+    /// `softer`, for `<`.
+    Softer,
+    /// What a note with no mark sends (`mezzo_forte`).
     Normal,
+    /// `accent`, for `>`.
     Accent,
+    /// `marcato`, for `>>`.
     Marcato,
+    /// The loudest velocity any level or mark sends (`maximum`).
+    Maximum,
 }
 
 /// A change to the studio configuration.
@@ -212,7 +224,7 @@ pub fn apply_studio_edit(
                 track_name: track_name.clone(),
                 port_name: first_port.clone(),
                 channel: None,
-                velocity: VelocityLevels::new(Velocity::MEZZO_FORTE, None, None),
+                velocity: VelocityLevels::DEFAULT,
                 octave_offset_octaves: 0,
                 retrigger_gap: Duration::ZERO,
                 delay_trigger: Duration::ZERO,
@@ -249,22 +261,35 @@ pub fn apply_studio_edit(
             };
             let levels: VelocityLevels = output.velocity;
             let chosen: Option<Velocity> = velocity_of(*value)?;
-            output.velocity = match kind {
+            let mut minimum: Velocity = levels.range().minimum();
+            let mut maximum: Velocity = levels.range().maximum();
+            let mut normal: Velocity = levels.normal();
+            let mut marks: MarkVelocities = levels.marks();
+            match kind {
+                // A range end left empty goes back to its default, 6 or 121
+                // (Song Notation, section 6).
+                VelocityKind::Minimum => minimum = chosen.unwrap_or(Velocity::DEFAULT_MINIMUM),
+                VelocityKind::Maximum => maximum = chosen.unwrap_or(Velocity::DEFAULT_MAXIMUM),
                 VelocityKind::Normal => {
-                    let Some(normal) = chosen else {
+                    let Some(chosen_normal) = chosen else {
                         return Err(String::from(
                             "The normal velocity needs a number, 1 to 127.",
                         ));
                     };
-                    VelocityLevels::new(normal, levels.accent(), levels.marcato())
+                    normal = chosen_normal;
                 }
-                VelocityKind::Accent => {
-                    VelocityLevels::new(levels.normal(), chosen, levels.marcato())
-                }
-                VelocityKind::Marcato => {
-                    VelocityLevels::new(levels.normal(), levels.accent(), chosen)
-                }
-            };
+                VelocityKind::StillSofter => marks.still_softer = chosen,
+                VelocityKind::Softer => marks.softer = chosen,
+                VelocityKind::Accent => marks.accent = chosen,
+                VelocityKind::Marcato => marks.marcato = chosen,
+            }
+            // The studio file's own rules and messages: a range whose minimum
+            // is not below its maximum, a value outside the range, or values
+            // out of order are not taken.
+            let range: VelocityRange =
+                VelocityRange::new(minimum, maximum).map_err(|e| format!("{e}."))?;
+            output.velocity =
+                VelocityLevels::new(range, normal, marks).map_err(|e| format!("{e}."))?;
         }
         StudioEdit::SetOctaveOffset {
             track_name,
@@ -444,7 +469,7 @@ pub enum OutputField {
 /// What a row of the studio pane is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StudioRow {
-    /// A section's title, such as "Ports" or "Track destination: Keys";
+    /// A section's title, such as "Ports" or "Track: Keys";
     /// it cannot be chosen.
     Heading,
     /// A line of explanation that cannot be chosen.
@@ -520,11 +545,7 @@ pub fn studio_rows(
     }
     rows.push(row(StudioRow::AddPort, "Add a port...", ""));
     if let Some((track_name, track_type)) = track {
-        rows.push(row(
-            StudioRow::Heading,
-            &format!("Track destination: {track_name}"),
-            "",
-        ));
+        rows.push(row(StudioRow::Heading, &format!("Track: {track_name}"), ""));
         rows.extend(output_rows(studio, track_name, track_type));
         if needs.tracks.iter().any(|name| name == track_name)
             && studio.output_of(track_name).is_some()
@@ -547,12 +568,12 @@ pub fn studio_rows(
         ));
         rows.push(row(
             StudioRow::DestinationPort(index),
-            "   port",
+            "port",
             &destination.port_name,
         ));
         rows.push(row(
             StudioRow::DestinationChannel(index),
-            "   channel",
+            "channel",
             &channel_text(destination.channel),
         ));
     }
@@ -565,18 +586,12 @@ fn output_rows(
     track_name: &str,
     track_type: TrackType,
 ) -> Vec<StudioRowView> {
-    match track_type {
-        TrackType::CueControl => {
-            return vec![row(
-                StudioRow::Note,
-                "A cue track sends to the cue destinations below.",
-                "",
-            )];
-        }
-        TrackType::MeterControl => {
-            return vec![row(StudioRow::Note, "A meter track sends no MIDI.", "")];
-        }
-        _ => {}
+    if track_type == TrackType::CueControl {
+        return vec![row(
+            StudioRow::Note,
+            "Each cue names its destination in the song; the destinations are below.",
+            "",
+        )];
     }
     let Some(output) = studio.output_of(track_name) else {
         return vec![row(StudioRow::AddOutput, "No output. Add one", "Enter")];
@@ -599,28 +614,7 @@ fn output_rows(
         "channel",
         &channel_text(output.channel),
     ));
-    let levels: VelocityLevels = output.velocity;
-    let velocity_text = |velocity: Option<Velocity>| {
-        velocity.map_or_else(
-            || String::from("default"),
-            |v: Velocity| v.value().to_string(),
-        )
-    };
-    rows.push(row(
-        StudioRow::Field(OutputField::Velocity(VelocityKind::Normal)),
-        "velocity",
-        &levels.normal().value().to_string(),
-    ));
-    rows.push(row(
-        StudioRow::Field(OutputField::Velocity(VelocityKind::Accent)),
-        "accent velocity",
-        &velocity_text(levels.accent()),
-    ));
-    rows.push(row(
-        StudioRow::Field(OutputField::Velocity(VelocityKind::Marcato)),
-        "marcato velocity",
-        &velocity_text(levels.marcato()),
-    ));
+    rows.extend(velocity_rows(output.velocity));
     rows.push(row(
         StudioRow::Field(OutputField::OctaveOffset),
         "octave offset",
@@ -640,12 +634,72 @@ fn output_rows(
     rows
 }
 
+/// A track's seven velocity rows, softest to loudest, as the studio file's
+/// `velocity` line reads.
+fn velocity_rows(levels: VelocityLevels) -> Vec<StudioRowView> {
+    let marks: MarkVelocities = levels.marks();
+    // A mark without a velocity of its own is measured from the velocity in
+    // force.
+    let mark_text = |velocity: Option<Velocity>| {
+        velocity.map_or_else(
+            || String::from("relative"),
+            |v: Velocity| v.value().to_string(),
+        )
+    };
+    let number_text = |velocity: Velocity| velocity.value().to_string();
+    let mut rows: Vec<StudioRowView> = Vec::new();
+    for (kind, label, value) in [
+        (
+            VelocityKind::Minimum,
+            "minimum velocity",
+            number_text(levels.range().minimum()),
+        ),
+        (
+            VelocityKind::StillSofter,
+            "still softer velocity",
+            mark_text(marks.still_softer),
+        ),
+        (
+            VelocityKind::Softer,
+            "softer velocity",
+            mark_text(marks.softer),
+        ),
+        (
+            VelocityKind::Normal,
+            "normal (mezzo_forte)",
+            number_text(levels.normal()),
+        ),
+        (
+            VelocityKind::Accent,
+            "accent velocity",
+            mark_text(marks.accent),
+        ),
+        (
+            VelocityKind::Marcato,
+            "marcato velocity",
+            mark_text(marks.marcato),
+        ),
+        (
+            VelocityKind::Maximum,
+            "maximum velocity",
+            number_text(levels.range().maximum()),
+        ),
+    ] {
+        rows.push(row(
+            StudioRow::Field(OutputField::Velocity(kind)),
+            label,
+            &value,
+        ));
+    }
+    rows
+}
+
 /// What to put in the text field when a row is edited by typing: the
 /// value, or nothing for a value that is not set.
 #[must_use]
 pub fn typing_start(view: &StudioRowView) -> String {
     match view.value.as_str() {
-        "none" | "default" => String::new(),
+        "none" | "default" | "relative" => String::new(),
         value => value.strip_suffix(" ms").unwrap_or(value).to_string(),
     }
 }
@@ -764,8 +818,8 @@ mod tests {
             kind: VelocityKind::Accent,
             value: None,
         });
-        assert_eq!(accent_gone.velocity.accent(), None);
-        assert_eq!(accent_gone.velocity.marcato().unwrap().value(), 120);
+        assert_eq!(accent_gone.velocity.marks().accent, None);
+        assert_eq!(accent_gone.velocity.marks().marcato.unwrap().value(), 120);
         assert_eq!(
             keys(&StudioEdit::SetOctaveOffset {
                 track_name: String::from("Keys"),
@@ -828,6 +882,52 @@ mod tests {
             ),
             "An octave offset is -8 to 8."
         );
+    }
+
+    fn set_velocity(kind: VelocityKind, value: Option<u8>) -> StudioEdit {
+        StudioEdit::SetVelocity {
+            track_name: String::from("Keys"),
+            kind,
+            value,
+        }
+    }
+
+    #[test]
+    fn a_velocity_outside_the_range_or_out_of_order_is_not_taken() {
+        // Keys: range 20 to 127, still softer 30, softer 50, normal 70,
+        // accent 105, marcato 120. The message is the studio file's own.
+        assert_eq!(
+            refused(&set_velocity(VelocityKind::Maximum, Some(110)), &[]),
+            "marcato 120 is above maximum 110. Lower marcato or raise maximum."
+        );
+        assert_eq!(
+            refused(&set_velocity(VelocityKind::Accent, Some(125)), &[]),
+            "accent 125 is louder than marcato 120. Lower accent or raise marcato."
+        );
+        assert_eq!(
+            refused(&set_velocity(VelocityKind::Softer, Some(10)), &[]),
+            "softer 10 is below minimum 20. Raise softer or lower minimum."
+        );
+        assert_eq!(
+            refused(&set_velocity(VelocityKind::Minimum, Some(127)), &[]),
+            "minimum 127 is not below maximum 127. Lower minimum or raise maximum."
+        );
+    }
+
+    #[test]
+    fn a_range_end_left_empty_goes_back_to_its_default() {
+        // The minimum back to 6 holds: every velocity is still inside.
+        let keys = done(&set_velocity(VelocityKind::Minimum, None));
+        let levels: VelocityLevels = keys.output_of("Keys").unwrap().velocity;
+        assert_eq!(levels.range().minimum().value(), 6);
+        // The maximum back to 121 would leave marcato 120 inside, so it holds.
+        let keys = done(&set_velocity(VelocityKind::Maximum, None));
+        let levels: VelocityLevels = keys.output_of("Keys").unwrap().velocity;
+        assert_eq!(levels.range().maximum().value(), 121);
+        // A mark left empty becomes relative again.
+        let keys = done(&set_velocity(VelocityKind::StillSofter, None));
+        let levels: VelocityLevels = keys.output_of("Keys").unwrap().velocity;
+        assert_eq!(levels.marks().still_softer, None);
     }
 
     #[test]
@@ -909,7 +1009,25 @@ mod tests {
             .iter()
             .filter(|r| matches!(r.row, StudioRow::Field(_)))
             .count();
-        assert_eq!(fields, 8);
+        assert_eq!(fields, 12);
+        // The seven velocities, softest to loudest, as the file reads.
+        let velocities: Vec<(&str, &str)> = keys
+            .iter()
+            .filter(|r| matches!(r.row, StudioRow::Field(OutputField::Velocity(_))))
+            .map(|r| (r.label.as_str(), r.value.as_str()))
+            .collect();
+        assert_eq!(
+            velocities,
+            vec![
+                ("minimum velocity", "20"),
+                ("still softer velocity", "30"),
+                ("softer velocity", "50"),
+                ("normal (mezzo_forte)", "70"),
+                ("accent velocity", "105"),
+                ("marcato velocity", "120"),
+                ("maximum velocity", "127"),
+            ]
+        );
         let clock: Vec<StudioRowView> = studio_rows(
             Some(&studio),
             Some(("Clock", TrackType::ClockAndTransport)),
@@ -927,7 +1045,10 @@ mod tests {
             Some(("Cues", TrackType::CueControl)),
             &StudioNeeds::default(),
         );
-        assert!(cue.iter().any(|r| r.label.contains("cue track sends")));
+        assert!(
+            cue.iter()
+                .any(|r| r.label.contains("Each cue names its destination"))
+        );
         let none: Vec<StudioRowView> = studio_rows(None, None, &StudioNeeds::default());
         assert_eq!(none[1].row, StudioRow::Create);
     }

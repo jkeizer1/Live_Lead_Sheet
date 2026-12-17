@@ -16,24 +16,61 @@ use vocabulary::time_signature::TimeSignature;
 
 use crate::apply::RhythmBars;
 use crate::arrange_editor::{
-    ArrangeContext, ArrangeEditor, ArrangeKey, ArrangeRequest, ArrangeTarget,
+    ArrangeContext, ArrangeEdit, ArrangeEditor, ArrangeKey, ArrangeRequest, ArrangeTarget,
 };
 use crate::arrange_writer::write_arrange_edit;
-use crate::arrangement::{ArrangeRow, arrangement_rows};
+use crate::arrangement::{ArrangeRow, SectionRow, arrangement_rows};
+use crate::composed_bars::BarsAsComposed;
+use crate::differing_repeat_signs;
 use crate::edits::{
-    duplicate_entry, move_entry, set_entry_key, set_entry_repeat, set_entry_tempo, set_section_key,
+    duplicate_entry, move_entry, set_entry_key, set_entry_repeat, set_entry_tempo,
     set_section_tempo,
 };
-use crate::key_signature::{key_by_fifths, semitones_between, transposed_key};
+use crate::key_signature::{key_by_fifths, transposed_key};
 use crate::library::{Libraries, LibraryRow, LibraryTab};
+use crate::message_log::SaidMessage;
+use crate::note_edits::{LengthKey, MarkKey};
+use crate::section_lines::CueLine;
 use crate::session_music::{
     Step, Target, apply_progression, apply_rhythm, bass_from_roots, cycle_accent, is_sampled,
     make_coupled, make_sampled, move_contents, move_to_chord_tones, new_section_from_progression,
-    retune_tonic_octaves, toggle_rest,
+    toggle_rest,
 };
 use crate::song_document::{SongDocument, read_song};
 use crate::song_source::{EntryKeyChoice, SongSource};
 use crate::timeline::{EntryView, Timeline};
+
+mod bar_editing;
+mod dynamics_dialog;
+#[cfg(test)]
+mod dynamics_tests;
+#[cfg(test)]
+mod edit_tests;
+mod line_menu;
+#[cfg(test)]
+mod line_menu_tests;
+mod meter_dialog;
+#[cfg(test)]
+mod meter_tests;
+mod note_editing;
+mod section_tempo_dialog;
+#[cfg(test)]
+mod section_tempo_tests;
+mod tempo_mark_dialog;
+#[cfg(test)]
+mod tempo_mark_tests;
+mod text_entry;
+
+pub use bar_editing::Clip;
+pub use dynamics_dialog::{
+    DynamicsDialog, DynamicsRow, DynamicsTarget, MOST_BARS_OVER, level_choices,
+};
+pub use line_menu::LineMenu;
+pub use meter_dialog::{MeterDialog, MeterRow};
+pub use note_editing::HeldLine;
+pub use section_tempo_dialog::{SectionTempoDialog, SectionTempoRow};
+pub use tempo_mark_dialog::{TempoMarkDialog, TempoMarkRow};
+pub use text_entry::{EntryKey, TextEntry};
 
 /// What the musician works on, in the order of the song's hierarchy: the
 /// sections in the composition, a section, the lines of a section, then
@@ -137,12 +174,29 @@ pub struct Selection {
     pub first_bar: usize,
     pub last_bar: usize,
     pub track: usize,
-    /// The element's place among the track's elements in the section.
+    /// The element's place among the track's elements in the section: the
+    /// first selected, in the Section Editor.
     pub element: usize,
+    /// The last selected element, the same as `element` when one is
+    /// selected (Shift+Left and Shift+Right in the Section Editor).
+    pub last_element: usize,
     /// Which time through a repeated entry the staff shows the selection
     /// in, 1 the first. The bars are the section's, the same each time, so
     /// an edit changes every time through; this only says where to look.
     pub pass_number: u32,
+    /// Which line of the section editor is selected: the voice track's
+    /// notes, or a cue line.
+    pub line: SelectedLine,
+}
+
+/// A line of the section editor that ↑ and ↓ select.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SelectedLine {
+    /// The selected voice track's notes.
+    Notes,
+    /// The section's cue line, by its place among them
+    /// (`section_lines::cue_lines`).
+    Cue(usize),
 }
 
 impl Selection {
@@ -177,7 +231,10 @@ pub struct Preview {
     pub label: String,
     pub text: String,
     pub song: Song,
+    /// The previewed song as the editors show it (see `Session::timeline`).
     pub timeline: Timeline,
+    /// The previewed song's whole composition, for the form strip and Play.
+    pub composition: Timeline,
 }
 
 /// What a key or click asks for.
@@ -188,8 +245,16 @@ pub enum Command {
     /// steps of a quarter.
     StaffBarWidth(i8),
     /// The previous (-1) or next (1) section of the composition: Ctrl+Left
-    /// and Ctrl+Right, in every mode.
+    /// and Ctrl+Right, and in the Section Editor S then Left or Right (there
+    /// Ctrl+Left and Ctrl+Right step bars). While a section is shown as composed,
+    /// the previous or next section of F1's sections list, as composed.
     StepSection(i8),
+    /// The selected section as composed: the `Section Key:` line of F3.
+    ShowSectionAsComposed,
+    /// An entry of the composition, as it plays: a click on the form strip
+    /// or on a `Transposition:` line of F3. It leaves the section shown as
+    /// composed. (`SelectEntry` is an entry of what the editors show.)
+    SelectCompositionEntry(usize),
     /// Between the main view and the library browser.
     SwitchPane,
     SetTab(LibraryTab),
@@ -198,9 +263,90 @@ pub enum Command {
     Right,
     Up,
     Down,
-    /// Grow or shrink the bar range (Shift+arrows).
+    /// Grow or shrink the selection (Shift+arrows): note by note in the
+    /// Section Editor, bar by bar elsewhere.
     ExtendLeft,
     ExtendRight,
+    /// Grow or shrink the selection bar by bar in the Section Editor
+    /// (Ctrl+Shift+Left/Right).
+    ExtendBars(i8),
+    /// The first note of the previous (-1) or next (1) bar, round the
+    /// section (Ctrl+Left and Ctrl+Right in the Section Editor).
+    StepBar(i8),
+    /// The first or last note of the bar (Home, End) or of the section
+    /// (Ctrl+Home, Ctrl+End).
+    NoteEdge {
+        end: bool,
+        section: bool,
+    },
+    /// The selected notes' length (1 2 4 8 6 3, `.`, `-`, `=`).
+    Length(LengthKey),
+    /// A copy of the selected note after it (`"` Right) or before it
+    /// (`"` Left). On a bar's last note the copy after it goes at the start
+    /// of the next bar; on a bar's first note the copy before it goes at
+    /// the end of the bar before.
+    InsertNote {
+        before: bool,
+    },
+    /// The selected notes removed (D, or Backspace, which then selects the
+    /// note before).
+    DeleteNotes {
+        backspace: bool,
+    },
+    /// A mark on the selected notes (`>` `<` `'` `_` `^` `~`).
+    Mark(MarkKey),
+    /// The octave annotation at the selected note: none, +8va, -8va, loco
+    /// (O).
+    OctaveAnnotation,
+    /// A bar of rests in every line of the section (B I, then a key).
+    InsertBar(BarInsertPlace),
+    /// The selected bars removed from every line of the section (B D).
+    DeleteBars,
+    /// The selected bars written again after themselves (B `"`).
+    DuplicateBars,
+    /// The selected bars one bar earlier (-1) or later (1) (B Left/Right).
+    MoveBars(i8),
+    /// Ctrl+C, Ctrl+X, Ctrl+V.
+    CopyNotes,
+    CutNotes,
+    PasteNotes,
+    /// Wrap the selected notes in a function, chosen along the bottom of
+    /// the screen (`(`).
+    WrapFunction,
+    /// Edit the selected element as text (E).
+    EditAsText,
+    /// Repeat signs round the selected bars, or off them (B %).
+    RepeatSigns,
+    /// One play fewer (-1) or more (1) of the repeat group the selection is
+    /// in (B -, B +).
+    RepeatGroupPlays(i8),
+    /// The selected bars of the selected line written `%`: each plays the
+    /// bar before it again (B /).
+    BarAgain,
+    /// The tempo mark dialog for the selected bar (B T).
+    OpenTempoMark,
+    /// The section tempo dialog for the selected section (T in F3).
+    OpenSectionTempo,
+    /// The dynamics dialog for the selected bar of the selected track
+    /// (B Y).
+    OpenDynamics,
+    /// A click on a choice or button of the dynamics dialog.
+    DynamicsClick(DynamicsTarget),
+    /// The meter dialog for the selected bar (B M).
+    OpenMeter,
+    /// A click on a button of the meter dialog.
+    MeterClick(MeterRow),
+    /// The menu of lines the section can take (Ins in F3).
+    OpenLineMenu,
+    /// The selected line removed from the section, asking first (Delete in
+    /// F3).
+    DeleteLine,
+    /// The answer to "bar 3 is over full" when leaving it: cut the notes
+    /// past its end (X), or undo the changes to the bar (U).
+    HeldCut,
+    HeldUndo,
+    /// An editing key in the field at the bottom of the screen.
+    EntryKey(EntryKey),
     /// Apply the preview to the song (Enter).
     Commit,
     /// Drop the preview, or the bar range (Esc).
@@ -219,16 +365,25 @@ pub enum Command {
     Repeat(i16),
     ToggleMute,
     MoveEntry(i16),
+    /// The selected entry composed again after itself (`"`).
     DuplicateEntry,
     /// Shift+Delete in any mode: F1, on the selected entry, asking whether
     /// to delete its section and every entry that plays it.
     AskDeleteSection,
+    /// S then Enter in the Section Editor (F3): F1's section settings form for the
+    /// selected entry's section; F3 again when the form closes.
+    AskSectionSettings,
+    /// K in the Section Editor: the same form with its key grid open, to
+    /// choose the section's key; F3 again when the form closes.
+    AskSectionKey,
     CycleAccent,
     /// The selected rest becomes a note (or a note a rest), same length.
     ToggleRest,
     /// The selected track's line in the section changes between coupled
     /// and sampled. The first press asks; the second converts.
     ConvertLineForm,
+    /// The selected bars of a mono voice play the roots of the lead's
+    /// chords (B R in the Section Editor).
     BassFromRoots,
     NewSectionFromProgression,
     Undo,
@@ -247,6 +402,14 @@ pub enum Command {
         pass_number: u32,
     },
     SelectLibraryRow(usize),
+    /// B, S or `"` in the Section Editor (or I after B): the next key acts
+    /// on the bars, the section or the selected note.
+    StartOperator(Operator),
+    /// The waiting letter ended: by Esc, or by a key it does not take, which
+    /// is then not acted on.
+    EndOperator {
+        escape: bool,
+    },
     /// A key in F1 (Arrange Song Sections).
     Arrange(ArrangeKey),
     /// A click in F1.
@@ -259,7 +422,16 @@ pub enum Command {
 pub struct Session {
     document: SongDocument,
     libraries: Libraries,
+    /// What F2, F3 and F4 show and move through: the composition, or, while
+    /// a section is shown as composed, that section alone.
     timeline: Timeline,
+    /// The whole composition, every entry with its modifiers: what F1, the
+    /// form strip and Play use, whichever view the editors show.
+    composition: Timeline,
+    /// The section shown as composed, when one is: chosen in F1's sections
+    /// list or by the `Section Key:` line of F3. `None` shows the selected
+    /// entry, as it plays.
+    composed_section: Option<String>,
     preview: Option<Preview>,
     pub mode: Mode,
     pub zoom: Zoom,
@@ -273,14 +445,115 @@ pub struct Session {
     cursors: [usize; 2],
     message: Option<Message>,
     messages_said_count: u64,
+    /// Everything said since the app last took it, for the message log.
+    said: Vec<SaidMessage>,
+    /// The Section Editor's note on bars written out, as last handed to
+    /// the message log, so it is logged once each time it appears.
+    written_out_noted: Option<String>,
     /// The section and track whose line form change was asked about, so
     /// the next press converts it; any other command forgets it.
     form_change_asked: Option<(String, String)>,
     /// The mode Shift+Delete was pressed in, when it was not F1: the delete
     /// question is asked in F1, and cancelling it goes back there.
     mode_before_question: Option<Mode>,
+    /// The mode the section settings form was opened from (S in F3): it
+    /// comes back there when the form closes, written or cancelled.
+    mode_before_settings: Option<Mode>,
     /// F1's selected row and cell, and its open dialog.
     arrange: ArrangeEditor,
+    /// The selected line held in the editor while a bar is over full.
+    held: Option<HeldLine>,
+    /// What leaving the held bar waits for, while it is asked about.
+    leave: Option<note_editing::Leave>,
+    /// The notes or bars copied last.
+    clip: Option<note_editing::Clip>,
+    /// Song text for the system clipboard, for the app to take.
+    clipboard_text: Option<String>,
+    /// A save asked for while a bar was held, to be done once it is not.
+    save_requested: bool,
+    /// The function chooser or the text of an element being edited, at the
+    /// bottom of the screen.
+    entry: Option<note_editing::TextEntry>,
+    /// The key pressed (B, S, `"`, B I) that waits for the key saying what
+    /// to do.
+    operator: Option<Operator>,
+    /// The bars B I has added since it was pressed, so the other arrow can
+    /// take them back one by one.
+    bar_insert_run: Option<bar_editing::BarInsertRun>,
+    /// The tempo mark dialog (B T), while it is open.
+    tempo_mark: Option<TempoMarkDialog>,
+    /// The section tempo dialog (T in F3), while it is open.
+    section_tempo: Option<SectionTempoDialog>,
+    /// The dynamics dialog (B Y), while it is open.
+    dynamics: Option<DynamicsDialog>,
+    /// The meter dialog (B M), while it is open.
+    meter: Option<MeterDialog>,
+    /// The menu of lines Ins can add, while it is open.
+    line_menu: Option<LineMenu>,
+    /// The line Delete asked about, so the next Delete removes it; any
+    /// other command forgets it.
+    line_delete_asked: Option<CueLine>,
+}
+
+/// A key in the Section Editor that names what the next key acts on, as
+/// Blender's operators do: B the selected bars, S the section, `"` a copy
+/// of the selected note. The next key says what to do by its own name (D
+/// deletes, I inserts, an arrow says which way).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Operator {
+    Bars,
+    Section,
+    /// I after B: a bar of rests, placed by the next key.
+    InsertBar,
+    /// A bar inserted at a repeat's first bar (before it) or last bar
+    /// (`after`): % puts it inside the repeat, Enter outside.
+    RepeatEdge {
+        after: bool,
+    },
+    /// `"`: a copy of the selected note, before or after it by the arrow.
+    CopyNote,
+}
+
+impl Operator {
+    /// The keys that start it, as a message names them.
+    #[must_use]
+    pub fn keys(self) -> &'static str {
+        match self {
+            Operator::Bars => "B",
+            Operator::Section => "S",
+            Operator::InsertBar | Operator::RepeatEdge { .. } => "B I",
+            Operator::CopyNote => "\"",
+        }
+    }
+
+    /// The keys that may follow, as the screen lists them while it waits.
+    #[must_use]
+    pub fn keys_text(self) -> &'static str {
+        match self {
+            Operator::Bars => {
+                "B:   <- -> move   I insert   D delete   \" duplicate   % repeat   + - plays   / bar again   R roots   T tempo   Y dynamics   M meter   Esc cancel"
+            }
+            Operator::Section => "S:   <- -> section   E edit settings   Esc or Enter cancel",
+            Operator::InsertBar => "B I:   <- before   -> after   Home start   End end   Esc done",
+            Operator::RepeatEdge { .. } => "Repeat edge:   % inside   Enter outside   Esc cancel",
+            Operator::CopyNote => "\":   <- before   -> after   Esc cancel",
+        }
+    }
+}
+
+/// Where B I puts a bar of rests (Editor Keys Cheat Sheet, "Bars").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BarInsertPlace {
+    /// Before the selected bars (B I Left) or after them (B I Right). Next
+    /// to a bar inside repeat signs the new bar is inside them too; at a
+    /// repeat's first or last bar it asks first.
+    Beside { after: bool },
+    /// The answer at a repeat's first or last bar: inside the repeat (%)
+    /// or outside it (Enter).
+    AtRepeatEdge { after: bool, inside: bool },
+    /// Before the section's first bar (B I Home) or after its last (B I
+    /// End): a plain bar, outside any repeat.
+    SectionEdge { end: bool },
 }
 
 /// Bars from about half (1.25^-3 ≈ 0.51) to 2.4 times (1.25^4 ≈ 2.44)
@@ -298,7 +571,8 @@ const fn tab_index(tab: LibraryTab) -> usize {
 impl Session {
     #[must_use]
     pub fn new(document: SongDocument, libraries: Libraries) -> Session {
-        let timeline: Timeline = Timeline::build(document.song(), document.source());
+        let timeline: Timeline =
+            Timeline::build(document.song(), document.source(), document.text());
         // Start on the first entry that is not the count-in: that is where
         // the music is.
         let entry: usize = timeline
@@ -309,30 +583,53 @@ impl Session {
         let mut session: Session = Session {
             document,
             libraries,
+            composition: timeline.clone(),
             timeline,
+            composed_section: None,
             preview: None,
-            mode: Mode::SongHarmony,
-            zoom: Mode::SongHarmony.view(),
+            // The program opens on F1, the song's composition.
+            mode: Mode::ArrangeSongSections,
+            zoom: Mode::ArrangeSongSections.view(),
             pane: Pane::Main,
-            tab: LibraryTab::Progressions,
+            tab: Mode::ArrangeSongSections.tab(),
             selection: Selection {
                 entry,
                 first_bar: 0,
                 last_bar: 0,
                 track: 0,
                 element: 0,
+                last_element: 0,
                 pass_number: 1,
+                line: SelectedLine::Notes,
             },
             cursors: [0, 0],
             staff_bar_width_steps: 0,
             message: None,
             messages_said_count: 0,
+            said: Vec::new(),
+            written_out_noted: None,
             form_change_asked: None,
             mode_before_question: None,
+            mode_before_settings: None,
             arrange: ArrangeEditor::default(),
+            held: None,
+            leave: None,
+            clip: None,
+            clipboard_text: None,
+            save_requested: false,
+            entry: None,
+            operator: None,
+            bar_insert_run: None,
+            tempo_mark: None,
+            section_tempo: None,
+            dynamics: None,
+            meter: None,
+            line_menu: None,
+            line_delete_asked: None,
         };
         session.cursors[0] = session.first_item_row(LibraryTab::Progressions);
         session.cursors[1] = session.first_item_row(LibraryTab::Rhythms);
+        session.arrange_select_entry_row();
         session
     }
 
@@ -346,12 +643,94 @@ impl Session {
         &self.libraries
     }
 
-    /// What the screen shows: the preview when there is one.
+    /// What F2, F3 and F4 show: the composition, or the section shown as
+    /// composed; the preview when there is one.
     #[must_use]
     pub fn timeline(&self) -> &Timeline {
         self.preview
             .as_ref()
             .map_or(&self.timeline, |preview: &Preview| &preview.timeline)
+    }
+
+    /// The whole composition, for F1, the form strip and Play, whichever
+    /// view the editors show; the preview's when there is one.
+    #[must_use]
+    pub fn composition(&self) -> &Timeline {
+        self.preview
+            .as_ref()
+            .map_or(&self.composition, |preview: &Preview| &preview.composition)
+    }
+
+    /// The section shown as composed, if the editors show one; else they
+    /// show the selected entry as it plays.
+    #[must_use]
+    pub fn composed_section(&self) -> Option<&str> {
+        self.composed_section.as_deref()
+    }
+
+    /// What the editors show of `song`, read from the song `text`: the
+    /// composition, or the section shown as composed. When that section is
+    /// gone (renamed or deleted), the composition.
+    fn shown_timeline_of(
+        &self,
+        song: &Song,
+        source: &SongSource,
+        text: &str,
+        composition: &Timeline,
+    ) -> Timeline {
+        self.composed_section
+            .as_deref()
+            .and_then(|name: &str| Timeline::build_composed(song, source, text, name))
+            .unwrap_or_else(|| composition.clone())
+    }
+
+    /// Shows section `name` as composed in F2, F3 and F4: its own key, its
+    /// notes as written; an edit there is written into it as it is.
+    fn show_composed(&mut self, name: &str) {
+        if self.composed_section.as_deref() == Some(name) {
+            return;
+        }
+        self.drop_preview();
+        self.composed_section = Some(name.to_string());
+        self.rebuild_timeline();
+        self.select(0, 0, None, None);
+    }
+
+    /// The composition entry Play starts from: the selected entry; while a
+    /// section is shown as composed, the first entry that plays it, which
+    /// the editors then show as it plays. Played `from_start`, the song's
+    /// first entry, so the editors follow the composition as it plays.
+    ///
+    /// # Errors
+    ///
+    /// When no entry plays the section shown as composed, with a message
+    /// saying what to do.
+    pub fn entry_to_play(&mut self, from_start: bool) -> Result<usize, String> {
+        let Some(name) = self.composed_section.clone() else {
+            return Ok(self.selection.entry);
+        };
+        if from_start {
+            self.show_entry(0);
+            return Ok(0);
+        }
+        let entry: usize = self
+            .composition
+            .entries
+            .iter()
+            .position(|entry: &EntryView| entry.section_name == name && !entry.muted)
+            .ok_or_else(|| String::from("Add the section to an entry to play"))?;
+        self.show_entry(entry);
+        Ok(entry)
+    }
+
+    /// Shows composition entry `entry` as it plays, leaving the section
+    /// shown as composed.
+    fn show_entry(&mut self, entry: usize) {
+        if self.composed_section.take().is_some() {
+            self.drop_preview();
+            self.rebuild_timeline();
+        }
+        self.select(entry, 0, None, None);
     }
 
     /// What Play plays: the preview when there is one, so a library row
@@ -375,11 +754,181 @@ impl Session {
 
     pub fn say(&mut self, kind: MessageKind, text: String) {
         self.messages_said_count += 1;
+        self.said.push(SaidMessage::new(kind, text.clone()));
         self.message = Some(Message {
             kind,
             text,
             number: self.messages_said_count,
         });
+    }
+
+    /// Everything said since the last call, for the message log, oldest
+    /// first. The Section Editor's note on differing repeat signs is drawn
+    /// on the staff, not said; it is handed on here the first time it shows.
+    pub fn take_said(&mut self) -> Vec<SaidMessage> {
+        let note: Option<SaidMessage> = if self.mode == Mode::SectionEditor {
+            self.timeline()
+                .entries
+                .get(self.selection.entry)
+                .and_then(|entry: &EntryView| entry.bars_as_composed.repeat_signs_note())
+        } else {
+            None
+        };
+        let note_text: Option<String> = note.as_ref().map(|note: &SaidMessage| note.text.clone());
+        if note_text != self.written_out_noted {
+            self.written_out_noted = note_text;
+            self.said.extend(note);
+        }
+        std::mem::take(&mut self.said)
+    }
+
+    /// Says which sections have lines whose repeat signs differ, when the
+    /// song has any: called when a song opens.
+    pub fn say_if_repeat_signs_differ(&mut self) {
+        if let Some(message) = differing_repeat_signs::opening_message(&self.composition) {
+            self.messages_said_count += 1;
+            self.message = Some(Message {
+                kind: message.kind,
+                text: message.text.clone(),
+                number: self.messages_said_count,
+            });
+            self.said.push(message);
+        }
+    }
+
+    /// Why Play does nothing, while a section's lines' repeat signs differ.
+    #[must_use]
+    pub fn play_refusal(&self) -> Option<String> {
+        differing_repeat_signs::play_refusal(&self.composition)
+    }
+
+    /// The Section Editor shows a section whose lines' repeat signs differ.
+    fn repeat_signs_differ_here(&self) -> bool {
+        self.mode == Mode::SectionEditor
+            && self
+                .timeline()
+                .entries
+                .get(self.selection.entry)
+                .is_some_and(|entry: &EntryView| {
+                    matches!(entry.bars_as_composed, BarsAsComposed::LinesDiffer { .. })
+                })
+    }
+
+    /// An edit of the section shown while its lines' repeat signs differ
+    /// is refused, and the refusal said: a bar on screen may be a bar
+    /// played again, so an edit there would change bars not seen. Esc
+    /// settles it first.
+    fn refused_while_repeat_signs_differ(&mut self, command: Command) -> bool {
+        if !(self.repeat_signs_differ_here() && self.edits_notes_or_bars(command)) {
+            return false;
+        }
+        self.say(
+            MessageKind::Problem,
+            String::from(
+                "Press Esc first: the lines' repeat signs differ. Esc replaces them with the bars \
+                 written out.",
+            ),
+        );
+        true
+    }
+
+    /// Whether `command` would change the notes or bars of the section
+    /// shown. Copying them changes nothing.
+    fn edits_notes_or_bars(&self, command: Command) -> bool {
+        matches!(
+            command,
+            Command::Commit
+                | Command::ConvertLineForm
+                | Command::BassFromRoots
+                | Command::CycleAccent
+                | Command::ToggleRest
+        ) || (command != Command::CopyNotes && self.as_note_command(command).is_some())
+    }
+
+    /// Esc while the lines' repeat signs differ: every repeat sign in the
+    /// section replaced with the bars written out, so each bar on screen
+    /// is a bar of the song text. Nothing that plays changes.
+    fn write_out_differing_repeat_signs(&mut self) {
+        let Some(section_name) = self
+            .timeline()
+            .entries
+            .get(self.selection.entry)
+            .map(|entry: &EntryView| entry.section_name.clone())
+        else {
+            return;
+        };
+        match differing_repeat_signs::write_out_section_repeat_signs(
+            self.document.text(),
+            self.document.source(),
+            &section_name,
+        ) {
+            Ok((text, tracks)) => {
+                let quoted: Vec<String> = tracks
+                    .iter()
+                    .map(|track: &String| format!("\"{track}\""))
+                    .collect();
+                self.take(
+                    text,
+                    &format!(
+                        "{} in \"{section_name}\": repeat signs replaced with the bars written out",
+                        quoted.join(", ")
+                    ),
+                );
+            }
+            Err(problem) => self.say(
+                MessageKind::Problem,
+                format!("Repeat signs not replaced: {problem}."),
+            ),
+        }
+    }
+
+    /// Where the editor is, for a logged message: the mode, the section,
+    /// the bars and the track selected. Bars count from 1, as on screen.
+    #[must_use]
+    pub fn where_now(&self) -> Vec<String> {
+        let mut lines: Vec<String> = vec![format!(
+            "Screen: {} {}{}",
+            self.mode.key_name(),
+            self.mode.title(),
+            if self.pane == Pane::Library {
+                ", library pane"
+            } else {
+                ""
+            }
+        )];
+        let timeline: &Timeline = self.timeline();
+        if let Some(entry) = timeline.entries.get(self.selection.entry) {
+            let shown_as: &str = if self.composed_section.is_some() {
+                "as composed"
+            } else {
+                "as it plays"
+            };
+            lines.push(format!(
+                "Section: \"{}\" ({shown_as}, entry {} of {}), time through {}",
+                entry.section_name,
+                self.selection.entry + 1,
+                timeline.entries.len(),
+                self.selection.pass_number
+            ));
+            lines.push(format!(
+                "Bars selected: {} to {} of {} as played",
+                self.selection.first_bar + 1,
+                self.selection.last_bar + 1,
+                entry.bar_count()
+            ));
+        }
+        if let Some(track) = timeline.tracks.get(self.selection.track) {
+            lines.push(format!(
+                "Track: \"{}\", elements {} to {} selected",
+                track.name,
+                self.selection.element + 1,
+                self.selection.last_element + 1
+            ));
+        }
+        if let Some(preview) = &self.preview {
+            lines.push(format!("Preview: {}", preview.label));
+        }
+        lines
     }
 
     /// The meter of the selected bars, which the rhythm browser matches.
@@ -433,10 +982,102 @@ impl Session {
         self.document.mark_saved();
     }
 
+    /// The key (B, S, `"`, B I) waiting for the key that says what to do.
+    #[must_use]
+    pub fn operator(&self) -> Option<Operator> {
+        self.operator
+    }
+
+    /// Starts or ends the waiting key (B, S, `"`, B I); `true` when
+    /// `command` did only that. Any other command ends the wait, except
+    /// those that may be pressed again while it lasts: moving bars, a
+    /// repeat's plays and the section step, so B → → → moves a bar three
+    /// places, and inserting bars, so B I → → inserts two and ← then takes
+    /// one back.
+    fn operator_command(&mut self, command: Command) -> bool {
+        match command {
+            Command::StartOperator(operator) => {
+                self.operator = Some(operator);
+                self.bar_insert_run = None;
+                true
+            }
+            Command::EndOperator { escape } => {
+                self.bar_insert_run = None;
+                if let Some(operator) = self.operator.take()
+                    && !escape
+                {
+                    self.say(
+                        MessageKind::Problem,
+                        format!(
+                            "That key does nothing after {}. Nothing done.",
+                            operator.keys()
+                        ),
+                    );
+                }
+                true
+            }
+            Command::MoveBars(_) | Command::RepeatGroupPlays(_) | Command::StepSection(_) => false,
+            // B I waits for the next arrow after an insert; the insert may
+            // instead ask at a repeat's edge (RepeatEdge).
+            Command::InsertBar(_) => {
+                self.operator = Some(Operator::InsertBar);
+                false
+            }
+            _ => {
+                self.operator = None;
+                self.bar_insert_run = None;
+                false
+            }
+        }
+    }
+
+    /// A click on a library row: it is browsed, unless it is a heading.
+    fn select_library_row(&mut self, row: usize) {
+        let rows: Vec<LibraryRow> = self.library_rows();
+        if rows
+            .get(row)
+            .is_some_and(|row: &LibraryRow| !matches!(row, LibraryRow::Heading(_)))
+        {
+            self.cursors[tab_index(self.tab)] = row;
+            self.pane = Pane::Library;
+            self.refresh_preview();
+        }
+    }
+
+    /// A problem said stays on screen only until the next key, Esc
+    /// included; the message list (Ctrl+?) keeps it.
+    fn clear_problem(&mut self) {
+        if self
+            .message
+            .as_ref()
+            .is_some_and(|message: &Message| message.kind == MessageKind::Problem)
+        {
+            self.message = None;
+        }
+    }
+
     /// Carries out one command.
     pub fn handle(&mut self, command: Command) {
+        self.clear_problem();
+        if self.operator_command(command) {
+            return;
+        }
+        // A bar held over full is asked about before it is left; an open
+        // chooser or text entry takes the keys first; then Ins and Delete,
+        // the line commands.
+        if self.held_or_entry_takes(command) || self.line_command(command) {
+            return;
+        }
+        if self.refused_while_repeat_signs_differ(command) {
+            return;
+        }
         if command == Command::ConvertLineForm {
             self.convert_line_form();
+            return;
+        }
+        if let Some(note_command) = self.as_note_command(command) {
+            self.form_change_asked = None;
+            self.note_command(note_command);
             return;
         }
         self.form_change_asked = None;
@@ -466,43 +1107,24 @@ impl Session {
                 self.refresh_preview_if_browsing();
             }
             Command::Left | Command::Right | Command::Up | Command::Down => self.arrow(command),
+            Command::ExtendLeft if self.mode == Mode::SectionEditor => self.extend_notes(-1),
+            Command::ExtendRight if self.mode == Mode::SectionEditor => self.extend_notes(1),
             Command::ExtendLeft => self.extend(-1),
             Command::ExtendRight => self.extend(1),
+            Command::ExtendBars(delta) => self.extend_note_bars(isize::from(delta)),
+            Command::StepBar(delta) => self.step_note_bar(isize::from(delta)),
+            Command::NoteEdge { end, section } => self.note_edge(end, section),
             Command::Commit => self.commit(),
-            Command::Cancel => {
-                if self.preview.is_some() {
-                    self.drop_preview();
-                    self.say(MessageKind::Done, String::from("Preview dropped."));
-                } else {
-                    self.selection.last_bar = self.selection.first_bar;
-                    self.pane = Pane::Main;
-                }
-            }
-            Command::Undo => {
-                self.drop_preview();
-                match self.document.undo() {
-                    Some(what) => {
-                        self.after_document_change();
-                        self.say(MessageKind::Done, format!("Undone: {what}."));
-                    }
-                    None => self.say(MessageKind::Problem, String::from("Nothing to undo.")),
-                }
-            }
-            Command::Redo => {
-                self.drop_preview();
-                match self.document.redo() {
-                    Some(what) => {
-                        self.after_document_change();
-                        self.say(MessageKind::Done, format!("Redone: {what}."));
-                    }
-                    None => self.say(MessageKind::Problem, String::from("Nothing to redo.")),
-                }
-            }
+            Command::Cancel => self.cancel(),
+            Command::Undo => self.undo(),
+            Command::Redo => self.redo(),
             Command::SelectEntry(entry) => self.select(entry, 0, None, None),
             Command::SelectBar { entry, bar } => self.select(entry, bar, None, None),
             Command::SelectTrack(track) => {
+                self.selection.line = SelectedLine::Notes;
                 self.selection.track = track.min(self.timeline.tracks.len().saturating_sub(1));
                 self.selection.element = self.first_element_in(self.selection.first_bar);
+                self.selection.last_element = self.selection.element;
                 self.refresh_preview_if_browsing();
             }
             Command::SelectElement {
@@ -512,29 +1134,118 @@ impl Session {
                 element,
                 pass_number,
             } => self.select_element(entry, bar, track, element, pass_number),
-            Command::SelectLibraryRow(row) => {
-                let rows: Vec<LibraryRow> = self.library_rows();
-                if rows
-                    .get(row)
-                    .is_some_and(|row: &LibraryRow| !matches!(row, LibraryRow::Heading(_)))
-                {
-                    self.cursors[tab_index(self.tab)] = row;
-                    self.pane = Pane::Library;
-                    self.refresh_preview();
-                }
-            }
+            Command::SelectLibraryRow(row) => self.select_library_row(row),
             Command::Arrange(_) | Command::ArrangeClick { .. } => self.arrange_command(command),
             Command::AskDeleteSection => self.ask_delete_section(),
+            Command::AskSectionSettings => self.ask_section_settings(ArrangeKey::SectionSettings),
+            Command::AskSectionKey => self.ask_section_settings(ArrangeKey::SectionKey),
+            Command::OpenSectionTempo => self.open_section_tempo(),
             Command::StepSection(delta) => {
                 self.drop_preview();
-                self.step_entry(isize::from(delta));
+                if self.composed_section.is_some() {
+                    self.step_composed_section(isize::from(delta));
+                } else {
+                    self.step_entry(isize::from(delta));
+                }
             }
+            Command::ShowSectionAsComposed => {
+                if let Some(name) = self.selected_section().map(|s| s.name().to_string()) {
+                    self.show_composed(&name);
+                    self.say(
+                        MessageKind::Done,
+                        format!("\"{name}\" as composed: an edit here is written as it is."),
+                    );
+                }
+            }
+            Command::SelectCompositionEntry(entry) => self.show_entry(entry),
+            // Only an open field or dynamics dialog takes these; it is asked
+            // before this.
+            Command::EntryKey(_) | Command::DynamicsClick(_) | Command::MeterClick(_) => {}
             musical => self.musical(musical),
+        }
+    }
+
+    /// The command as an edit of notes or bars, when it is one: the
+    /// Section Editor's own keys, and in it the accent, rest and interval
+    /// keys, which edit the selected notes.
+    fn as_note_command(&self, command: Command) -> Option<Command> {
+        let in_section_editor: bool = self.mode == Mode::SectionEditor;
+        match command {
+            Command::Length(_)
+            | Command::InsertNote { .. }
+            | Command::DeleteNotes { .. }
+            | Command::Mark(_)
+            | Command::OctaveAnnotation
+            | Command::InsertBar(_)
+            | Command::DeleteBars
+            | Command::DuplicateBars
+            | Command::MoveBars(_)
+            | Command::CopyNotes
+            | Command::CutNotes
+            | Command::PasteNotes
+            | Command::WrapFunction
+            | Command::EditAsText
+            | Command::RepeatSigns
+            | Command::RepeatGroupPlays(_)
+            | Command::BarAgain
+            | Command::OpenTempoMark
+            | Command::OpenDynamics
+            | Command::OpenMeter
+            | Command::HeldCut
+            | Command::HeldUndo => Some(command),
+            Command::CycleAccent if in_section_editor => Some(Command::Mark(MarkKey::Accent)),
+            Command::ToggleRest | Command::Move(_) | Command::ChordTone(_) if in_section_editor => {
+                Some(command)
+            }
+            _ => None,
+        }
+    }
+
+    /// Esc: the preview dropped; in the Section Editor, on a section whose
+    /// lines' repeat signs differ, the signs replaced with the bars written
+    /// out; else the selection back to one bar and note.
+    fn cancel(&mut self) {
+        if self.preview.is_some() {
+            self.drop_preview();
+            self.say(MessageKind::Done, String::from("Preview dropped."));
+        } else if self.repeat_signs_differ_here() {
+            self.write_out_differing_repeat_signs();
+        } else {
+            self.selection.last_bar = self.selection.first_bar;
+            self.selection.last_element = self.selection.element;
+            self.pane = Pane::Main;
+        }
+    }
+
+    fn undo(&mut self) {
+        if self.held.is_some() {
+            self.undo_held();
+            return;
+        }
+        self.drop_preview();
+        match self.document.undo() {
+            Some(what) => {
+                self.after_document_change();
+                self.say(MessageKind::Done, format!("Undone: {what}."));
+            }
+            None => self.say(MessageKind::Problem, String::from("Nothing to undo.")),
+        }
+    }
+
+    fn redo(&mut self) {
+        self.drop_preview();
+        match self.document.redo() {
+            Some(what) => {
+                self.after_document_change();
+                self.say(MessageKind::Done, format!("Redone: {what}."));
+            }
+            None => self.say(MessageKind::Problem, String::from("Nothing to redo.")),
         }
     }
 
     fn set_mode(&mut self, mode: Mode) {
         self.mode_before_question = None;
+        self.mode_before_settings = None;
         self.drop_preview();
         self.arrange.close_dialog();
         if mode == Mode::ArrangeSongSections {
@@ -560,11 +1271,22 @@ impl Session {
         self.arrange_command(Command::Arrange(ArrangeKey::DeleteSection));
     }
 
+    /// S in F3: the section settings form is F1's, on the selected entry;
+    /// when it closes, written or cancelled, F3 comes back.
+    fn ask_section_settings(&mut self, key: ArrangeKey) {
+        let before: Mode = self.mode;
+        if before != Mode::ArrangeSongSections {
+            self.set_mode(Mode::ArrangeSongSections);
+            self.mode_before_settings = Some(before);
+        }
+        self.arrange_command(Command::Arrange(key));
+    }
+
     /// A key or click in F1, handed to its editor; what it asks is written.
     fn arrange_command(&mut self, command: Command) {
         let rows: Vec<ArrangeRow> = self.arrange_rows();
         let context: ArrangeContext =
-            arrange_context(&rows, &self.timeline, self.document.source());
+            arrange_context(&rows, &self.composition, self.document.source());
         let request: Option<ArrangeRequest> = match command {
             Command::Arrange(key) => self.arrange.key(key, &context),
             Command::ArrangeClick { target, double } => {
@@ -587,6 +1309,16 @@ impl Session {
                 self.mode_before_question = None;
             }
         }
+        // The section settings form opened from F3 has closed: back there,
+        // keeping the message that says what was written.
+        if let Some(before) = self.mode_before_settings
+            && !self.arrange.has_dialog()
+        {
+            self.mode_before_settings = None;
+            self.mode = before;
+            self.zoom = before.view();
+            self.tab = before.tab();
+        }
     }
 
     // ---- F1 Arrange Song Sections ---------------------------------------
@@ -594,7 +1326,12 @@ impl Session {
     /// The composition's rows, as F1 shows them.
     #[must_use]
     pub fn arrange_rows(&self) -> Vec<ArrangeRow> {
-        arrangement_rows(self.document.source(), self.document.song(), &self.timeline)
+        arrangement_rows(
+            self.document.text(),
+            self.document.source(),
+            self.document.song(),
+            &self.composition,
+        )
     }
 
     /// F1's selected row and cell, and its open dialog.
@@ -609,32 +1346,57 @@ impl Session {
         self.mode == Mode::ArrangeSongSections && self.arrange.has_dialog()
     }
 
-    /// Text typed while an F1 dialog is open.
+    /// Text typed while an F1 dialog, or a field at the bottom of the
+    /// screen, is open.
     pub fn type_text(&mut self, typed: &str) {
+        if self.type_into_tempo_mark(typed)
+            || self.type_into_section_tempo(typed)
+            || self.type_into_entry(typed)
+        {
+            return;
+        }
         if self.arrange_has_dialog() {
             self.arrange.type_text(typed);
         }
     }
 
-    /// Puts F1's selection on the row of the selected entry.
+    /// Puts F1's selection on the row of what the editors show: the
+    /// selected entry, or the section shown as composed in the sections list.
     fn arrange_select_entry_row(&mut self) {
         let rows: Vec<ArrangeRow> = self.arrange_rows();
-        if let Some(row) = rows.iter().position(|row: &ArrangeRow| {
-            matches!(row, ArrangeRow::Entry(entry) if entry.entry_index == self.selection.entry)
+        if let Some(row) = rows.iter().position(|row: &ArrangeRow| match row {
+            ArrangeRow::Section(section) => {
+                self.composed_section.as_deref() == Some(section.section_name.as_str())
+            }
+            ArrangeRow::Entry(entry) => {
+                self.composed_section.is_none() && entry.entry_index == self.selection.entry
+            }
+            _ => false,
         }) {
             self.arrange.row = row;
         }
         self.arrange.clamp(&rows);
     }
 
-    /// The selected entry follows F1's row, so Play and the form strip use
-    /// it.
+    /// What the editors show follows F1's row: an entry row, that entry as
+    /// it plays, so Play and the form strip use it; a row of the sections
+    /// list, that section as composed.
     fn follow_arrange_row(&mut self) {
         let rows: Vec<ArrangeRow> = self.arrange_rows();
         self.arrange.clamp(&rows);
-        if let Some(entry) = self.arrange.selected_entry(&rows) {
-            self.selection.entry = entry;
-            self.clamp_selection();
+        match rows.get(self.arrange.row) {
+            Some(ArrangeRow::Entry(entry)) if self.composed_section.is_some() => {
+                self.show_entry(entry.entry_index);
+            }
+            Some(ArrangeRow::Entry(entry)) => {
+                self.selection.entry = entry.entry_index;
+                self.clamp_selection();
+            }
+            Some(ArrangeRow::Section(SectionRow { section_name, .. })) => {
+                let name: String = section_name.clone();
+                self.show_composed(&name);
+            }
+            _ => {}
         }
     }
 
@@ -652,11 +1414,29 @@ impl Session {
                 match written {
                     Ok((text, what)) => {
                         let before: String = self.document.text().to_string();
+                        // A section shown as composed keeps its view when
+                        // it is renamed.
+                        let renamed: Option<(&str, &str)> = match &edit {
+                            ArrangeEdit::Rename { old_name, new_name } => {
+                                Some((old_name.as_str(), new_name.as_str()))
+                            }
+                            ArrangeEdit::SectionSettings {
+                                section_name,
+                                section,
+                            } => Some((section_name.as_str(), section.name.as_str())),
+                            _ => None,
+                        };
+                        if let Some((old_name, new_name)) = renamed
+                            && self.composed_section.as_deref() == Some(old_name)
+                        {
+                            self.composed_section = Some(new_name.to_string());
+                        }
                         self.take(text, &what);
                         if self.document.text() != before {
                             // Kept: a dialog left open for a correction
-                            // (the new-section form) has done its work.
-                            self.arrange.close_dialog();
+                            // (the new-section form) has done its work; a
+                            // notice may say what was made.
+                            self.arrange.edit_kept(&edit);
                             if let Some(row) = then_row {
                                 self.arrange.row = row;
                             }
@@ -671,6 +1451,41 @@ impl Session {
 
     fn musical(&mut self, command: Command) {
         self.drop_preview();
+        // A section shown as composed has no entry selected: what an entry
+        // writes (its repeat, mute, place, key or tempo) is set on an entry.
+        let entry_moving: bool = self.zoom == Zoom::Form
+            && matches!(
+                command,
+                Command::Move(_)
+                    | Command::KeyBySemitones(_)
+                    | Command::KeyByFifths(_)
+                    | Command::Tempo(_)
+            );
+        let entry_command: bool = matches!(
+            command,
+            Command::Repeat(_)
+                | Command::ToggleMute
+                | Command::MoveEntry(_)
+                | Command::DuplicateEntry
+        );
+        if let Some(name) = self.composed_section.as_deref()
+            && (entry_moving || entry_command)
+        {
+            let text: String = if matches!(command, Command::Repeat(_)) {
+                // [ and ] are easily taken for the repeat signs' plays.
+                format!(
+                    "[ ] set how often an entry plays, and \"{name}\" is shown as composed. \
+                     For the repeat signs, use B + or B -."
+                )
+            } else {
+                format!(
+                    "\"{name}\" is shown as composed, so no entry is selected. Select an entry \
+                     row in F1 first."
+                )
+            };
+            self.say(MessageKind::Problem, text);
+            return;
+        }
         let result: Result<(String, String), String> = match command {
             Command::Move(step) => self.move_selected(step),
             Command::ChordTone(steps) => self.move_by_chord_tones(steps),
@@ -773,8 +1588,34 @@ impl Session {
     }
 
     fn after_document_change(&mut self) {
-        self.timeline = Timeline::build(self.document.song(), self.document.source());
+        self.rebuild_timeline();
         self.clamp_selection();
+    }
+
+    /// The timeline of the song as read, with the held line in place of
+    /// the one read while a bar is over full.
+    fn rebuild_timeline(&mut self) {
+        self.composition = Timeline::build(
+            self.document.song(),
+            self.document.source(),
+            self.document.text(),
+        );
+        self.timeline = self.shown_timeline_of(
+            self.document.song(),
+            self.document.source(),
+            self.document.text(),
+            &self.composition,
+        );
+        // A section no longer there (deleted, or renamed outside the view)
+        // leaves the composed view for the composition.
+        if self
+            .composed_section
+            .as_deref()
+            .is_some_and(|name: &str| self.document.song().composed_section(name).is_none())
+        {
+            self.composed_section = None;
+        }
+        self.show_held();
     }
 
     fn clamp_selection(&mut self) {
@@ -791,6 +1632,16 @@ impl Session {
             .selection
             .last_bar
             .clamp(self.selection.first_bar, bars - 1);
+        // The Section Editor draws a repeated bar once: a later time through
+        // it is selected where it is drawn.
+        if self.mode == Mode::SectionEditor
+            && let Some(entry) = self.timeline.entries.get(self.selection.entry)
+        {
+            self.selection.first_bar = entry.drawn_bar_of(self.selection.first_bar);
+            self.selection.last_bar = entry
+                .drawn_bar_of(self.selection.last_bar)
+                .max(self.selection.first_bar);
+        }
         self.selection.track = self
             .selection
             .track
@@ -816,10 +1667,12 @@ impl Session {
         self.selection.pass_number = 1;
         if let Some(track) = track {
             self.selection.track = track;
+            self.selection.line = SelectedLine::Notes;
         }
         self.clamp_selection();
         self.selection.element =
             element.unwrap_or_else(|| self.first_element_in(self.selection.first_bar));
+        self.selection.last_element = self.selection.element;
         self.refresh_preview_if_browsing();
     }
 
@@ -865,6 +1718,10 @@ impl Session {
             }
             (Zoom::Harmony | Zoom::Tracks | Zoom::Staff, Command::Left) => self.step_bar(-1),
             (Zoom::Harmony | Zoom::Tracks | Zoom::Staff, Command::Right) => self.step_bar(1),
+            // In the Section Editor, line by line: the cue and meter control
+            // lines, then each voice track's notes and dynamics line.
+            (Zoom::Staff, Command::Up) if self.mode == Mode::SectionEditor => self.step_line(-1),
+            (Zoom::Staff, Command::Down) if self.mode == Mode::SectionEditor => self.step_line(1),
             (Zoom::Tracks | Zoom::Staff, Command::Up) => self.step_track(-1),
             (Zoom::Tracks | Zoom::Staff, Command::Down) => self.step_track(1),
             _ => {}
@@ -898,6 +1755,29 @@ impl Session {
         }
     }
 
+    /// The previous or next section of F1's sections list, as composed;
+    /// at either end it stays.
+    fn step_composed_section(&mut self, delta: isize) {
+        let names: Vec<String> = self
+            .document
+            .song()
+            .composed_sections()
+            .iter()
+            .map(|section: &Section| section.name().to_string())
+            .collect();
+        let Some(next) = self
+            .composed_section
+            .as_deref()
+            .and_then(|name: &str| names.iter().position(|listed: &String| listed == name))
+            .and_then(|index: usize| index.checked_add_signed(delta))
+            .and_then(|index: usize| names.get(index))
+        else {
+            return;
+        };
+        let next: String = next.clone();
+        self.show_composed(&next);
+    }
+
     fn step_bar(&mut self, delta: isize) {
         let bars: usize = self
             .timeline
@@ -910,18 +1790,20 @@ impl Session {
             .entries
             .get(self.selection.entry)
             .map_or(1, |entry: &EntryView| entry.repeat_count.max(1));
+        // F5's staff writes a repeated entry out, so there the selection goes
+        // through each time it plays before leaving it. F3 draws each entry
+        // once (EFS-5.12), so there it leaves at the section's end.
+        let passes_drawn: bool = self.zoom == Zoom::Staff && self.mode != Mode::SectionEditor;
         match self.selection.first_bar.checked_add_signed(delta) {
             Some(bar) if bar < bars => {
                 self.select(self.selection.entry, bar, None, None);
                 self.selection.pass_number = pass_number;
             }
-            // The staff writes repeats out, so there the selection goes
-            // through each time a repeated entry plays before leaving it.
-            _ if self.zoom == Zoom::Staff && delta > 0 && pass_number < repeat_count => {
+            _ if passes_drawn && delta > 0 && pass_number < repeat_count => {
                 self.select(self.selection.entry, 0, None, None);
                 self.selection.pass_number = pass_number + 1;
             }
-            _ if self.zoom == Zoom::Staff && delta < 0 && pass_number > 1 => {
+            _ if passes_drawn && delta < 0 && pass_number > 1 => {
                 self.select(self.selection.entry, bars.saturating_sub(1), None, None);
                 self.selection.pass_number = pass_number - 1;
             }
@@ -942,8 +1824,8 @@ impl Session {
                     0
                 };
                 self.select(entry, bar, None, None);
-                // Back into a repeated entry on the staff: its last time.
-                if self.zoom == Zoom::Staff && delta < 0 {
+                // Back into a repeated entry on F5's staff: its last time.
+                if passes_drawn && delta < 0 {
                     self.selection.pass_number = self.timeline.entries[entry].repeat_count.max(1);
                 }
             }
@@ -974,7 +1856,8 @@ impl Session {
     }
 
     /// The selected track's elements in the selected entry, as (bar,
-    /// element index in the line).
+    /// element index in the line). A bar written `%` is one place, its
+    /// first element: the sign is drawn there, not its notes.
     fn track_elements(&self) -> Vec<(usize, usize)> {
         let Some(entry) = self.timeline.entries.get(self.selection.entry) else {
             return Vec::new();
@@ -988,13 +1871,64 @@ impl Session {
                     .get(self.selection.track)
                     .into_iter()
                     .flat_map(move |track_bar| {
+                        let places: usize = if track_bar.bar_again {
+                            1
+                        } else {
+                            track_bar.elements.len()
+                        };
                         track_bar
                             .elements
                             .iter()
+                            .take(places)
                             .map(move |element| (bar_index, element.line_element_index))
                     })
             })
             .collect()
+    }
+
+    /// The first selected bar of the selected track written `%`, as
+    /// played.
+    pub(super) fn selected_bar_again(&self) -> Option<usize> {
+        let entry: &EntryView = self.timeline.entries.get(self.selection.entry)?;
+        (self.selection.first_bar..=self.selection.last_bar).find(|bar_index: &usize| {
+            entry
+                .bars
+                .get(*bar_index)
+                .and_then(|bar| bar.tracks.get(self.selection.track))
+                .is_some_and(|track_bar| track_bar.bar_again)
+        })
+    }
+
+    /// The bars of the selected entry the selection steps through: in the
+    /// Section Editor each bar as composed once, where it is drawn
+    /// (EFS-5.12); elsewhere every bar as played.
+    pub(super) fn steppable_bars(&self) -> Vec<usize> {
+        let Some(entry) = self.timeline.entries.get(self.selection.entry) else {
+            return Vec::new();
+        };
+        if self.mode == Mode::SectionEditor {
+            entry.bars_drawn_once()
+        } else {
+            (0..entry.bar_count()).collect()
+        }
+    }
+
+    /// The selected track's elements in the bars the selection steps
+    /// through, as (bar, element index in the line).
+    pub(super) fn steppable_elements(&self) -> Vec<(usize, usize)> {
+        let bars: Vec<usize> = self.steppable_bars();
+        self.track_elements()
+            .into_iter()
+            .filter(|(bar, _)| bars.contains(bar))
+            .collect()
+    }
+
+    /// Bars `first_bar` to `last_bar` take in a bar the Section Editor does
+    /// not draw: a later time through a repeat group. A selection so wide
+    /// would edit notes the musician cannot see selected.
+    pub(super) fn covers_undrawn_bars(&self, first_bar: usize, last_bar: usize) -> bool {
+        let bars: Vec<usize> = self.steppable_bars();
+        (first_bar..=last_bar).any(|bar: usize| !bars.contains(&bar))
     }
 
     fn first_element_in(&self, bar: usize) -> usize {
@@ -1009,24 +1943,12 @@ impl Session {
     /// Editor stays in its section (Ctrl+Left and Ctrl+Right change it). A
     /// track with no notes there steps round its bars instead.
     fn step_element(&mut self, delta: isize) {
-        let elements: Vec<(usize, usize)> = self.track_elements();
+        let elements: Vec<(usize, usize)> = self.steppable_elements();
         if elements.is_empty() {
-            let bars: usize = self
-                .timeline
-                .entries
-                .get(self.selection.entry)
-                .map_or(0, EntryView::bar_count);
-            let (Ok(bar_count), Ok(first_bar)) = (
-                isize::try_from(bars),
-                isize::try_from(self.selection.first_bar),
-            ) else {
+            let bars: Vec<usize> = self.steppable_bars();
+            let Some(bar) = step_round(&bars, self.selection.first_bar, delta) else {
                 return;
             };
-            if bar_count == 0 {
-                return;
-            }
-            let bar: usize =
-                usize::try_from((first_bar + delta).rem_euclid(bar_count)).unwrap_or(0);
             let pass_number: u32 = self.selection.pass_number;
             self.select(self.selection.entry, bar, None, None);
             self.selection.pass_number = pass_number;
@@ -1047,6 +1969,7 @@ impl Session {
         self.selection.first_bar = bar;
         self.selection.last_bar = bar;
         self.selection.element = element;
+        self.selection.last_element = element;
     }
 
     // ---- Preview and commit -------------------------------------------
@@ -1087,7 +2010,10 @@ impl Session {
         match result {
             Ok((text, label)) => match read_song(self.document.file_name(), &text) {
                 Ok(song) => {
-                    let timeline: Timeline = Timeline::build(&song, &SongSource::read(&text));
+                    let source: SongSource = SongSource::read(&text);
+                    let composition: Timeline = Timeline::build(&song, &source, &text);
+                    let timeline: Timeline =
+                        self.shown_timeline_of(&song, &source, &text, &composition);
                     self.say(
                         MessageKind::Done,
                         format!("Preview: {label} on {}. Enter applies it, Esc drops it, Space plays it.", self.where_text()),
@@ -1097,6 +2023,7 @@ impl Session {
                         text,
                         song,
                         timeline,
+                        composition,
                     });
                 }
                 Err(messages) => {
@@ -1156,10 +2083,19 @@ impl Session {
             Mode::ComposeSections => format!("Editing: section \"{section}\""),
             Mode::SectionEditor => {
                 let form: &str = if sampled { "sampled" } else { "coupled" };
-                format!(
-                    "Editing: {track} line ({form}), \"{section}\" {bars}, note {}",
-                    self.selection.element + 1
-                )
+                let notes: String = if self.selection.last_element == self.selection.element {
+                    format!("note {}", self.selection.element + 1)
+                } else {
+                    format!(
+                        "notes {}–{}",
+                        self.selection.element + 1,
+                        self.selection.last_element + 1
+                    )
+                };
+                let held: String = self
+                    .held_description()
+                    .map_or_else(String::new, |held: String| format!(" — {held}"));
+                format!("Editing: {track} line ({form}), \"{section}\" {bars}, {notes}{held}")
             }
             Mode::SongHarmony => {
                 format!("Editing: the song's harmony ({track}, lead), \"{section}\" {bars}")
@@ -1197,21 +2133,10 @@ impl Session {
 
     // ---- Targets ---------------------------------------------------------
 
-    /// The section as the selected entry plays it.
+    /// The section as the selected entry plays it, or as composed while it
+    /// is shown so.
     fn selected_section(&self) -> Option<&Section> {
-        let entry: &EntryView = self.timeline.entries.get(self.selection.entry)?;
-        let playing_before: usize = self.timeline.entries[..self.selection.entry]
-            .iter()
-            .filter(|entry: &&EntryView| !entry.muted)
-            .count();
-        let sections: &[Section] = self.document.song().sections();
-        if entry.muted {
-            sections
-                .iter()
-                .find(|section: &&Section| section.name() == entry.section_name)
-        } else {
-            sections.get(playing_before)
-        }
+        self.section_of_entry(self.selection.entry)
     }
 
     /// The track an edit writes: the lead in Song Harmony, else the
@@ -1237,10 +2162,23 @@ impl Session {
         self.target_track().map(Track::name)
     }
 
-    fn with_target(
+    /// An edit of the selected track in the selected bars; refused in a
+    /// view of the section in the other mode (`Target::writable`).
+    fn with_target<T>(
         &self,
-        operation: impl FnOnce(&Target<'_>) -> Result<(String, String), String>,
-    ) -> Result<(String, String), String> {
+        operation: impl FnOnce(&Target<'_>) -> Result<T, String>,
+    ) -> Result<T, String> {
+        self.with_target_to_read(|target: &Target<'_>| {
+            target.writable()?;
+            operation(target)
+        })
+    }
+
+    /// The selected track in the selected bars, to read only.
+    fn with_target_to_read<T>(
+        &self,
+        operation: impl FnOnce(&Target<'_>) -> Result<T, String>,
+    ) -> Result<T, String> {
         let section: &Section = self
             .selected_section()
             .ok_or_else(|| String::from("no section is selected"))?;
@@ -1341,6 +2279,7 @@ impl Session {
             bar_count: self.selection.bar_count(),
             track,
         };
+        target.writable()?;
         operation(&target)
     }
 
@@ -1395,14 +2334,15 @@ impl Session {
         } else {
             transposed_key(key, amount)
         };
-        // The notes are intervals from the key, so they move with it; only a
-        // line whose tonic crosses into another octave changes its text.
-        let semitones: i16 = semitones_between(key, new_key);
-        let retuned: String =
-            retune_tonic_octaves(text, source, section.name(), key, new_key, semitones)?;
-        let new_source: SongSource = SongSource::read(&retuned);
-        let new_text: String =
-            set_section_key(&retuned, &new_source, section.name(), &new_key.to_string())?;
+        // The written notes move with the key, and the chords keep sounding
+        // moved by the same interval (Song Notation, section 4).
+        let new_text: String = crate::section_transpose::set_section_key_moving_notes(
+            text,
+            source,
+            self.document.song(),
+            section.name(),
+            new_key,
+        )?;
         Ok((
             new_text,
             format!(
@@ -1418,9 +2358,22 @@ impl Session {
             .entries
             .get(self.selection.entry)
             .ok_or_else(|| String::from("no entry is selected"))?;
+        // What changes: the entry's tempo in F1, else the section's own.
+        // An entry may play another tempo than its section's (its own, or
+        // the song's), so the section's step starts from the section's own
+        // tempo where it writes one, never from what the entry plays.
+        let now_milli_beats_per_minute: u64 = if self.zoom == Zoom::Form {
+            entry.milli_beats_per_minute
+        } else {
+            entry
+                .section_tempo_words
+                .as_deref()
+                .and_then(crate::composition_edits::milli_beats_per_minute_of)
+                .unwrap_or(entry.milli_beats_per_minute)
+        };
         // milli-beats/min ÷ 1000 → beats/min, then the change.
         let beats_per_minute: i64 =
-            i64::try_from(entry.milli_beats_per_minute / 1000).unwrap_or(0) + i64::from(delta);
+            i64::try_from(now_milli_beats_per_minute / 1000).unwrap_or(0) + i64::from(delta);
         if beats_per_minute < 1 {
             return Err(String::from("the tempo cannot go below 1 beat/min"));
         }
@@ -1668,6 +2621,27 @@ fn arrange_context<'a>(
     }
 }
 
+/// The bar `delta` places from `current` among `bars`, round from the last
+/// to the first and back; from a bar not among them, the first or last.
+/// `None` when there are no bars.
+pub(super) fn step_round(bars: &[usize], current: usize, delta: isize) -> Option<usize> {
+    let count: isize = isize::try_from(bars.len()).ok()?;
+    if count == 0 {
+        return None;
+    }
+    let next: usize = match bars
+        .iter()
+        .position(|bar: &usize| *bar == current)
+        .and_then(|position: usize| isize::try_from(position).ok())
+    {
+        // `rem_euclid` keeps the step round: -1 from the first is the last.
+        Some(position) => usize::try_from((position + delta).rem_euclid(count)).ok()?,
+        None if delta < 0 => bars.len() - 1,
+        None => 0,
+    };
+    bars.get(next).copied()
+}
+
 fn meter_mismatch(pattern: &RhythmPattern, meter: Option<TimeSignature>) -> String {
     let rhythm_meter: TimeSignature = pattern.time_signature();
     match meter {
@@ -1733,7 +2707,12 @@ mod tests {
         expect_done(&session);
         // The first progression is ii-V-I, over the verse's own rhythm.
         assert_eq!(symbols(&session, 1), vec!["Dm7", "G7", "CM7", "CM7"]);
-        assert!(session.document().text().contains("| I:h / | vi:q / / / |"));
+        assert!(
+            session
+                .document()
+                .text()
+                .contains("| I:h /:h | vi:q /:q /:q /:q |")
+        );
         session.handle(Command::Down);
         expect_done(&session);
         session.handle(Command::Commit);
@@ -1743,6 +2722,112 @@ mod tests {
         assert_eq!(symbols(&session, 1), vec!["Dø7", "G7", "Cm7", "Cm7"]);
         session.handle(Command::Undo);
         assert_eq!(symbols(&session, 1), vec!["C", "Am", "Dm7", "G7"]);
+    }
+
+    #[test]
+    fn a_section_of_the_sections_list_is_shown_and_edited_as_composed() {
+        const COMPOSED_VIEW: &str =
+            include_str!("../../../songs_canonical/composer/composed_view.song");
+        let document: SongDocument =
+            SongDocument::new("composed_view.song", COMPOSED_VIEW.to_string()).unwrap();
+        let libraries: Libraries =
+            Libraries::read("p.library", PROGRESSIONS, "r.library", RHYTHMS).unwrap();
+        let mut session: Session = Session::new(document, libraries);
+        let shown_key = |session: &Session| {
+            session.timeline().entries[0]
+                .key
+                .map(|key: Key| key.to_string())
+        };
+        // F1 opens on the entry, which plays the Riff in A minor.
+        assert_eq!(session.composed_section(), None);
+        assert_eq!(shown_key(&session).as_deref(), Some("A minor"));
+        // Down to the Riff's row of the sections list: the editors show it
+        // as composed, in C major.
+        let riff_row: usize = session
+            .arrange_rows()
+            .iter()
+            .position(|row: &ArrangeRow| {
+                matches!(row, ArrangeRow::Section(section) if section.section_name == "Riff")
+            })
+            .unwrap();
+        while session.arrange().row < riff_row {
+            session.handle(Command::Arrange(ArrangeKey::Down));
+        }
+        assert_eq!(session.composed_section(), Some("Riff"));
+        assert_eq!(shown_key(&session).as_deref(), Some("C major"));
+        // F3 edits it as composed: the bass a semitone up, written as it is.
+        session.handle(Command::SetMode(Mode::SectionEditor));
+        assert_eq!(session.composed_section(), Some("Riff"));
+        session.handle(Command::SelectTrack(1));
+        session.handle(Command::Move(Step::Chromatic(1)));
+        expect_done(&session);
+        assert!(
+            !session
+                .document()
+                .text()
+                .contains("line \"Bass\"  | C2:w |"),
+            "{}",
+            session.document().text()
+        );
+        assert_eq!(session.composed_section(), Some("Riff"));
+        // Ctrl+Right: the next section of the list, as composed. No entry
+        // plays the Sketch, so Play says to add one.
+        session.handle(Command::StepSection(1));
+        assert_eq!(session.composed_section(), Some("Sketch"));
+        assert_eq!(shown_key(&session).as_deref(), Some("D major"));
+        assert_eq!(
+            session.entry_to_play(false),
+            Err(String::from("Add the section to an entry to play"))
+        );
+        // Back to the Riff; Play goes to the first entry that plays it.
+        session.handle(Command::StepSection(-1));
+        assert_eq!(session.composed_section(), Some("Riff"));
+        assert_eq!(session.entry_to_play(false), Ok(0));
+        assert_eq!(session.composed_section(), None);
+        assert_eq!(shown_key(&session).as_deref(), Some("A minor"));
+        // The Section Key line shows it as composed again; a click on the
+        // form strip goes back to the entry.
+        session.handle(Command::ShowSectionAsComposed);
+        assert_eq!(session.composed_section(), Some("Riff"));
+        session.handle(Command::SelectCompositionEntry(0));
+        assert_eq!(session.composed_section(), None);
+    }
+
+    #[test]
+    fn an_edit_in_a_view_of_the_other_mode_is_refused() {
+        const OTHER_MODE_VIEW: &str =
+            include_str!("../../../songs_canonical/composer/other_mode_view.song");
+        let document: SongDocument =
+            SongDocument::new("other_mode_view.song", OTHER_MODE_VIEW.to_string()).unwrap();
+        let libraries: Libraries =
+            Libraries::read("p.library", PROGRESSIONS, "r.library", RHYTHMS).unwrap();
+        let mut session: Session = Session::new(document, libraries);
+        session.handle(Command::SetMode(Mode::SectionEditor));
+        session.handle(Command::SelectTrack(1));
+        // The second entry plays the C major Riff in A minor: the bass note
+        // a semitone up is refused, and the message says where to edit.
+        session.handle(Command::SelectEntry(1));
+        session.handle(Command::Move(Step::Chromatic(1)));
+        assert_eq!(session.document().text(), OTHER_MODE_VIEW);
+        let message: &Message = session.message().unwrap();
+        assert_eq!(message.kind, MessageKind::Problem, "{}", message.text);
+        assert!(
+            message.text.contains("composed in C major"),
+            "{}",
+            message.text
+        );
+        // The first entry plays it as composed: the same edit is written.
+        session.handle(Command::SelectEntry(0));
+        session.handle(Command::Move(Step::Chromatic(1)));
+        expect_done(&session);
+        assert!(
+            !session
+                .document()
+                .text()
+                .contains("line \"Bass\"  | C2:w |"),
+            "{}",
+            session.document().text()
+        );
     }
 
     #[test]
@@ -1758,36 +2843,37 @@ mod tests {
             session
                 .document()
                 .text()
-                .contains("line \"Bass\"  tonic_octave 2  | P1:w> | M6:q M3 M6 M3 |")
+                .contains("line \"Bass\"  | C2:w> | A2:q E2:q A2:q E2:q |")
         );
         session.handle(Command::SelectTrack(0));
         session.handle(Command::SwitchPane);
         session.handle(Command::Down);
         session.handle(Command::Commit);
         expect_done(&session);
+        let text: &str = session.document().text();
         assert!(
-            session
-                .document()
-                .text()
-                .contains("line \"Keys\"  tonic_octave 4  | I:q> / / / | vi / / / |")
+            text.contains("line \"Keys\"  | I:q> /:q /:q /:q | vi:q /:q /:q /:q |"),
+            "{text}"
         );
     }
 
     #[test]
     fn chords_move_by_degree_and_sections_by_key() {
         let mut session: Session = session();
+        assert_eq!(session.mode, Mode::ArrangeSongSections);
+        session.handle(Command::SetMode(Mode::SongHarmony));
         session.handle(Command::Move(Step::Diatonic(1)));
         expect_done(&session);
         assert_eq!(symbols(&session, 1)[0], "Dm");
         session.handle(Command::KeyBySemitones(2));
         expect_done(&session);
-        // The section moved to D major with its bass: its intervals stay,
-        // so P1, C2 before, is now D2.
+        // The section moved to D major with its bass: its written notes
+        // move with the key, so C2 is now D2.
         assert_eq!(symbols(&session, 1)[1], "Bm");
         let text: &str = session.document().text();
         assert!(text.contains("section \"Verse\"  key D major"), "{text}");
         assert!(
-            text.contains("line \"Bass\"  tonic_octave 2  | P1:h P5 | M6:q M3 M6 M3 |"),
+            text.contains("line \"Bass\"  | D2:h A2:h | B2:q F#2:q B2:q F#2:q |"),
             "{text}"
         );
         session.handle(Command::SetMode(Mode::ArrangeSongSections));
@@ -1809,35 +2895,48 @@ mod tests {
             element,
             pass_number: 1,
         };
-        // Over the I chord (C E G), C2 (P1) up one tone is E2 (M3) ...
+        // Over the I chord (C E G), C2 up one tone is E2 ...
         session.handle(select(0, 0));
         session.handle(Command::ChordTone(1));
         expect_done(&session);
-        assert!(
-            session
-                .document()
-                .text()
-                .contains("line \"Bass\"  tonic_octave 2  | M3:h P5 |")
-        );
-        // ... and G2 (P5) down two is C2 (P1), passing E2.
+        let text: &str = session.document().text();
+        assert!(text.contains("line \"Bass\"  | E2:h G2:h |"), "{text}");
+        // ... and G2 down two is C2, passing E2.
         session.handle(select(1, 0));
         session.handle(Command::ChordTone(-2));
         expect_done(&session);
-        assert!(
-            session
-                .document()
-                .text()
-                .contains("line \"Bass\"  tonic_octave 2  | M3:h P1 |")
-        );
+        let text: &str = session.document().text();
+        assert!(text.contains("line \"Bass\"  | E2:h C2:h |"), "{text}");
         // Over ii7 (D F A C), D2 (M2) up one tone is F2 (P4).
         session.handle(select(6, 2));
         session.handle(Command::ChordTone(1));
         expect_done(&session);
-        assert!(session.document().text().contains("| P4:h M6 |"));
-        // The lead plays chords, which chord tones do not move.
-        session.handle(Command::SelectTrack(0));
+        assert!(session.document().text().contains("| F2:h A2:h |"));
+        // A chord moves every note it plays: the lead's I (C E G) one tone
+        // up is E G C, its first inversion; one more, its second.
+        let lead_select = |element: usize| Command::SelectElement {
+            entry: 1,
+            bar: 0,
+            track: 0,
+            element,
+            pass_number: 1,
+        };
+        session.handle(lead_select(0));
         session.handle(Command::ChordTone(1));
-        assert_eq!(session.message().unwrap().kind, MessageKind::Problem);
+        expect_done(&session);
+        let text: &str = session.document().text();
+        assert!(
+            // The second half note is no longer the same chord: written I:h.
+            text.contains("line \"Keys\"  | I[1stInversion]:h I:h |"),
+            "{text}"
+        );
+        session.handle(Command::ChordTone(1));
+        expect_done(&session);
+        let text: &str = session.document().text();
+        assert!(
+            text.contains("line \"Keys\"  | I[2ndInversion]:h I:h |"),
+            "{text}"
+        );
     }
 
     #[test]
@@ -1856,17 +2955,14 @@ mod tests {
             element,
             pass_number: 1,
         };
-        // The bass rest on beat 3 of the C bar becomes C2 (P1), a quarter note
-        // (written `/`, the same note again).
+        // The bass rest on beat 3 of the C bar becomes C2, a quarter
+        // note, written in the rest's place.
         session.handle(select(1, 0, 1));
         session.handle(Command::ToggleRest);
         expect_done(&session);
-        assert!(
-            session
-                .document()
-                .text()
-                .contains("line \"Bass\"  tonic_octave 2  | P1:h /:q P5 |")
-        );
+        let text: &str = session.document().text();
+        // Written as an interval: the note took the rest's place, nothing else changed.
+        assert!(text.contains("line \"Bass\"  | C2:h C2:q G2:q |"), "{text}");
         // And back to a rest.
         session.handle(Command::ToggleRest);
         expect_done(&session);
@@ -1874,18 +2970,226 @@ mod tests {
             session
                 .document()
                 .text()
-                .contains("line \"Bass\"  tonic_octave 2  | P1:h r:q P5 |")
+                .contains("line \"Bass\"  | C2:h r:q G2:q |")
         );
         // The keys rest in the G bar becomes the lead's chord there, V.
         session.handle(select(0, 1, 2));
         session.handle(Command::ToggleRest);
         expect_done(&session);
+        let text: &str = session.document().text();
+        assert!(text.contains("line \"Keys\"  | I:w | V:h V:h |"), "{text}");
+    }
+
+    #[test]
+    fn bass_roots_keep_the_repeat_signs() {
+        let text: &str =
+            include_str!("../../../songs_canonical/composer/bass_roots_in_repeat.song");
+        let document: SongDocument =
+            SongDocument::new("bass_roots_in_repeat.song", text.to_string()).unwrap();
+        let libraries: Libraries =
+            Libraries::read("p.library", PROGRESSIONS, "r.library", RHYTHMS).unwrap();
+        let mut session: Session = Session::new(document, libraries);
+        session.handle(Command::SetMode(Mode::SectionEditor));
+        // The bass's first note in bar 2, the first bar inside the repeat
+        // signs, in each section's entry.
+        let bar_two = |entry: usize| Command::SelectElement {
+            entry,
+            bar: 1,
+            track: 1,
+            element: 0,
+            pass_number: 1,
+        };
+        // "Composed": bar 2 keeps its rhythm and plays the roots of V and
+        // V7; every sign and every other bar stays as written.
+        session.handle(bar_two(0));
+        session.handle(Command::BassFromRoots);
+        expect_done(&session);
+        let text: &str = session.document().text();
         assert!(
-            session
-                .document()
-                .text()
-                .contains("line \"Keys\"  tonic_octave 4  | I:w | V:h / |")
+            text.contains(
+                "line \"Bass\"  | C2:q.>> C2:e r:h |%2 G2:q G2:q G2:q G2:q | C3:q E3:q E3:q \
+                 E3:q %|% C3:q> C3:q E3:q> E3:e E3:e %|"
+            ),
+            "{text}"
         );
+        // "Rests": bar 2 takes the rhythm of the chord changes; the signs
+        // stay.
+        session.handle(bar_two(1));
+        session.handle(Command::BassFromRoots);
+        expect_done(&session);
+        let text: &str = session.document().text();
+        assert!(
+            text.contains("line \"Bass\"  | r:w |%2 G2:h G2:h | r:w %|% r:w %|"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn b_slash_writes_bars_again_and_r_writes_them_out() {
+        let text: &str = include_str!("../../../songs_canonical/composer/bar_again_edit.song");
+        let document: SongDocument =
+            SongDocument::new("bar_again_edit.song", text.to_string()).unwrap();
+        let libraries: Libraries =
+            Libraries::read("p.library", PROGRESSIONS, "r.library", RHYTHMS).unwrap();
+        let mut session: Session = Session::new(document, libraries);
+        session.handle(Command::SetMode(Mode::SectionEditor));
+        let select = |track: usize, bar: usize, element: usize| Command::SelectElement {
+            entry: 0,
+            bar,
+            track,
+            element,
+            pass_number: 1,
+        };
+        // Keys bar 2 plays bar 1 again; bar 3's `/` repeated V, so it is
+        // written out to keep playing V.
+        session.handle(select(0, 1, 1));
+        session.handle(Command::BarAgain);
+        expect_done(&session);
+        let text: &str = session.document().text();
+        assert!(
+            text.contains("line \"Keys\"  | I:w | % | V:w | IV:w |"),
+            "{text}"
+        );
+        // Bar 1 has no bar before it.
+        let before: String = session.document().text().to_string();
+        session.handle(select(0, 0, 0));
+        session.handle(Command::BarAgain);
+        let message: &Message = session.message().unwrap();
+        assert_eq!(message.kind, MessageKind::Problem);
+        assert!(
+            message.text.contains("% has no bar before it here"),
+            "{}",
+            message.text
+        );
+        assert_eq!(session.document().text(), before);
+        // Bass bar 2 plays bar 1 again, and is one place to step over.
+        session.handle(select(1, 1, 2));
+        session.handle(Command::BarAgain);
+        expect_done(&session);
+        let text: &str = session.document().text();
+        assert!(
+            text.contains("line \"Bass\"  | C2:h G2:h | % | G2:w | F2:w |"),
+            "{text}"
+        );
+        session.handle(Command::Right);
+        assert_eq!(session.selection.first_bar, 2);
+        // A note edit on the `%` bar is refused.
+        session.handle(select(1, 1, 2));
+        session.handle(Command::Move(Step::Diatonic(1)));
+        let message: &Message = session.message().unwrap();
+        assert_eq!(message.kind, MessageKind::Problem);
+        assert!(
+            message
+                .text
+                .contains("Bar 2 plays the bar before. Press R to write it out."),
+            "{}",
+            message.text
+        );
+        // Bar 1 edited: bar 2 follows it.
+        session.handle(select(1, 0, 0));
+        session.handle(Command::Move(Step::Diatonic(1)));
+        expect_done(&session);
+        let text: &str = session.document().text();
+        assert!(
+            text.contains("line \"Bass\"  | D2:h G2:h | % | G2:w | F2:w |"),
+            "{text}"
+        );
+        let bass: Vec<(usize, u64, Vec<String>)> = played(&session, 0, 1);
+        assert_eq!(bass[2], (1, 0, vec![String::from("D2")]));
+        // R on the `%` bar writes it out.
+        session.handle(select(1, 1, 2));
+        session.handle(Command::ToggleRest);
+        expect_done(&session);
+        let text: &str = session.document().text();
+        assert!(
+            text.contains("line \"Bass\"  | D2:h G2:h | D2:h G2:h | G2:w | F2:w |"),
+            "{text}"
+        );
+        // A bar of rests inserted before the keys' `%` bar: the `%` now
+        // plays the rests, the bar before it.
+        session.handle(select(0, 1, 1));
+        session.handle(Command::InsertBar(BarInsertPlace::Beside { after: false }));
+        expect_done(&session);
+        let text: &str = session.document().text();
+        assert!(
+            text.contains("line \"Keys\"  | I:w | r:w | % | V:w | IV:w |"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn library_and_conversion_keep_the_repeat_signs() {
+        let new_session = || -> Session {
+            let text: &str =
+                include_str!("../../../songs_canonical/composer/library_in_repeat.song");
+            let document: SongDocument =
+                SongDocument::new("library_in_repeat.song", text.to_string()).unwrap();
+            let libraries: Libraries =
+                Libraries::read("p.library", PROGRESSIONS, "r.library", RHYTHMS).unwrap();
+            let mut session: Session = Session::new(document, libraries);
+            session.handle(Command::SetMode(Mode::SectionEditor));
+            session
+        };
+        let select = |track: usize, bar: usize| Command::SelectElement {
+            entry: 0,
+            bar,
+            track,
+            element: 0,
+            pass_number: 1,
+        };
+        // The whole-note pulse on the bass's bar 2: it plays the bar's first
+        // note, G2, and every sign stays.
+        let mut session: Session = new_session();
+        session.handle(select(1, 1));
+        session.handle(Command::SwitchPane);
+        session.handle(Command::Commit);
+        expect_done(&session);
+        let text: &str = session.document().text();
+        assert!(
+            text.contains("line \"Bass\"  | C2:h G2:h |%2 G2:w> | A2:w %|% F2:h C3:h %|"),
+            "{text}"
+        );
+        // The first progression (ii-V-I) on the keys' bar 3: ii7 in the
+        // bar's own rhythm.
+        let mut session: Session = new_session();
+        session.handle(select(0, 2));
+        session.handle(Command::SetTab(LibraryTab::Progressions));
+        session.handle(Command::SwitchPane);
+        session.handle(Command::Commit);
+        expect_done(&session);
+        let text: &str = session.document().text();
+        assert!(
+            text.contains("line \"Keys\"  | I:w |%2 V:h V7:h | ii7:w %|% IV:w %|"),
+            "{text}"
+        );
+        // The bass made sampled: its source takes the same signs; and back.
+        let mut session: Session = new_session();
+        session.handle(Command::SelectTrack(1));
+        session.handle(Command::ConvertLineForm);
+        session.handle(Command::ConvertLineForm);
+        expect_done(&session);
+        let text: &str = session.document().text();
+        assert!(
+            text.contains(
+                "line \"Bass\"  sample_source  | C2 G2 |%2 G2 B2 D3 B2 | A2 %|% F2 C3 %|"
+            ),
+            "{text}"
+        );
+        assert!(
+            text.contains("line \"Bass\"  | ?:h ?:h |%2 ?:q ?:q ?:q ?:q | ?:w %|% ?:h ?:h %|"),
+            "{text}"
+        );
+        session.handle(Command::ConvertLineForm);
+        session.handle(Command::ConvertLineForm);
+        expect_done(&session);
+        let text: &str = session.document().text();
+        assert!(
+            text.contains(
+                "line \"Bass\"  | C2:h G2:h |%2 G2:q B2:q D3:q B2:q | A2:w %|% F2:h C3:h %|"
+            ),
+            "{text}"
+        );
+        assert!(!text.contains("sample_source"), "{text}");
     }
 
     #[test]
@@ -1950,12 +3254,14 @@ mod tests {
         let text: &str = session.document().text();
         assert!(
             text.contains(
-                "line \"Bass\"  tonic_octave 2  sample_source  | P1 P5 | M6 M3 M6 M3 | M2 M6 | P5 M2 P5 M7 |"
+                "line \"Bass\"  sample_source  | C2 G2 | A2 E2 A2 E2 | D2 A2 | G2 D2 G2 B2 |"
             ),
             "{text}"
         );
         assert!(
-            text.contains("line \"Bass\"  | :h :h | :q :q :q :q | :h :h | :q :q :q :q |"),
+            text.contains(
+                "line \"Bass\"  | ?:h ?:h | ?:q ?:q ?:q ?:q | ?:h ?:h | ?:q ?:q ?:q ?:q |"
+            ),
             "{text}"
         );
         assert_eq!(played(&session, 1, 1), before);
@@ -1999,7 +3305,7 @@ mod tests {
         // not the lead's root (C2) four times.
         let text: &str = session.document().text();
         assert!(
-            text.contains("line \"Bass\"  tonic_octave 2  | P1:q> / P5 / |"),
+            text.contains("line \"Bass\"  | C2:q> C2:q G2:q G2:q |"),
             "{text}"
         );
     }
@@ -2018,7 +3324,7 @@ mod tests {
             session
                 .document()
                 .text()
-                .contains("line \"Keys\"  tonic_octave 4  sample_source  | ii7 | V7 |")
+                .contains("line \"Keys\"  sample_source  | ii7 | V7 |")
         );
     }
 
@@ -2067,7 +3373,7 @@ mod arrange_tests {
     /// song file's reader then plays as the text player would.
     #[test]
     fn f1_edits_write_the_song_composition() {
-        use ArrangeKey::{Backspace, Delete, Down, End, Enter, Left, NewSection, Plus, Right, Up};
+        use ArrangeKey::{Delete, Down, End, Enter, Left, NewSection, Plus, Right, Up};
         let document: SongDocument =
             SongDocument::new("arrange_song.song", ARRANGE.to_string()).unwrap();
         let libraries: Libraries = Libraries::read(
@@ -2079,25 +3385,27 @@ mod arrange_tests {
         .unwrap();
         let mut session: Session = Session::new(document, libraries);
         session.handle(Command::SetMode(Mode::ArrangeSongSections));
+        // The start's key: G major, → D major along the major row.
         press(&mut session, &[Right, Plus, Up, Enter, Right, Enter]);
         press(&mut session, &[Down, Down, Delete]);
-        press(
-            &mut session,
-            &[Right, Right, Enter, Backspace, Backspace, Backspace],
-        );
+        // The Riff's tempo dialog: ↓ to Entry Tempo, type 112.5; ↑ to Plays,
+        // ← ← to `entry`, Space; ↓ ↓ ↓ to Accept, Enter.
+        press(&mut session, &[Right, Right, Enter, Down]);
         session.type_text("112.5");
+        press(&mut session, &[Up, Left, Left]);
+        session.type_text(" ");
+        press(&mut session, &[Down, Down, Down, Enter]);
         press(
             &mut session,
-            &[
-                Enter, Down, Plus, Down, Down, Left, Left, Left, Left, Enter, End,
-            ],
+            &[Down, Plus, Down, Down, Left, Left, Left, Left, Enter, End],
         );
         session.type_text(" B");
         press(&mut session, &[Enter, NewSection]);
         session.type_text("Outro");
         press(&mut session, &[Down]);
         session.type_text("-");
-        press(&mut session, &[Down, Right, Down]);
+        // The key: Enter opens the key grid on E major, → B major, Enter.
+        press(&mut session, &[Down, Down, Down, Enter, Right, Enter, Down]);
         session.type_text("80");
         press(&mut session, &[Enter]);
         assert_eq!(
@@ -2111,8 +3419,8 @@ mod arrange_tests {
     }
 
     #[test]
-    fn f1_asks_for_a_section_of_its_own_for_a_key_of_the_other_mode() {
-        use ArrangeKey::{Down, Enter, Right, Up};
+    fn f1_takes_a_key_of_the_other_mode_with_no_copy() {
+        use ArrangeKey::{Down, Enter, KeyDialog, Left, Right, Up};
         let document: SongDocument =
             SongDocument::new("arrange_song.song", ARRANGE.to_string()).unwrap();
         let libraries: Libraries = Libraries::read(
@@ -2125,23 +3433,66 @@ mod arrange_tests {
         let mut session: Session = Session::new(document, libraries);
         session.handle(Command::SetMode(Mode::ArrangeSongSections));
         // The Riff entry's key (its own A major), turned to its relative
-        // minor, F# minor: the Riff is in G major, so the entry needs a
-        // section of its own.
-        press(&mut session, &[Down, Right, Right, Enter, Up]);
-        session.handle(Command::Arrange(Enter));
-        assert!(matches!(
-            session.arrange().dialog,
-            Some(ArrangeDialog::OtherModeSection { .. })
-        ));
-        assert_eq!(session.document().text(), ARRANGE, "nothing written yet");
-        press(&mut session, &[Enter]);
-        let text: &str = session.document().text();
-        assert!(text.contains("  \"Riff (F# minor)\"\n"), "{text}");
-        assert!(
-            text.contains("section \"Riff (F# minor)\"  key F# minor"),
-            "{text}"
+        // minor, F# minor. The Riff is in G major; the entry plays the one
+        // section in F# minor, with no copy (Song Notation, section 5).
+        // Enter opens the key dialog; ↓ to Entry Key, Enter opens the grid;
+        // ↓ is F# minor, below A major; Enter puts it on the line; ↓ ↓ to
+        // Accept, Enter: written, and the dialog closes.
+        press(
+            &mut session,
+            &[
+                Down, Right, Right, Enter, Down, Enter, Down, Enter, Down, Down, Enter,
+            ],
         );
+        assert!(session.arrange().dialog.is_none());
+        let text: &str = session.document().text();
+        assert!(text.contains("  \"Riff\"  key F# minor\n"), "{text}");
         assert!(text.contains("section \"Riff\"  key G major"), "{text}");
+        assert!(!text.contains("(F# minor)"), "no copy: {text}");
+        session.handle(Command::Undo);
+        assert_eq!(session.document().text(), ARRANGE);
+        // In one visit: the entry's key A major ← D major ↓ B minor, and
+        // the Section Key G major → D major (its grid stays in major). One
+        // Accept writes both, as one step to undo.
+        press(
+            &mut session,
+            &[
+                KeyDialog, Down, Enter, Left, Down, Enter, Down, Enter, Right, Enter, Down, Enter,
+            ],
+        );
+        assert!(session.arrange().dialog.is_none());
+        let text: String = session.document().text().to_string();
+        assert!(text.contains("section \"Riff\"  key D major"), "{text}");
+        assert!(text.contains("  \"Riff\"  key B minor\n"), "{text}");
+        session.handle(Command::Undo);
+        assert_eq!(session.document().text(), ARRANGE, "one step to undo");
+        // The Section Key in the other mode: the Intro's G major ↓ E minor
+        // shows on its line; Accept moves the Intro itself to E minor, its
+        // chords to E minor's on the same degrees.
+        press(
+            &mut session,
+            &[Up, KeyDialog, Down, Down, Enter, Down, Enter],
+        );
+        assert_eq!(entry_key_dialog(&session).section_key, Some(key("E minor")));
+        press(&mut session, &[Down, Enter]);
+        assert!(session.arrange().dialog.is_none());
+        let text: String = session.document().text().to_string();
+        assert!(text.contains("section \"Intro\"  key E minor"), "{text}");
+        assert!(text.contains("  \"Intro\"  repeat 2\n"), "{text}");
+        assert!(text.contains("line \"Keys\"  | i"), "{text}");
+        session.handle(Command::Undo);
+        assert_eq!(session.document().text(), ARRANGE);
+        // The Riff entry plays its own A major; its Section Key G major ↓ E
+        // minor: Accept moves the Riff to E minor, and the entry still
+        // plays A major, the one section moved to it.
+        press(
+            &mut session,
+            &[Down, KeyDialog, Down, Down, Enter, Down, Enter, Down, Enter],
+        );
+        assert!(session.arrange().dialog.is_none());
+        let text: String = session.document().text().to_string();
+        assert!(text.contains("section \"Riff\"  key E minor"), "{text}");
+        assert!(text.contains("  \"Riff\"  key A major\n"), "{text}");
     }
 
     #[test]
@@ -2158,11 +3509,9 @@ mod arrange_tests {
         .unwrap();
         let mut session: Session = Session::new(document, libraries);
         session.handle(Command::SetMode(Mode::ArrangeSongSections));
-        // The Bridge entry, the last row: its section's settings, as written.
-        press(
-            &mut session,
-            &[Down, Down, Down, Down, Down, SectionSettings],
-        );
+        // The Bridge entry, row 5 (the sections list follows): its
+        // section's settings, as written.
+        press(&mut session, &[Down, Down, Down, Down, SectionSettings]);
         let Some(ArrangeDialog::NewSection(form)) = &session.arrange().dialog else {
             panic!("no settings form: {:?}", session.arrange().dialog);
         };
@@ -2170,7 +3519,10 @@ mod arrange_tests {
         assert_eq!(form.tempo.text(), "90");
         assert!(form.editing.is_some());
         // Down to the tempo, typed again.
-        press(&mut session, &[Down, Down, Down, Backspace, Backspace]);
+        press(
+            &mut session,
+            &[Down, Down, Down, Down, Backspace, Backspace],
+        );
         session.type_text("72.5");
         press(&mut session, &[Enter]);
         let text: &str = session.document().text();
@@ -2187,6 +3539,532 @@ mod arrange_tests {
         press(&mut session, &[Enter]);
         let text: &str = session.document().text();
         assert!(!text.contains("Bridge"), "{text}");
+    }
+
+    fn arrange_session() -> Session {
+        let document: SongDocument =
+            SongDocument::new("arrange_song.song", ARRANGE.to_string()).unwrap();
+        let libraries: Libraries = Libraries::read(
+            "p.library",
+            include_str!("../../../songs_canonical/composer/composer_progressions.library"),
+            "r.library",
+            include_str!("../../../songs_canonical/composer/composer_rhythms.library"),
+        )
+        .unwrap();
+        let mut session: Session = Session::new(document, libraries);
+        session.handle(Command::SetMode(Mode::ArrangeSongSections));
+        session
+    }
+
+    /// Selects F1's row by a click on its name, which opens nothing.
+    fn select_row(session: &mut Session, row: usize) {
+        use crate::arrange_editor::ArrangeTarget;
+        use crate::arrangement::ArrangeColumn;
+        session.handle(Command::ArrangeClick {
+            target: ArrangeTarget::Cell {
+                row,
+                column: ArrangeColumn::Name,
+            },
+            double: false,
+        });
+        assert!(session.arrange().dialog.is_none());
+    }
+
+    /// The open entry tempo dialog.
+    fn entry_tempo_dialog(session: &Session) -> crate::arrange_editor::EntryTempoDialog {
+        match &session.arrange().dialog {
+            Some(ArrangeDialog::EntryTempo(dialog)) => dialog.clone(),
+            other => panic!("no entry tempo dialog open: {other:?}"),
+        }
+    }
+
+    /// The open entry key dialog.
+    fn entry_key_dialog(session: &Session) -> crate::arrange_editor::EntryKeyDialog {
+        match &session.arrange().dialog {
+            Some(ArrangeDialog::EntryKey(dialog)) => dialog.clone(),
+            other => panic!("no entry key dialog open: {other:?}"),
+        }
+    }
+
+    fn key(words: &str) -> Key {
+        crate::arrange_editor::key_from_words(words).unwrap()
+    }
+
+    #[test]
+    fn t_and_k_on_an_entry_offer_its_choices_and_s_in_f3_opens_the_settings() {
+        use crate::arrange_editor::{KeyPlays, TempoPlays};
+        use ArrangeKey::{Down, Enter, Escape, KeyDialog, Left, TempoDialog};
+        let mut session: Session = arrange_session();
+        // The Bridge entry, the last row: T opens its tempo dialog; it
+        // plays the current song tempo, 120 beats/min from the change line
+        // above; its section's own tempo is 90.
+        // Rows: 0 start, 1 Intro, 2 Riff, 3 change line, 4 Riff, 5 Bridge,
+        // then the sections list.
+        let bridge: usize = 5;
+        select_row(&mut session, bridge);
+        press(&mut session, &[TempoDialog]);
+        let dialog = entry_tempo_dialog(&session);
+        assert_eq!(dialog.plays, TempoPlays::CurrentSongTempo);
+        assert_eq!(dialog.section_tempo.text(), "90");
+        assert_eq!(dialog.current_song_tempo.as_deref(), Some("120 beats/min"));
+        // ← to `section`, Space selects it; ↓ ↓ ↓ to Accept, Enter.
+        press(&mut session, &[Left]);
+        session.type_text(" ");
+        press(&mut session, &[Down, Down, Down, Enter]);
+        let text: &str = session.document().text();
+        assert!(
+            text.contains("  \"Bridge\"  use_section_tempo_default\n"),
+            "{text}"
+        );
+        assert_eq!(
+            session
+                .timeline()
+                .entries
+                .last()
+                .map(|entry| entry.milli_beats_per_minute),
+            Some(90_000)
+        );
+        // K: the Bridge plays the current song key, E major from the change
+        // line above; its section is in C major. ← to `section`, Enter.
+        press(&mut session, &[KeyDialog]);
+        let dialog = entry_key_dialog(&session);
+        assert_eq!(dialog.plays, KeyPlays::CurrentSongKey);
+        assert_eq!(dialog.section_key, Some(key("C major")));
+        assert_eq!(dialog.current_song_key, Some(key("E major")));
+        // ← moves to the `section` radio button, selecting nothing; Space
+        // selects it. Then ↓ past Entry Key and Section Key to Accept,
+        // Enter.
+        press(&mut session, &[Left]);
+        assert_eq!(entry_key_dialog(&session).plays, KeyPlays::CurrentSongKey);
+        session.type_text(" ");
+        assert_eq!(entry_key_dialog(&session).plays, KeyPlays::Section);
+        press(&mut session, &[Down, Down, Down, Enter]);
+        let text: &str = session.document().text();
+        assert!(
+            text.contains("  \"Bridge\"  use_section_key_default  use_section_tempo_default\n"),
+            "{text}"
+        );
+        assert!(session.arrange().dialog.is_none());
+        // The Intro's section has no tempo of its own: ← from
+        // `current_song_tempo` passes `section` by.
+        select_row(&mut session, 1);
+        press(&mut session, &[TempoDialog, Left]);
+        assert_eq!(entry_tempo_dialog(&session).plays_cursor, TempoPlays::Entry);
+        press(&mut session, &[Escape]);
+        // S in F3 opens the settings form in F1; Esc comes back to F3.
+        session.handle(Command::SetMode(Mode::SectionEditor));
+        session.handle(Command::AskSectionSettings);
+        assert_eq!(session.mode, Mode::ArrangeSongSections);
+        assert!(matches!(
+            session.arrange().dialog,
+            Some(ArrangeDialog::NewSection(_))
+        ));
+        press(&mut session, &[Escape]);
+        assert_eq!(session.mode, Mode::SectionEditor);
+    }
+
+    #[test]
+    fn t_on_an_entry_sets_its_tempo_and_its_sections() {
+        use crate::arrange_editor::{EntryTempoRow, TempoPlays};
+        use ArrangeKey::{Backspace, Down, Enter, Escape, Left, Right, TempoDialog, Up};
+        let mut session: Session = arrange_session();
+        // Rows: 0 start, 1 Intro, 2 Riff (key A major), 3 change line,
+        // 4 Riff, 5 Bridge. The first Riff writes no tempo, and its section
+        // has none.
+        select_row(&mut session, 2);
+        press(&mut session, &[TempoDialog]);
+        let dialog = entry_tempo_dialog(&session);
+        assert_eq!(dialog.plays, TempoPlays::CurrentSongTempo);
+        assert_eq!(dialog.entry_tempo.text(), "");
+        assert_eq!(dialog.section_tempo.text(), "");
+        // ↓ to Entry Tempo, type 132; ↑ to Plays, ← ← to `entry`, Space;
+        // ↓ ↓ to Section Tempo, type 110; ↓ to Accept, Enter.
+        press(&mut session, &[Down]);
+        session.type_text("132");
+        press(&mut session, &[Up, Left, Left]);
+        session.type_text(" ");
+        assert_eq!(entry_tempo_dialog(&session).plays, TempoPlays::Entry);
+        press(&mut session, &[Down, Down]);
+        session.type_text("110");
+        press(&mut session, &[Down]);
+        assert_eq!(entry_tempo_dialog(&session).focus, EntryTempoRow::Accept);
+        // Nothing is written before Accept.
+        assert_eq!(session.document().text(), ARRANGE);
+        press(&mut session, &[Enter]);
+        let text: String = session.document().text().to_string();
+        assert!(
+            text.contains("  \"Riff\"  key A major  tempo 132 beats/min\n"),
+            "{text}"
+        );
+        assert!(
+            text.contains("section \"Riff\"  key G major\n  meter 4/4  tempo 110 beats/min\n"),
+            "{text}"
+        );
+        assert!(session.arrange().dialog.is_none());
+        session.handle(Command::Undo);
+        assert_eq!(session.document().text(), ARRANGE, "one step to undo");
+        // `entry` with no Entry Tempo: Accept asks for one.
+        select_row(&mut session, 1);
+        press(&mut session, &[TempoDialog, Left, Left]);
+        session.type_text(" ");
+        press(&mut session, &[Down, Down, Down]);
+        session.handle(Command::Arrange(Enter));
+        assert_eq!(
+            session.message().map(|message| message.text.as_str()),
+            Some("Type Entry Tempo.")
+        );
+        assert!(session.arrange().dialog.is_some());
+        session.handle(Command::Arrange(Escape));
+        // The Bridge's Section Tempo emptied: the section has no tempo of
+        // its own. ← → move between Accept and Cancel.
+        select_row(&mut session, 5);
+        // (The message above stays up until the next write.)
+        for moved in [TempoDialog, Down, Down, Backspace, Backspace, Down, Right] {
+            session.handle(Command::Arrange(moved));
+        }
+        assert_eq!(entry_tempo_dialog(&session).focus, EntryTempoRow::Cancel);
+        session.handle(Command::Arrange(Left));
+        press(&mut session, &[Enter]);
+        let text: String = session.document().text().to_string();
+        assert!(
+            text.contains("section \"Bridge\"\n  meter 3/4  key C major\n"),
+            "{text}"
+        );
+        // Cancel and Esc write nothing.
+        let before: String = text;
+        press(&mut session, &[TempoDialog, Down]);
+        session.type_text("50");
+        press(&mut session, &[Escape]);
+        assert_eq!(session.document().text(), before, "nothing written");
+    }
+
+    #[test]
+    fn k_on_an_entry_sets_what_it_plays_and_its_section_key() {
+        use crate::arrange_editor::{EntryKeyRow, KeyPlays};
+        use ArrangeKey::{Down, Enter, Escape, KeyDialog, Left, Right, Up};
+        let mut session: Session = arrange_session();
+        // Rows: 0 start, 1 Intro, 2 Riff (key A major), 3 change line,
+        // 4 Riff, 5 Bridge. The first Riff plays its own A major; its
+        // section is in G major; with no key line above, the current song
+        // key is the section's.
+        select_row(&mut session, 2);
+        press(&mut session, &[KeyDialog]);
+        let dialog = entry_key_dialog(&session);
+        assert_eq!(dialog.plays, KeyPlays::Entry);
+        assert_eq!(dialog.entry_key, Some(key("A major")));
+        assert_eq!(dialog.section_key, Some(key("G major")));
+        assert_eq!(dialog.current_song_key, Some(key("G major")));
+        // ↓ to Entry Key, Enter opens the grid on A major; ↓ F# minor, ↑
+        // back to A major (↑ again stays), → E major; Enter puts it on the
+        // line. Nothing is written yet.
+        press(&mut session, &[Down, Enter, Down, Up, Up, Right, Enter]);
+        let dialog = entry_key_dialog(&session);
+        assert_eq!(dialog.focus, EntryKeyRow::EntryKey);
+        assert_eq!(dialog.entry_key, Some(key("E major")));
+        assert_eq!(dialog.grid, None);
+        // ↓ to the Section Key: its grid stays in major, G → D. Esc first
+        // goes back to the line with nothing taken.
+        press(&mut session, &[Down, Enter, Right, Escape]);
+        assert_eq!(entry_key_dialog(&session).section_key, Some(key("G major")));
+        press(&mut session, &[Enter, Right, Enter]);
+        let dialog = entry_key_dialog(&session);
+        assert_eq!(dialog.focus, EntryKeyRow::SectionKey);
+        assert_eq!(dialog.section_key, Some(key("D major")));
+        assert_eq!(session.document().text(), ARRANGE, "nothing written yet");
+        // ↓ to Accept, Enter: both written as one step, the section's
+        // notes moved with its key, down a fourth.
+        session.handle(Command::Arrange(Down));
+        assert_eq!(entry_key_dialog(&session).focus, EntryKeyRow::Accept);
+        press(&mut session, &[Enter]);
+        let text: String = session.document().text().to_string();
+        assert!(text.contains("  \"Riff\"  key E major\n"), "{text}");
+        assert!(text.contains("section \"Riff\"  key D major\n"), "{text}");
+        assert!(
+            text.contains("  line \"Bass\"  | D2:h G1:h | A1:w |\n"),
+            "{text}"
+        );
+        assert!(session.arrange().dialog.is_none());
+        session.handle(Command::Undo);
+        assert_eq!(session.document().text(), ARRANGE, "one step to undo");
+        // Cancel, and Esc, write nothing: → → to `current_song_key`, then
+        // ↓ ↓ ↓ ↓ to Cancel.
+        press(
+            &mut session,
+            &[KeyDialog, Right, Right, Down, Down, Down, Down],
+        );
+        assert_eq!(entry_key_dialog(&session).focus, EntryKeyRow::Cancel);
+        // ← and → move between Cancel and Accept, side by side.
+        press(&mut session, &[Left]);
+        assert_eq!(entry_key_dialog(&session).focus, EntryKeyRow::Accept);
+        press(&mut session, &[Right]);
+        assert_eq!(entry_key_dialog(&session).focus, EntryKeyRow::Cancel);
+        press(&mut session, &[Enter]);
+        assert!(session.arrange().dialog.is_none());
+        press(&mut session, &[KeyDialog, Right, Right, Escape]);
+        assert!(session.arrange().dialog.is_none());
+        assert_eq!(session.document().text(), ARRANGE, "nothing written");
+        // Accepted, `current_song_key` (→ → to it, Space selects it): the
+        // entry's own key goes, `use_song_key` is written, and the Riff
+        // plays the song's starting key, G major (no key line is above it).
+        press(&mut session, &[KeyDialog, Right, Right]);
+        session.type_text(" ");
+        press(&mut session, &[Down, Down, Down]);
+        let dialog = entry_key_dialog(&session);
+        assert_eq!(dialog.plays, KeyPlays::CurrentSongKey);
+        assert_eq!(dialog.current_song_key, Some(key("G major")));
+        press(&mut session, &[Enter]);
+        assert!(
+            session
+                .document()
+                .text()
+                .contains("  \"Intro\"  repeat 2\n  \"Riff\"  use_song_key\n"),
+            "{}",
+            session.document().text()
+        );
+        assert_eq!(
+            session.timeline().entries[1].key.map(|key| key.to_string()),
+            Some(String::from("G major"))
+        );
+        // Up from Plays stays there; the Entry Key is none selected.
+        press(&mut session, &[KeyDialog, Up]);
+        let dialog = entry_key_dialog(&session);
+        assert_eq!(dialog.grid, None);
+        assert_eq!(dialog.entry_key, None, "None selected");
+        // `entry` selected with no entry key: Accept asks for one.
+        press(&mut session, &[Left, Left]);
+        session.type_text(" ");
+        press(&mut session, &[Down, Down, Down]);
+        assert_eq!(entry_key_dialog(&session).plays, KeyPlays::Entry);
+        session.handle(Command::Arrange(Enter));
+        assert_eq!(
+            session.message().map(|message| message.text.as_str()),
+            Some("Select Entry Key.")
+        );
+        assert!(session.arrange().dialog.is_some());
+        session.handle(Command::Arrange(Escape));
+    }
+
+    #[test]
+    fn a_new_section_starts_with_the_empty_bars_asked_for() {
+        use ArrangeKey::{Backspace, Down, Enter, NewSection};
+        let mut session: Session = arrange_session();
+        // N on the Bridge entry: a name, ↓ past the meter and the meters in
+        // turn to Bars, 4 for 1, Enter: the section is written with four
+        // bars of rest in 4/4.
+        select_row(&mut session, 5);
+        press(&mut session, &[NewSection]);
+        session.type_text("Outro");
+        press(&mut session, &[Down, Down, Down, Backspace]);
+        session.type_text("4");
+        press(&mut session, &[Enter]);
+        let text: &str = session.document().text();
+        assert!(
+            text.contains("  line \"Keys\"  | r:w | r:w | r:w | r:w |"),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn a_new_section_takes_a_meter_pattern() {
+        use ArrangeKey::{Backspace, Down, Enter, NewSection};
+        let mut session: Session = arrange_session();
+        // 4/4, then 3/4 typed in turn, three bars: the bars alternate.
+        select_row(&mut session, 5);
+        press(&mut session, &[NewSection]);
+        session.type_text("Waltz");
+        press(&mut session, &[Down, Down]);
+        session.type_text("3/4");
+        press(&mut session, &[Down, Backspace]);
+        session.type_text("3");
+        press(&mut session, &[Enter]);
+        let text: &str = session.document().text();
+        assert!(text.contains("  meter 4/4 3/4  key"), "{text}");
+        assert!(
+            text.contains("  line \"Keys\"  | r:w | r:h. | r:w |"),
+            "{text}"
+        );
+        // A word that is not a meter is refused, and the form stays open.
+        select_row(&mut session, 5);
+        press(&mut session, &[NewSection]);
+        session.type_text("Odd");
+        press(&mut session, &[Down, Down]);
+        session.type_text("3");
+        session.handle(Command::Arrange(Enter));
+        assert!(session.arrange().dialog.is_some());
+        assert!(!session.document().text().contains("Odd"));
+    }
+
+    #[test]
+    fn the_sections_list_follows_the_composition() {
+        use crate::arrange_editor::{ArrangeTarget, FormField, KeyChoice};
+        use crate::arrangement::{ArrangeColumn, ArrangeRow};
+        use ArrangeKey::{
+            AddEntry, Delete, DeleteSection, Down, Enter, Escape, KeyDialog, Left, Right,
+            SectionSettings, Up,
+        };
+        let mut session: Session = arrange_session();
+        // Rows: 0 start, 1 Intro, 2 Riff, 3 change line, 4 Riff, 5 Bridge;
+        // then the sections: 6 Intro, 7 Riff, 8 Bridge.
+        let rows: Vec<ArrangeRow> = session.arrange_rows();
+        let ArrangeRow::Section(riff) = &rows[7] else {
+            panic!("row 7 is not a section: {:?}", rows[7]);
+        };
+        assert_eq!(riff.section_name, "Riff");
+        assert_eq!(riff.key_words.as_deref(), Some("G major"));
+        assert_eq!(riff.entry_count, 2);
+        assert_eq!(riff.bar_count, Some(2));
+        // Enter on a section's Key opens its settings form on the key; K
+        // does the same; S opens it on the name.
+        session.handle(Command::ArrangeClick {
+            target: ArrangeTarget::Cell {
+                row: 7,
+                column: ArrangeColumn::Key,
+            },
+            double: false,
+        });
+        let form_field = |session: &Session| match &session.arrange().dialog {
+            Some(ArrangeDialog::NewSection(form)) => form.field,
+            other => panic!("no settings form: {other:?}"),
+        };
+        assert_eq!(form_field(&session), FormField::Key);
+        press(&mut session, &[Escape, KeyDialog]);
+        assert_eq!(form_field(&session), FormField::Key);
+        press(&mut session, &[Escape, SectionSettings]);
+        assert_eq!(form_field(&session), FormField::Name);
+        // ↓ reaches Accept, then Cancel; ← back to Accept.
+        press(&mut session, &[Down, Down, Down, Down, Down, Down]);
+        assert_eq!(form_field(&session), FormField::Accept);
+        press(&mut session, &[Down]);
+        assert_eq!(form_field(&session), FormField::Cancel);
+        press(&mut session, &[Left]);
+        assert_eq!(form_field(&session), FormField::Accept);
+        // The Key field opens the key grid: G major ↓ E minor, Enter puts it
+        // in the field; Esc then closes the form with nothing written.
+        press(&mut session, &[Up, Up, Up, Enter, Down, Enter]);
+        match &session.arrange().dialog {
+            Some(ArrangeDialog::NewSection(form)) => {
+                assert_eq!(form.key.map(KeyChoice::key), Some(key("E minor")));
+                assert_eq!(form.grid, None);
+            }
+            other => panic!("no settings form: {other:?}"),
+        }
+        press(&mut session, &[Escape]);
+        assert_eq!(session.document().text(), ARRANGE, "nothing written");
+        // E from the list adds the entry at the end of the song.
+        press(&mut session, &[AddEntry, Down, Enter]);
+        let text: String = session.document().text().to_string();
+        assert!(
+            text.contains("  \"Bridge\"\n  \"Intro\"\nsong_composition_close"),
+            "{text}"
+        );
+        session.handle(Command::Undo);
+        // Delete on a section row deletes nothing and says to use
+        // Shift+Delete, which asks; → to Cancel, Enter keeps it.
+        select_row(&mut session, 8);
+        session.handle(Command::Arrange(Delete));
+        assert_eq!(
+            session.message().map(|message| message.text.as_str()),
+            Some("Shift+Delete deletes a section.")
+        );
+        assert!(session.arrange().dialog.is_none());
+        for step in [DeleteSection, Right] {
+            session.handle(Command::Arrange(step));
+        }
+        assert!(matches!(
+            session.arrange().dialog,
+            Some(ArrangeDialog::ConfirmDeleteSection {
+                button: crate::arrange_editor::DeleteButton::Cancel,
+                ..
+            })
+        ));
+        // (The Shift+Delete message stays up until the next write.)
+        session.handle(Command::Arrange(Enter));
+        assert!(session.arrange().dialog.is_none());
+        assert!(session.document().text().contains("Bridge"), "kept");
+        // Delete again, ← back to Delete, Enter: the section and its
+        // entries go.
+        for step in [DeleteSection, Right, Left] {
+            session.handle(Command::Arrange(step));
+        }
+        press(&mut session, &[Enter]);
+        assert!(!session.document().text().contains("Bridge"));
+    }
+
+    #[test]
+    fn a_section_row_copies_and_moves_its_section() {
+        use ArrangeKey::{Duplicate, Enter, MoveRowDown, MoveRowUp};
+        let mut session: Session = arrange_session();
+        // The sections list: 6 Intro, 7 Riff, 8 Bridge. Alt+↓ on the Riff:
+        // it goes after the Bridge, and the cursor with it.
+        select_row(&mut session, 7);
+        press(&mut session, &[MoveRowDown]);
+        let text: String = session.document().text().to_string();
+        let riff: usize = text.find("section \"Riff\"").unwrap();
+        let bridge: usize = text.find("section \"Bridge\"").unwrap();
+        assert!(bridge < riff, "{text}");
+        assert_eq!(session.arrange().row, 8);
+        // Alt+↑ brings it back where it was.
+        press(&mut session, &[MoveRowUp]);
+        assert_eq!(session.document().text(), ARRANGE);
+        // D on the Riff asks a name, "Riff copy"; Enter writes the copy
+        // just after it, with no entry playing it. (Alt+↑ left the cursor
+        // on the Riff.)
+        assert_eq!(session.arrange().row, 7);
+        press(&mut session, &[Duplicate]);
+        assert!(matches!(
+            session.arrange().dialog,
+            Some(ArrangeDialog::CopySection { .. })
+        ));
+        press(&mut session, &[Enter]);
+        let text: String = session.document().text().to_string();
+        assert!(
+            text.contains(
+                "  line \"Bass\"  | G2:h C2:h | D2:w |\n\nsection \"Riff copy\"  key G major\n"
+            ),
+            "{text}"
+        );
+        assert!(!text.contains("  \"Riff copy\""), "no entry plays it");
+    }
+
+    #[test]
+    fn e_adds_an_entry_or_a_key_and_tempo_change() {
+        use ArrangeKey::{AddEntry, Down, Enter, Right, Up};
+        let mut session: Session = arrange_session();
+        // Rows: 0 start, 1 Intro, 2 Riff (key A major), 3 change line,
+        // 4 Riff, 5 Bridge. On the first Riff, E lists the change first,
+        // then the sections: ↓ to Intro, Enter adds it after the Riff.
+        select_row(&mut session, 2);
+        press(&mut session, &[AddEntry, Down, Enter]);
+        let text: String = session.document().text().to_string();
+        assert!(
+            text.contains("  \"Riff\"  key A major\n  \"Intro\"\n"),
+            "{text}"
+        );
+        session.handle(Command::Undo);
+        assert_eq!(session.document().text(), ARRANGE);
+        // An empty change line is refused.
+        select_row(&mut session, 2);
+        press(&mut session, &[AddEntry, Enter, Down, Down]);
+        session.handle(Command::Arrange(Enter));
+        assert_eq!(
+            session.message().map(|message| message.text.as_str()),
+            Some("Choose a key or type a tempo.")
+        );
+        // ↑ ↑ back to Key: Enter opens the grid on A major, → E major,
+        // Enter; ↓ to Tempo: 132; ↓ to Accept, Enter: the line goes after
+        // the Riff. (The refusal's message stays up until the write.)
+        for step in [Up, Up, Enter, Right, Enter, Down] {
+            session.handle(Command::Arrange(step));
+        }
+        session.type_text("132");
+        session.handle(Command::Arrange(Down));
+        press(&mut session, &[Enter]);
+        let text: String = session.document().text().to_string();
+        assert!(
+            text.contains("  \"Riff\"  key A major\n  key E major  tempo 132 beats/min\n"),
+            "{text}"
+        );
+        assert!(session.arrange().dialog.is_none());
     }
 
     #[test]
@@ -2240,14 +4118,39 @@ mod arrange_tests {
                 .message()
                 .is_some_and(|message| message.kind == MessageKind::Problem)
         };
-        // The Riff has music, so F1 does not change its meter.
+        // The Riff has music in 4/4: the picker opens, since 4/4 may be
+        // drawn as C, but another meter is refused.
         session.handle(Command::Arrange(Down));
         for _ in 0..3 {
             session.handle(Command::Arrange(Right));
         }
         session.handle(Command::Arrange(Enter));
+        assert!(session.arrange_has_dialog());
+        session.handle(Command::Arrange(ArrangeKey::Up));
+        session.handle(Command::Arrange(Enter));
         assert!(problem(&session));
-        assert!(!session.arrange_has_dialog());
+        assert_eq!(session.document().text(), ARRANGE);
+        if session.arrange_has_dialog() {
+            session.handle(Command::Arrange(ArrangeKey::Escape));
+        }
+        // C, drawn as a sign, plays the same 4/4: it is written.
+        session.handle(Command::Arrange(Enter));
+        session.handle(Command::ArrangeClick {
+            target: crate::arrange_editor::ArrangeTarget::MeterPreset {
+                pulses_per_bar: 4,
+                pulses_per_whole_note: 4,
+                sign: vocabulary::time_signature::MeterSign::Common,
+            },
+            double: false,
+        });
+        assert!(
+            session.document().text().contains("meter C\n")
+                || session.document().text().contains("meter C "),
+            "{}",
+            session.document().text()
+        );
+        session.handle(Command::Undo);
+        assert_eq!(session.document().text(), ARRANGE);
         // The Intro writes no key of its own, so there is none to clear.
         session.handle(Command::Arrange(ArrangeKey::Up));
         session.handle(Command::Arrange(ArrangeKey::Left));

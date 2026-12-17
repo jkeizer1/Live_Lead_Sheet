@@ -1,0 +1,40 @@
+# Canonical test song: crates/composer/src/differing_repeat_signs.rs, tests `repeat_signs_are_replaced_with_the_bars_written_out` and `sections_whose_repeat_signs_differ_are_named`.
+# Keys and Bass repeat bars 2 and 3 (I, IV, V, IV, V, I); Beat writes those six bars out, differently the second time, so the lines' repeat signs differ. "Agreed" is a section whose lines agree.
+song "Differing repeat signs"
+chord_numeral_standard key_dependent
+
+track "Clock"
+  type clock_and_transport
+
+track "Keys"
+  type poly_voice
+  notes pitched
+  clef treble
+  lead
+
+track "Bass"
+  type mono_voice
+  notes pitched
+  clef bass
+
+track "Beat"
+  type mono_voice
+  notes pitched
+  clef treble
+
+section "Differ"  key C major  meter 4/4
+  line "Keys"  | I:w   |% IV:w | V:w  %| I:w  |
+  line "Bass"  | C2:w  |% F2:w | G2:w %| C2:w |
+  line "Beat"  | C4:q r:q C4:q r:q | C4:q r:q C4:q r:q | C4:q G4:q C4:q G4:q | C4:q C4:q C4:q C4:q |
+               | r:w | r:w |
+
+section "Agreed"  key C major  meter 4/4
+  line "Keys"  |% I:w | V:w %|
+  line "Bass"  |% C2:w | G2:w %|
+  line "Beat"  |% C4:w | G4:w %|
+
+song_composition
+  key C major  meter 4/4  tempo 100 beats/min
+  "Differ"
+  "Agreed"
+song_composition_close

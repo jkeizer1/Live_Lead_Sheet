@@ -4,16 +4,16 @@ A live lead sheet for improvising: it plays a song (chords, rhythm, bass)
 to MIDI instruments and shows key, meter, chord names and voicings on a
 staff, with the bars ahead in view. Owner: Jim.
 
-## Read first
 
-- `docs/Concept/Concept Brief.md` — what and why.
-- `docs/Specifications/Experience Functional Specification.md` — the
-  numbered requirements (EFS-n.m). V1 is the leader only.
-- `docs/Architecture/Architecture.md` — principles (A-n), parts,
-  technology, decision record (D-n), development environment, next steps.
+## Reference docs (search first — never read whole files)
 
-When a requirement or decision is unclear, ask Jim. Do not invent
-behaviour the documents don't state.
+- `docs/Concept/Concept Brief.md` — product vision, scope, and rationale.
+- `docs/Specifications/Experience Functional Specification.md` — numbered requirements (`EFS-n.m`). V1 is the leader only.
+- `docs/Architecture/Architecture.md` — architectural principles (`A-n`), modules, 
+   allowed V1 crates ("Technology — V1"), and decision record (`D-n`).
+
+Do not preload these files at the start of a session. When a requirement or decision is unclear, search for the relevant section first; if still unclear, ask Jim. Do not invent behaviour the documents don't state.
+
 
 ## Focus
 
@@ -38,11 +38,51 @@ adapters), but do not build them.
   patterns. Working code is not the only goal: code that follows the
   design directly, in its modules and its names, stays maintainable.
 
+  
+## Communication Style
+
+- Be strictly objective, technical, and neutral.
+- Say what a thing does in plain, literal terms: the input and the result.
+  Never use a figure of speech or a reference the reader must guess at ("the value printed on it"). 
+  Write "4 makes the selected note a quarter note, with no dot." 
+  If a phrase leaves the reader to work out what it  points at, rewrite it.
+  Do NOT overuse "it" everywhere leaving the item "it" references vague or unclear; name the object.
+- Never critique my memory, assumptions, intent, or understanding (e.g., never say "you're misremembering", "your memory is wrong", or "you misunderstood").
+- When correcting a discrepancy or differing interpretation, state only the factual/code state directly (e.g., "In `foo.rs`, line 42 does X" instead of "You recalled X incorrectly").
+- Avoid patronizing, lecturing, or defensive phrasing.
+- Look for what is intended and reasonable both ways (you to me, me to you) and consider
+  carefully that text as written can be interpretted differently; state your interprteation and what you think I mean if statements misalign.
+- Never pass over a negative comment from me to Claude; pause and consider the why and ask for direction
+
 ## Working agreement
 
 - **Jim commits and pushes.** Never run `git commit`, `git push`,
   `git reset`, `git checkout` of files, `git rebase` or `git stash`. Read-only
   git (`status`, `diff`, `log`) is fine.
+- **Editor Keys Cheat Sheet is Jim's primary reference.** Any change to a key or
+  control updates `docs/Architecture/Editor Keys Cheat Sheet.md` in the same step
+  (and bumps its revision). 
+
+- **Never use shell commands (`grep`, `sed`, `cat`, `head`, `find`) to read or search files.** 
+  Always use the built-in `Grep`, `Glob`, `Read`, and `Edit` tools. 
+  Reserve `Bash` strictly for `cargo` and read-only `git` commands.
+  If the Grep or Glob tool is missing, search with read-only git instead:
+  `git grep -n --untracked` for file contents, and
+  `git ls-files --cached --others --exclude-standard` for file names, so
+  untracked files are not missed.
+- **Reading `docs/`: narrow reads only.** Never `Read` a whole file in
+  `docs/`. Find the heading or keyword with `Grep` (or `git grep -n`),
+  then `Read` only that section with `offset` and `limit` (50–100 lines).
+- **Small document changes in the main session.** A change to one or two
+  sections (a proposed wording, closing one question) is read, proposed
+  and edited directly: the approved wording is already in the
+  conversation, and a subagent would only read it again.
+- **A subagent for broad sweeps only.** Use a subagent (`Agent` tool) when
+  the work means reading across many sections or documents: finding every
+  statement a closed question touches, listing the open questions in
+  several documents, or a large rewrite Jim has approved. Brief it with
+  the files, headings and wording it needs; it reports back locations and
+  proposed wording, not the text it read.
 - **Never use `sudo` or install system packages.** If a package is
   needed, stop and give Jim the exact `apt` command, so he can take a
   Timeshift snapshot first and run it himself.
@@ -57,33 +97,36 @@ adapters), but do not build them.
   organisation or several people. Avoid single-author crates and
   abandonment risk, even at the cost of a higher crate count. A proposal
   states who maintains the crate and how widely it is used.
+- **Untracked dotfiles in Claude's `git status`** (`.bashrc`, `.profile`,
+  `.gitconfig`, `.mcp.json`, `.vscode`, `.idea`, `.claude/…`) are sandbox
+  placeholders, not in Jim's project. Ignore them; never report them.
 - **Stay inside this folder.** Do not read, write, move or delete
   anything outside the project, except what `cargo` itself needs.
+- **Jim approves any to-do list or inventory item as done.**
 - **Jim runs the program.** Build and run tests yourself; when the
   windowed program or MIDI output must be tried, tell Jim the exact
   command (`cargo run ...`) and what to look for.
 - Work in small steps; say what you are about to change before changing it.
-- **Answers:** answer each of Jim's questions directly and in order, in
-  connected prose that gives the reasoning and enough context to be
-  understood without rereading the documents. Be as long as that takes
-  and no longer. Check the documentation before disputing a fact Jim
-  states.
+- **Answers:** short. Answer first, in one or two sentences. Add only the
+  facts Jim needs to act. No restating his question, no recap, no options
+  he did not ask for. Ask at most one question. Check the documentation
+  before disputing a fact Jim states.
+- **Check all three sources before a claim or recommendation about a
+  feature:** the EFS (what is required), the Song Notation (how it is
+  written), and the code (what is built). The answer says what each one
+  shows; a recommendation made from one source alone is not given.
 - **Document codes in chat.** Never rely on a code (EFS-n.m, A-n, D-n,
   "step 4") alone. Say in a few words what it requires or decides, and
   add the code only as a pointer. Jim has not memorized the documents.
+- **Use brief concise language in the Cheat Sheet** cheat sheet rows say
+   only what a key does, and the detail goes to the EFS. 
+  Use "or", never "/". 
 - **Before asking music theory questions, check rudiments online**. 
 - **Music in musical terms.** In chat, explain rhythm and harmony in
   bars, beats and note values ("a half note on beat 2"), not ticks or
   clock times. Ticks belong in the clock document and the code.
-- **Precise, in full context.** Explain in connected prose that carries
-  the reasoning, not a series of terse points. Name the thing each time
-  ("the FH-2's tempo display", "the FH-2's clock output 5", "the MIDI
-  the FH-2 forwards to the disting NT") rather than "it" or "this" when
-  more than one thing could be meant. State a finding no wider than what
-  was observed: which device, which output or view, under which
-  conditions, observed or inferred, and what was not tested. Apply the
-  3 AM rule to answers too: clear enough for Jim to follow when tired,
-  late in a session.
+- **Name things plainly.** Name the object instead of "it" or "this".
+  State what was observed, not more.
 - Never modify `.gitignore`; ask Jim for new ignore rules. Use
   `--vcs none` with `cargo new`/`cargo init`.
 - External crate versions live only in `[workspace.dependencies]` in the
@@ -94,7 +137,7 @@ adapters), but do not build them.
 - Don't re-organize documents without permission; example moving detail to an 
   appendix without permission.  
 - Write with a human reader in mind; not a machine; not in lawyer style
-- Once an decision is settled avoid attempting to enumerate and resolve outlier cases 
+- Once a decision is settled avoid attempting to enumerate and resolve outlier cases 
   unless they pose a risk (e.g. program crashes, disruptions to the player playing)
 - Perfection is the enemy of the good relative to documents; when Jim says to accept
   a limitation -> accept it. 

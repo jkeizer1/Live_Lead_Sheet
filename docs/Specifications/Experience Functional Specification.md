@@ -1,9 +1,39 @@
 # Live Lead Sheet — Experience Functional Specification
 
-Revision 23 — 1 Dec 2026
+Revision 43 — 17 Dec 2026 (Open questions section; Q1: key changes at a bar, EFS-1.9, not built)
 
-Builds on the Concept Brief, Revision 13, Architecture D-10 and D-11, and
-Song Notation, Revision 24. Covers
+Revision 42 — 17 Dec 2026 (EFS-5.15: bar editing, from the Editor Cheat Sheet)
+
+Revision 41 — 17 Dec 2026 (EFS-1.7, EFS-1.8: the page turn replaces the half shift and is the only advance method)
+
+Revision 40 — 16 Dec 2026 (EFS-2.2a: meter patterns, rendered once where they start)
+
+Revision 39 — 16 Dec 2026 (a section's meter changes by meter marks on the lead line, any meter, B M; no meter control track; EFS-5.14: Ins and Delete for cue lines)
+
+Revision 38 — 16 Dec 2026 (EFS-5.14: adding and removing a section's dynamics, cue and meter control lines)
+
+Revision 37 — 14 Dec 2026 (no chord symbol over a lead bar written `| % |`)
+
+Revision 36 — 14 Dec 2026 (a bracket spans a repeated passage; its number of plays only from ×3 up)
+
+Revision 35 — 14 Dec 2026 (a hairpin runs to the level it reaches)
+
+Revision 34 — 14 Dec 2026 (rendering moved here from Song Notation: the one-bar repeat sign, tempo marks and ramps, a cue over its voice track's staff; a section's key moved to the other mode)
+
+Revision 33 — 14 Dec 2026 (the dynamics line below the staff, between the staves of a grand staff)
+
+Revision 32 — 14 Dec 2026 (the section editor renders an entry played several times once)
+
+Revision 31 — 13 Dec 2026 (C and ¢ only where the song writes common or cut time)
+
+Revision 30 — 13 Dec 2026 (no fermata; in a minor key the raised 6th and 7th are not marked)
+
+Revision 29 — 12 Dec 2026 (a section whose lines place their repeat signs differently is rendered in red and settled with Esc)
+
+Revision 28 — 12 Dec 2026 (each voice track has a velocity range and a normal velocity; softer and still softer marks; a studio mark velocity applies at normal loudness)
+
+Builds on the Concept Brief, Revision 13, Architecture D-10, D-11 and D-12,
+and Song Notation, Revision 43. Covers
 **V1: the leader** — a chordal song with its own slash rhythm and a bass
 accompaniment, with a beat pulse voice and a control track for phrase cues,
 on one screen. Requirements are in the musician's terms; nothing here chooses a
@@ -49,7 +79,7 @@ in the order set in the song. Each area has, top to bottom:
   barline. The line always shows the rhythm as written; a chord change
   never alters it (EFS-3.4);
 - a **pitch staff** with clef, key signature and time signature (C and ¢
-  for common and cut time), showing each voicing as stacked noteheads,
+  where the song writes common or cut time), showing each voicing as stacked noteheads,
   only at change points.
 
 Chord symbols and voicings have one size throughout the scaled rendering, the
@@ -91,30 +121,32 @@ rhythm line uses the neutral (percussion) clef. The alto and tenor clefs
 are for parts a musician plays (later, EFS-3.8); mixed clefs within a
 track are not needed.
 
-**EFS-1.5c Marks.** Accent, Marcato (meaining strong accent), staccato, legato and fermata
-marks (EFS-3.5, EFS-3.6) are drawn as in standard notation on the
-element that carries them, in the rhythm line and on the pitch staff.
+**EFS-1.5c Marks.** Accent, marcato (a strong accent), softer, still
+softer, staccato and legato marks (EFS-3.5, EFS-3.6) are drawn
+on the element that carries them, in the rhythm line and on the pitch
+staff: softer and still softer as `<` and `<<` signs, the others as in
+standard notation.
 
 **EFS-1.6 The strip.** Bars run left to right in one long strip, in the
 order they will actually be played — repeats are written out, not shown
 as repeat signs. Section starts have a double barline and the section
 name.
 
-**EFS-1.7 Reading ahead.** At least half the strip is always ahead of the
-playhead.
+**EFS-1.7 Reading ahead.** While playing, the bar where the play started
+stands at the left edge. The playhead runs through every bar in view,
+across section starts; when it passes the last bar, the strip turns a
+whole page and the next page starts with the next bar.
 
-**EFS-1.8 Advancing.** Both advance methods from the Concept Brief are
-available, selectable while playing, so they can be compared:
-*rewrite in place* and *half shift*.
+**EFS-1.8 Advancing.** The strip advances by page turn (EFS-1.7) only.
 
 **EFS-1.9 Key changes.** As in standard notation: a key change shows a
 double barline and the new key signature at the bar where it takes
 effect, and the cautionary key signature at the end of the bar before.
-The cues panel lists it (EFS-1.11).
+The cues panel lists it (EFS-1.11). Not yet built; see Q1.
 
 **EFS-1.9a Non-diatonic notes.** On a pitched track, a note outside the
-scale of the key signature (natural minor for a minor key) has its note
-head drawn in a soft amber, so chromatic notes stand out. Notes of a MIDI
+key (in a minor key, natural minor with its raised 6th and 7th) has its
+note head drawn in a soft violet, so chromatic notes stand out. Notes of a MIDI
 note track (EFS-2.6) are never marked.
 
 **EFS-1.10** CANCELLED (Jim, 9 Nov 2026). The number stays so that other
@@ -152,10 +184,11 @@ Stop sends MIDI Stop and silences every track
 (All Notes Off) on every output port in use.
 
 **EFS-2.2 Tempo.** The song's composition gives the tempo the song starts
-in. Each entry of the composition may give a tempo of its own, else the
-section has its own, else the composition's current tempo (its starting
-tempo, or the last tempo line above the entry). A section's own tempo and
-tempo marks affect that section only. A key
+in. Each entry of the composition plays its own tempo if it gives one;
+else its section's own tempo, if the entry asks for it; else the current
+song tempo (the starting tempo, or the last tempo line above the entry).
+The count-in plays the current song tempo. A section's own tempo and tempo
+marks affect that section only. A key
 change happens at a section boundary; tempo and meter may also change bar by
 bar inside a section (EFS-2.2a).
 Tempo marks inside a section are written on the lead track's line, in the
@@ -163,16 +196,21 @@ bar where they start (Song Notation, "Tempo marks on the lead line"). A mark
 changes the tempo at the start of its bar and holds until the next mark. A
 ramp moves it in a straight line, smoothly, over a number of bars (an
 accelerando, or a ritardando at the end), and the end tempo then holds. Each
-play of a repeated section starts at the section's tempo.
+play of a repeated section starts at the tempo its entry plays it at.
 
-**EFS-2.2a Meter inside a section.** A section's meter may change bar by
-bar, as in the common alternation of a 4/4 bar and a 5/4 bar, written as a
-repeating pattern in a `meter_control` line (Song Notation, "Meter
-Control"). A section has either a `meter` or a `meter_control` line. All the
-meters of a pattern have the same beat, and the section's length is a
-multiple of the pattern's. Bars are numbered along the song; each bar's
-beats, beat grouping and the time signature on the staff follow that bar's
-own meter, and the time signature is shown where it changes.
+**EFS-2.2a Meter inside a section.** A section's meter may change at any
+bar, to any meter, as in an alternation of 4/4 and 5/4 bars or a single bar
+of 7/8, written as a meter mark on the lead line (Song Notation, "Meter
+marks on the lead line"). A section's meter, or a meter mark, may be a
+meter pattern: several meters the bars take in turn, as 4/4 then 3/4 again
+and again. The section's tempo counts the beat of its first meter in every
+bar. Bars are numbered along the song; each bar's beats, beat grouping and
+the time signature on the staff follow that bar's own meter, and the time
+signature is shown where it changes. A pattern's time signatures are
+rendered once, side by side, where the pattern starts, not on each bar.
+The section editor changes a meter or pattern with B M, fitting the music
+already composed (Meter Change Heuristic); the new section and section
+settings forms set a section's pattern.
 
 **EFS-2.3 Tempo slider.** For practice, a slider scales the written
 tempo, as a percentage, so tempo changes between sections and inside them keep their proportions. Range 50–150 %.
@@ -193,11 +231,12 @@ on a MIDI note track: a track whose notes are MIDI notes the receiver uses
 transposed. A track says whether its notes are pitched or MIDI notes. A
 beat pulse plays its notes on the elements of its rhythm, for clock
 dividers and devices that follow notes better than MIDI clock. The song
-writes the notes and the accents like any voice (`| C4:q> / / / |`), one
+writes the notes and the accents like any voice (`| C4:q> C4:q C4:q C4:q |`), one
 note or several (a sample player selecting a sample per note);
 port, channel and velocities are set by the musician in the studio
-configuration (EFS-6.6), where an accent mark has its own velocity — 127
-and 64 in the usual setup. Where the accent falls is written in the
+configuration (EFS-6.6), where an accent can have its own velocity —
+accents at 127 and other notes at 64 in the usual setup, with the track's
+maximum raised to 127. Where the accent falls is written in the
 rhythm, so 4/4 and 6/8 need no rule of their own. A note's written length
 is its gate length at a CV and gate output, so a short element is a
 trigger and a long one a held gate; whether the receiving output is a
@@ -293,13 +332,20 @@ sounds it for half its written duration, and *legato* joins it to the
 next note, with no gap between them. (A cue's note carries its own
 length, EFS-4.3.)
 
-**EFS-3.6 Velocity and accents.** The velocity of a note is a device
-setting, not a song setting. In the studio configuration each voice track
-has a normal velocity and, for each accent mark the song uses, an accent
-velocity (*accent* and *marcato* (means strong accent). In the song, an accent mark on a
-sounding element selects the level. Rhythm patterns carry accent marks
-(a backbeat on beats 2 and 4), and apply copies them. Pressure, pitch
-bend and other controllers are later (EFS-3.8).
+**EFS-3.6 Velocity and accents.** The velocities a track uses suit its
+device, so they are set in the studio configuration, not in the song.
+Each voice track there has a velocity range, from its softest to its
+loudest velocity, and a normal velocity; when the configuration gives
+neither, the range is velocity 6 to 121 and normal is 64. The song sets
+loudness inside that range: a dynamics line for the level of a phrase,
+and a mark on a sounding element for that one element — accent (`>`),
+marcato (`>>`, a strong accent), softer (`<`) and still softer (`<<`). A
+mark is measured from the loudness in force at its element. The studio
+configuration may give any of the four marks its own velocity, used
+where the song is at normal loudness. Song Notation, section 6, says how
+loud each level and mark is. Rhythm patterns carry marks (a backbeat on
+beats 2 and 4), and apply copies them. Pressure, pitch bend and other
+controllers are later (EFS-3.8).
 
 **EFS-3.7 Lead track.** Exactly one voice track is marked lead; its
 chords drive the key wheel and the chord symbols.
@@ -307,11 +353,11 @@ CANCELLED - THERE IS NO Keywheel. THERE IS A LEAD TRACK; it is the first track c
 
 **EFS-3.8 Track types.** Each track has a type. In V1: poly voice and mono
 voice (EFS-3.2, 3.3; a beat pulse, EFS-2.6, is a mono voice), clock and
-transport, cue control (EFS-4), and meter control (a line of a section, EFS-2.2a). The clock and transport track has a port and no channel,
+transport, and cue control (EFS-4). The clock and transport track has a port and no channel,
 because Timing Clock, Start, Continue and Stop carry none; each song has
 exactly one. Deferred: a musician voice
 (a part composed for a person to read, in the clef of that instrument,
-sending no MIDI; a fermata is drawn, never obeyed by the clock), and an automation control track (continuous controller curves, such as a filter
+sending no MIDI), and an automation control track (continuous controller curves, such as a filter
 sweep or a crescendo).
 
 **EFS-3.9 Pitch.** A song's pitches are staff pitches in the track's clef
@@ -329,7 +375,8 @@ line, like any other track: the cue sits on the element where it fires, so
 the musician counts note values and not bar numbers across repeats.
 
 **EFS-4.2** A cue is shown above the strip at its position and listed in
-the cues panel (EFS-1.11).
+the cues panel (EFS-1.11). A cue aimed at a voice track is shown above
+that track's staff.
 
 **EFS-4.3** In V1 a cue sends one plain MIDI message: a note (number,
 velocity and length — a short note is a trigger, a held one a gate), a
@@ -368,27 +415,42 @@ tempo (EFS-2.5).
 
 **EFS-5.2 Sections.** Add, name, reorder and remove sections, and mark
 the first as a count-in section. For each:
-key (twelve roots, major or minor, chosen from a list; required for a
-section with pitched tracks, whose notes are intervals from its tonic),
-meter, always written, with its beat grouping (or a repeating meter pattern, EFS-2.2a), and tempo (written, or the composition's), with optional tempo marks on the lead line (EFS-2.2). A section is a
+key (twelve roots, major or minor, chosen from a list; required for every
+section except the count-in, which takes the key the song starts in),
+meter, always written, with its beat grouping, and optional meter marks on the lead line (EFS-2.2a), and an optional tempo of its own, which an entry plays when it asks for it (EFS-2.2), with optional tempo marks on the lead line. A section is a
 definition with a unique name; it plays only when the composition names it
 (EFS-5.2b). A section the composition does not name is allowed and does not
-play.
+play. Such a section can still be opened and edited, shown as composed;
+Play asks for it to be added to an entry first. Every voice track has a line in every section, rests where it is
+silent, so the musician sees every track in every section, as in a band
+score: a new section starts with a line of rests for each voice track, and
+where a section lacks a voice track's line (a file edited by hand), the
+authoring view adds it.
 
 **EFS-5.2a Minor keys.** A minor key uses the natural-minor key
 signature, as in standard notation. Chords that use the raised sixth or
 seventh degree (*e.g.* E7 in A minor) are written with accidentals,
 named by their actual notes. A section never has to choose a minor form.
+Moving a section's own key to the other mode, major to minor or back,
+rewrites its notes and chord numerals step for step (Song Notation,
+section 5), the numerals spelled as the song's `chord_numeral_standard`
+counts.
 
 **EFS-5.2b The song's composition.** A song has exactly one composition, a
 block that lists the sections in the order they play. It gives the key,
 meter and tempo the song starts in. Each entry names a section and may give
 a repeat count (the number of times it plays, default 1), and a key and a
-tempo that replace the section's own for that entry alone, so one section is
-reused in another key or at another tempo. A key override plays the same
-section on the new tonic with its intervals kept, chromatic notes included,
-and keeps the section's major or minor; MIDI note tracks (EFS-2.6) do not
-move. Editing the section changes it for every entry that names it. A key or tempo line between
+tempo for that entry alone, so one section is reused in another key or at
+another tempo; or it may ask for its section's own key or tempo. With
+neither, the entry plays the current song key and tempo. A key override plays the same
+section transposed to the new tonic, the nearest way up or down, chromatic
+notes included; MIDI note tracks (EFS-2.6) do not
+move. The override, like a key line, may be major or minor, whatever the
+section's own. In the other mode each note moves to its step in the new
+scale, and each chord of the section's scale becomes the new scale's chord
+on the same degree (C major's IV becomes C minor's iv); any other chord
+keeps its kind and its distance from the tonic, as Song Notation, section 5,
+sets out. No copy of the section is made. Editing the section changes it for every entry that names it. A key or tempo line between
 entries instead sets the default for every entry below it, until the next
 such line: a key line overrides each entry's key in the same way, unless the
 entry gives its own key or is marked to play its section's own key. The meter cannot be
@@ -409,9 +471,12 @@ roots; the musician can move or change any of them. The song keeps the
 result, not a link to the library entry.
 
 **EFS-5.5 Voicings.** Each chord starts with a plain voicing — close
-position, root position, with the root at its scale step above the line's
-tonic, in the line's tonic octave — which
-the musician can change note by note, or write without the root.
+position, root position, placed by the track's clef, its lowest note at
+or above the clef's floor (Song Notation, section 4) — which the musician
+can change note by note, move an octave, or write without the root. A
+chord may instead be given an open voicing, the classical open triad or a
+standard drop voicing (drop 2, drop 3, drop 2 and 4), placed by the clef
+in the same way.
 Nothing else is chosen automatically.
 
 **EFS-5.6 Tracks.** Add, name and remove tracks. For a voice track: its
@@ -444,9 +509,48 @@ written. The strip shows bars in the order they will actually be played.
 section's lines as they are composed in the song file, so what is seen is
 what is composed:
 
+- Every section's staves carry its key signature, the count-in's
+  included; the count-in shows the key the song starts in.
 - A repeated passage is rendered once, with its repeat signs, not written
-  out bar after bar. While playing, the playhead returns to the start of
+  out bar after bar. A bracket over it spans the repeated bars from the
+  opening sign to the closing sign, and carries the number of plays from
+  `×3` up; a plain repeat, which plays twice, has none. While playing, the playhead returns to the start of
   the repeat, and the staff shows which pass is playing (`2 of 4`).
+- An entry of the composition that plays its section several times is
+  rendered once, marked with the number of plays (`×3`). While it plays,
+  the playhead goes through the same bars each time, and the mark shows
+  which time through is playing (`2 of 3`).
+- A section whose lines place their repeat signs differently, so that
+  one line repeats bars another line writes out in full, cannot be
+  rendered once as composed. On opening or reloading the song, the
+  message line names each such section. The section editor renders it
+  bar by bar as it plays, shows each line's repeat signs in red on that
+  line's staff only, and tints red the bars where a line's repeat plays
+  again (bars that are not in that line's text). Edits of the section's
+  notes and bars are refused with `Press Esc first`; copying, moving the
+  selection and undo still work. The bar keys refuse there as for any
+  lines whose repeat signs differ. Play is refused, naming the sections,
+  until each is settled; stopping always works. Esc in the section editor
+  settles the section: in every line that has repeat signs, it replaces
+  the signs with the bars written out, meter and tempo marks included. Nothing that plays changes, every
+  bar on the staff is then a bar of the song file, and editing and
+  playing work again. Esc is an ordinary edit: unsaved until Save, and
+  undo brings the signs back.
+- A bar written `| % |` is rendered as the one-bar repeat sign; over such
+  a bar of the lead line no chord symbol is rendered, as in print.
+- Tempo marks stand on a row of their own above the staves, each over the
+  first note of the bar where it takes effect, in a soft colour that does
+  not compete with the chord symbols. The first bar shows the tempo the
+  section plays at where it is shown: an entry's tempo when an entry is
+  shown, the section's own when it is shown as composed. A ramp shows,
+  where it starts, the metronome mark of its starting tempo followed by
+  `accel.` or `rit.`, with a dashed line to where it ends and the
+  metronome mark of the tempo it reaches there; a ramp that ends with the
+  section's last bar shows that mark just before the final barline.
+- A track's dynamics line is rendered below its staff, under its lowest
+  ledger line, and on a grand staff between the two staves: the levels in
+  italics, crescendo and diminuendo as hairpins, each running from where
+  it is written to the level it reaches, across the bars between.
 - A function (`trp(...)`, `euclid(...)`, `fitQ(...)` and the others) is
   rendered as its text on the staff, not resolved into the notes it
   plays, which would often need awkward fractional note values. The text
@@ -455,20 +559,106 @@ what is composed:
   space; on a line, the line breaks and the text takes its place for the
   text's length (`- trp(e e e) -`). Bars widen to make room.
 - A function with no pitch before it, because its elements name their
-  own notes or intervals (`fitQ(P4:e M6:e P1:e)`) or because it takes
-  them from the track's sample source (`:trp(q q q)`), is rendered in the
+  own notes (`fitQ(F4:e A4:e C4:e)`) or because it takes
+  them from the track's sample source (`?:trp(q q q)`), is rendered in the
   second space from the top, with no notehead.
 - Both work alike on pitched tracks and MIDI note tracks. Functions have
   no line type of their own; they are part of the composed line, not
   library material applied to it (EFS-5.4).
 - An edit changes in the song file only the element it touches; the
   functions, repeat signs and comments around it stay as composed.
+- The editor shows either the section as composed, in its own key, or an
+  entry of the composition as it plays, with the entry's key and tempo.
+  Either way an edit is written into the section as composed. In an
+  entry's view the edit is taken back through the entry's key; an entry
+  that plays the section in the other mode cannot take an edit back
+  exactly (in a C minor view of a C major section, B and B♭ both show as
+  B♭), so there the editor refuses the edit and says to edit the section
+  as composed.
 
 **EFS-5.13 Zoom.** The musician zooms the authoring view's staff in and
 out. Zoom scales both directions together (EFS-1.12) and stops at the
 smallest size that stays legible on the screen in use. A section whose
 bars do not fit across at that size continues on the next line below, as
 in sheet music.
+
+**EFS-5.14 Adding and removing a section's lines.** In the section editor,
+the musician adds a line to the section, or removes one:
+
+- Ins opens a short menu of the cue lines the section can take: one for
+  each cue control track that has no line in the section, named by its
+  track. ↑ or ↓ picks an entry, Enter adds the line, Esc closes the menu
+  and adds nothing. A song with no cue control track is told to add one in
+  Song Settings (F6).
+- Each cue line has a row above the voice tracks that shows, for each bar
+  as played, the bar written for it. A new cue line holds a rest in every
+  bar and is written among the section's lines.
+- Delete removes the selected cue line, after asking first.
+- Delete on a voice track's only line is refused with
+  `A voice track keeps one line.`
+- A dynamics line is made and changed with B Y, and a meter with B M;
+  neither is a line Ins adds or Delete removes.
+- Adding and removing a line are ordinary edits: unsaved until Save, and
+  undone with U.
+
+**EFS-5.15 Bar editing.** In the section editor the musician composes a
+line note by note and changes the section's bars. The keys are in the
+Editor Keys Cheat Sheet.
+
+- **An edit changes only the element it touches** in the song text; the
+  functions, repeat signs and comments around it stay as composed.
+- **Pitch is never typed by letter.** A new note copies the selected one
+  and is moved by interval.
+- **A new bar is rests:** one rest when one value fills the bar (a whole
+  rest in 4/4, a dotted half in 3/4); in 5/4 a whole rest and a quarter.
+  A length given to a rest splits it, and the rest of the bar is padded
+  with rests.
+- **Every voice track has a line in every section**, silent or not, as in
+  a band score. A section that lacks a voice track's line when the song is
+  read gets one, rests throughout, without asking.
+- **A rest turned into a note** takes the lead's chord there: its root on a
+  single-note track, placed by the clef as a chord's lowest note is, the
+  chord on a chord track. Where the lead has no chord, the section's tonic;
+  on a MIDI note track, the note on the clef's middle line.
+- **Notes take their time from the rests after the last note of the bar.**
+  A note made longer, inserted or pasted, or a function wrapped, takes its
+  time from those rests, and the notes after it move later. Rests between
+  notes are never taken, since that would change the music.
+- **A bar is padded at its end.** After a delete or a shorter length, the
+  notes after move earlier and the time left is filled with rests written
+  on the beat (after a quarter on beat 1 of 4/4: `r:q r:h`, never `r:h.`),
+  so the next bar does not move. Deleting a rest after the last note
+  writes the time from there to the end again on the beat.
+- **An over-full bar is held in the editor, never written.** When the
+  rests at the end run out, the notes past the bar's end are rendered in
+  red and can still be selected, shortened, moved or deleted. The song
+  file keeps the bar as it was until it fits again, so the song still
+  loads and plays. The header says `Bar 3 is over by a quarter note`.
+  Leaving the bar asks: cut the notes past its end, undo the changes to
+  the bar, or keep editing.
+- **A bar widens when its elements would overlap**, and the bars after it
+  move. Bar widths on screen are for reading, not timing.
+- **Bar edits act on every line of the section**, inside repeat signs too:
+  a bar inserted in a repeat group plays each time through, and deleting a
+  group's only bar deletes the group. A new bar on a sample source line
+  holds the clef's default note (the tonic at the line's `tonic_octave`; on
+  a MIDI note track the note on the clef's middle line), never a copy of
+  the bar before.
+- **Copy and paste** follow the selection: bars, or notes. Pasted bars
+  replace as many bars from the selected bar on; pasted notes go in after
+  the selected note. Pitched notes keep their distance from the tonic, octaves
+  included, each tonic placed by its line's clef, so they move with the
+  key;
+  chords pasted into a single-note line become their roots. A copy is also
+  put on the system clipboard as song text (`C2:q G2:q A2:h`).
+- **A mark on several notes** is set on all of them, or taken off all when
+  every one has it. An octave annotation is the print sign: the notes after
+  it sound an octave away until the next annotation.
+- **A function** keeps its notes' pitches and fits their lengths; it is
+  never turned back into plain notes, and is deleted whole, as a note is.
+- **A one-bar repeat** (`%`) plays the bar before it again, in that line
+  only, and follows that bar when it is edited.
+- **Every change is one step for undo.**
 
 ## 6. Song file and library files
 
@@ -480,7 +670,8 @@ no port, channel or device: it is the composition, and it can be played
 through any studio configuration that covers its tracks.
 
 **EFS-6.2** What the authoring view saves, it loads back exactly. A
-hand-edited file loads as written.
+hand-edited file loads as written; the authoring view adds only the voice
+lines it lacks (EFS-5.2).
 
 **EFS-6.3** A file with a mistake does not load partly or quietly, and
 nothing from it is applied or played. The program still starts and shows
@@ -504,8 +695,8 @@ idiom, then by kind.
 **EFS-6.6 Studio configuration.** The studio configuration is one
 plain-text file (`.studio`) in the same notation. It declares the output
 ports and, for each track of a song by its name: port, channel (none for
-the clock and transport track), octave offset, velocity levels
-(EFS-3.6), and device timing — a retrigger gap for a device that needs time (EFS-3.5) — and it maps each cue destination to a
+the clock and transport track), octave offset, velocities
+(a range, a normal velocity and any mark velocities, EFS-3.6), and device timing — a retrigger gap for a device that needs time (EFS-3.5) — and it maps each cue destination to a
 port and channel. Quantities are written with their units (`2 ms`, `-1
 octaves`). One configuration serves many songs; a track of the song with
 no entry stops the song loading, and the message names the track. Errors
@@ -574,3 +765,20 @@ modes and modal vamps; navigation marks (D.C., D.S., Coda…); SATB voices
 (one line per voice, one channel per voice); other programs following
 the song (see the Concept Brief, "A building block"); several windows or
 monitors; following an external MIDI clock (EFS-2.9).
+
+## 11. Open questions
+
+**OPEN_QUESTION Q1 (2026-12-17 15:35):** When is the design sprint for key
+changes at a bar (EFS-1.9) done?
+- Gap: a key belongs to a whole section (its own key, or its entry's
+  override), so a key can change only where a section starts. The song
+  notation has no key mark at a bar, and K in F3 changes the whole
+  section. Of EFS-1.9, only the new key signature and the double barline
+  at a section start are built; the cautionary key signature at the end of
+  the bar before, and the cues panel listing (EFS-1.11), are not built.
+- The work needs a design sprint: a key mark on the lead line at the bar
+  where the new key takes effect (as meter marks are written), and how
+  the player, the staff, transposition, the non-diatonic colouring and
+  paste read the key in force at a bar.
+- The question is only when to do the work.
+- Raised: Jim, 17 Dec 2026, checking EFS-1.9 against the program.

@@ -1,6 +1,7 @@
 # Canonical test song (deliberately wrong): crates/song_text/src/song_file.rs, test `a_repeat_sign_not_opened_is_refused`.
 # A closing sign with no opening. The loader must refuse it at line 13 and say to open it with |%.
 song "T"
+chord_numeral_standard key_dependent
 track "Clock"
   type clock_and_transport
 track "Keys"
@@ -10,7 +11,7 @@ track "Keys"
   lead
 section "A"
   key C major  meter 4/4  tempo 120 beats/min
-  line "Keys"  tonic_octave 4 | I:w | V:w %| IV:w |
+  line "Keys" | I:w | V:w %| IV:w |
 
 song_composition
   key C major  meter 4/4  tempo 100 beats/min

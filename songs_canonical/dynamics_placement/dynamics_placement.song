@@ -1,0 +1,36 @@
+# Read by crates/render (screen_staff.rs, test the_dynamics_row_stands_below_the_lowest_note_in_view).
+# A dynamics line under a single staff, one section per case: "Low", an E1 with four ledger lines under f, a crescendo and ff; "Inside", notes on the staff under p, a crescendo and f.
+song "Dynamics placement"
+chord_numeral_standard key_dependent
+
+track "Clock"
+  type clock_and_transport
+
+track "Keys"
+  type poly_voice
+  notes pitched
+  clef treble
+  lead
+
+track "Bass"
+  type mono_voice
+  notes pitched
+  clef bass
+
+song_composition
+  key C major  meter 4/4  tempo 100 beats/min
+  "Low"
+  "Inside"
+song_composition_close
+
+section "Low"  key C major
+  meter 4/4
+  line "Keys"  | I:w | V:w |
+  line "Bass"  | E1:w | C2:h G2:h |
+  line "Bass"  dynamics  | f:h <:h | ff:w |
+
+section "Inside"  key C major
+  meter 4/4
+  line "Keys"  | I:w | V:w |
+  line "Bass"  | G2:w | A2:h B2:h |
+  line "Bass"  dynamics  | p:h <:h | f:w |

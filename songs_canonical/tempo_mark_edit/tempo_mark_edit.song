@@ -1,0 +1,46 @@
+# Read by crates/composer (session/tempo_mark_tests.rs, the tests of the tempo mark dialog, B T in F3).
+# One section per case, found by its name: no marks, a mark at bar 2, a ramp over bars 1 and 2, a bar inside repeat signs.
+song "Tempo mark edit"
+chord_numeral_standard key_dependent
+
+track "Clock"
+  type clock_and_transport
+
+track "Keys"
+  type poly_voice
+  notes pitched
+  clef treble
+  lead
+
+track "Bass"
+  type mono_voice
+  notes pitched
+  clef bass
+
+song_composition
+  key C major  meter 4/4  tempo 100 beats/min
+  "Plain"
+  "Marked"
+  "Ramp"
+  "Repeated"
+song_composition_close
+
+section "Plain"  key C major
+  meter 4/4
+  line "Keys"  | I:w | IV:w | V:w | I:w |
+  line "Bass"  | C2:w | F2:w | G2:w | C2:w |
+
+section "Marked"  key C major
+  meter 4/4
+  line "Keys"  | I:w | tempo 120 beats/min IV:w | V:w | I:w |
+  line "Bass"  | C2:w | F2:w | G2:w | C2:w |
+
+section "Ramp"  key C major
+  meter 4/4
+  line "Keys"  | tempo 100 ramp_to 120 beats/min 2_bars I:w | IV:w | V:w | I:w |
+  line "Bass"  | C2:w | F2:w | G2:w | C2:w |
+
+section "Repeated"  key C major
+  meter 4/4
+  line "Keys"  |% I:w | V:w %| I:w |
+  line "Bass"  |% C2:w | G2:w %| C2:w |

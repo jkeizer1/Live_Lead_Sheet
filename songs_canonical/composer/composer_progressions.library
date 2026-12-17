@@ -1,4 +1,4 @@
-# Read by crates/composer (library browsing and session tests).
+# Read by crates/composer (library browsing and session tests) and crates/app/src/key_map.rs (key map tests).
 # Three progressions in two idioms, one of them minor, enough to check grouping and preview.
 chord_numeral_standard key_dependent
 

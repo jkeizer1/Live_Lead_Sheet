@@ -138,6 +138,24 @@ pub fn set_entry_tempo(
 ) -> Result<String, String> {
     rewrite_entry(text, source, entry_index, |entry: &mut EntrySource| {
         entry.tempo_words = tempo_words;
+        entry.uses_section_tempo_default = false;
+    })
+}
+
+/// The entry plays its section's own tempo (`use_section_tempo_default`),
+/// in place of a tempo of its own.
+///
+/// # Errors
+///
+/// When the entry does not exist.
+pub fn set_entry_section_tempo(
+    text: &str,
+    source: &SongSource,
+    entry_index: usize,
+) -> Result<String, String> {
+    rewrite_entry(text, source, entry_index, |entry: &mut EntrySource| {
+        entry.tempo_words = None;
+        entry.uses_section_tempo_default = true;
     })
 }
 
@@ -295,9 +313,6 @@ pub struct LineChoice<'a> {
     pub track_name: &'a str,
     pub layer: u8,
     pub sample_source: bool,
-    /// `tonic_octave n` on a pitched line that writes notes; not part of
-    /// which line it is.
-    pub tonic_octave: Option<i8>,
 }
 
 impl LineChoice<'_> {
@@ -308,16 +323,12 @@ impl LineChoice<'_> {
             && !line.dynamics
     }
 
-    /// `line "Keys"`, with `voice_layer n`, `tonic_octave n` and
-    /// `sample_source` as needed.
+    /// `line "Keys"`, with `voice_layer n` and `sample_source` as needed.
     #[must_use]
     pub fn header(&self) -> String {
         let mut words: Vec<String> = vec![format!("line \"{}\"", self.track_name)];
         if self.layer != 1 {
             words.push(format!("voice_layer {}", self.layer));
-        }
-        if let Some(octave) = self.tonic_octave {
-            words.push(format!("tonic_octave {octave}"));
         }
         if self.sample_source {
             words.push(String::from("sample_source"));
@@ -523,19 +534,16 @@ mod tests {
             track_name: "Bass",
             layer: 1,
             sample_source: false,
-            tonic_octave: None,
         };
         let replaced: String = replace_line(
             DEMO,
             &source,
             "Chorus",
             choice,
-            vec![String::from(
-                "  line \"Bass\"  tonic_octave 2  | P4:w | P5:w |",
-            )],
+            vec![String::from("  line \"Bass\"  | F2:w | G2:w |")],
         )
         .unwrap();
-        assert!(replaced.contains("line \"Bass\"  tonic_octave 2  | P4:w | P5:w |"));
+        assert!(replaced.contains("line \"Bass\"  | F2:w | G2:w |"));
         reads(&replaced);
         let added: String = replace_line(
             DEMO,

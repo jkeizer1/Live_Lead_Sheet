@@ -28,7 +28,7 @@ What the page shows:
 - the lead track's chords as Roman numerals above voice layer 1, where the
   chord changes;
 - a cue control track as a one-line rhythm staff with each cue's name;
-- accents, marcato, staccato, fermatas, ties, and legato as slurs.
+- accents, marcato, staccato, ties, and legato as slurs.
 
 Limitations, by design for now:
 

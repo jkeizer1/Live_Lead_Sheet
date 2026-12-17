@@ -1,0 +1,48 @@
+# Read by crates/render (screen_staff.rs, tests octave_signs_stand_where_composed_clear_of_the_notes and the_dynamics_row_stands_below_an_8vb_sign).
+# Octave signs, one section per case: "Above", an 8va over three notes then loco; "Again", +8va written twice; "Loco", loco where no sign is in force; "Below", an 8vb under low notes with a dynamics line; "Grand", an 8vb on the treble staff of a grand staff.
+song "Octave signs"
+chord_numeral_standard key_dependent
+
+track "Clock"
+  type clock_and_transport
+
+track "Melody"
+  type mono_voice
+  notes pitched
+  clef treble
+  lead
+
+track "Piano"
+  type poly_voice
+  notes pitched
+  clef grand
+
+song_composition
+  key C major  meter 4/4  tempo 100 beats/min
+  "Above"
+  "Again"
+  "Loco"
+  "Below"
+  "Grand"
+song_composition_close
+
+section "Above"  key C major
+  meter 4/4
+  line "Melody"  | +8va C6:q D6:q E6:h | loco C5:w |
+
+section "Again"  key C major
+  meter 4/4
+  line "Melody"  | +8va C6:h +8va D6:h |
+
+section "Loco"  key C major
+  meter 4/4
+  line "Melody"  | loco C5:w |
+
+section "Below"  key C major
+  meter 4/4
+  line "Melody"  | -8va A3:h G3:h |
+  line "Melody"  dynamics  | f:w |
+
+section "Grand"  key C major
+  meter 4/4
+  line "Piano"  | -8va C5:w |

@@ -1,6 +1,7 @@
 # Read by crates/composer (session.rs, test a_line_converts_between_coupled_and_sampled_keeping_its_notes).
 # A sampled bass whose source moves from C2 to G2 halfway through a whole note: track and hold, which a coupled line cannot compose, so converting it to coupled is refused.
 song "Sampled hold"
+chord_numeral_standard key_dependent
 
 track "Clock"
   type clock_and_transport
@@ -23,6 +24,6 @@ song_composition_close
 
 section "Verse"  key C major
   meter 4/4
-  line "Keys"  tonic_octave 4  | I:w |
-  line "Bass"  tonic_octave 2  sample_source  | P1 P5 |
-  line "Bass"                 | :w |
+  line "Keys"  | I:w |
+  line "Bass"  sample_source  | C2 G2 |
+  line "Bass"                 | ?:w |

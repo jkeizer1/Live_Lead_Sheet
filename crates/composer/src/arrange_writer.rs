@@ -5,16 +5,18 @@
 use vocabulary::key::Key;
 use vocabulary::song::Song;
 
-use crate::arrange_editor::ArrangeEdit;
+use crate::arrange_editor::{ArrangeEdit, SectionTempoWrite, TempoChoice};
 use crate::composition_edits::{
-    add_change_after, add_entry_after, add_new_section, delete_section, meter_words, move_row,
-    remove_change, rename_section, set_change, set_section_meter, set_section_settings,
-    set_start_setting,
+    add_change_after, add_entry_after, add_new_section, copy_section, delete_section, meter_words,
+    move_row, move_section, remove_change, rename_section, set_change, set_section_meter,
+    set_section_settings, set_section_tempo_words, set_start_setting,
 };
 use crate::edits::{
-    duplicate_entry, remove_entry, set_entry_key, set_entry_repeat, set_entry_tempo,
+    duplicate_entry, remove_entry, set_entry_key, set_entry_repeat, set_entry_section_tempo,
+    set_entry_tempo,
 };
 use crate::key_signature::key_text;
+use crate::section_transpose::set_section_key_moving_notes;
 use crate::song_source::{CompositionRowSource, EntryKeyChoice, SongSource};
 
 /// The change line at `line_index`, as written.
@@ -30,6 +32,112 @@ fn change_at(source: &SongSource, line_index: usize) -> Option<(Option<String>, 
             }
             _ => None,
         })
+}
+
+/// What an entry's tempo dialog accepted, written as one step: the
+/// section's tempo first (it rewrites only the section's lines, so the
+/// entry is found again in the text it leaves), then what the entry writes.
+fn write_entry_tempos(
+    (text, source): (&str, &SongSource),
+    entry: usize,
+    section_name: &str,
+    section_tempo: Option<&SectionTempoWrite>,
+    entry_tempo: Option<&TempoChoice>,
+) -> Result<(String, String), String> {
+    let name: String = entry_name(source, entry);
+    let mut said: Vec<String> = Vec::new();
+    let (text, source): (String, SongSource) = match section_tempo {
+        Some(write) => {
+            let words: Option<&str> = match write {
+                SectionTempoWrite::Set(words) => {
+                    said.push(format!("section {section_name} at {words}"));
+                    Some(words.as_str())
+                }
+                SectionTempoWrite::Remove => {
+                    said.push(format!("section {section_name} has no tempo of its own"));
+                    None
+                }
+            };
+            let written: String = set_section_tempo_words(text, source, section_name, words)?;
+            let written_source: SongSource = SongSource::read(&written);
+            (written, written_source)
+        }
+        None => (text.to_string(), source.clone()),
+    };
+    let text: String = match entry_tempo {
+        Some(TempoChoice::Own(words)) => {
+            said.push(format!("entry {name} plays at {words}"));
+            set_entry_tempo(&text, &source, entry, Some(words.clone()))?
+        }
+        Some(TempoChoice::Section) => {
+            said.push(format!("entry {name} plays its section's tempo"));
+            set_entry_section_tempo(&text, &source, entry)?
+        }
+        Some(TempoChoice::CurrentSongTempo) => {
+            said.push(format!("entry {name} plays the current song tempo"));
+            set_entry_tempo(&text, &source, entry, None)?
+        }
+        None => text,
+    };
+    Ok((text, capitalized(&said.join("; "))))
+}
+
+/// What an entry's key dialog accepted, written as one step: the section's
+/// new key first, its notes moved with it (to the new scale's steps when
+/// the mode changes), then what the entry writes.
+fn write_entry_keys(
+    (text, source, song): (&str, &SongSource, &Song),
+    entry: usize,
+    section_name: &str,
+    section_key: Option<Key>,
+    entry_choice: Option<&EntryKeyChoice>,
+) -> Result<(String, String), String> {
+    let name: String = entry_name(source, entry);
+    let mut said: Vec<String> = Vec::new();
+    // The section's key rewrites only the section's lines, so the entry is
+    // found again in the text it leaves.
+    let (text, source): (String, SongSource) = match section_key {
+        Some(key) => {
+            said.push(format!(
+                "section \"{section_name}\" now in {key}, its notes moved with it"
+            ));
+            let moved: String =
+                set_section_key_moving_notes(text, source, song, section_name, key)?;
+            let moved_source: SongSource = SongSource::read(&moved);
+            (moved, moved_source)
+        }
+        None => (text.to_string(), source.clone()),
+    };
+    let text: String = match entry_choice {
+        Some(choice) => {
+            said.push(match choice {
+                EntryKeyChoice::SectionKeyOverride(words) => {
+                    format!("entry \"{name}\" plays {words}")
+                }
+                EntryKeyChoice::UseSectionKeyDefault => {
+                    format!("entry \"{name}\" plays its section's key")
+                }
+                EntryKeyChoice::Inherited => {
+                    format!("entry \"{name}\" writes no key; it plays its section's")
+                }
+                EntryKeyChoice::UseSongKey => {
+                    format!("entry \"{name}\" plays the current song key")
+                }
+            });
+            set_entry_key(&text, &source, entry, choice.clone())?
+        }
+        None => text,
+    };
+    Ok((text, capitalized(&said.join("; "))))
+}
+
+/// `text` with its first letter a capital, to open a message.
+fn capitalized(text: &str) -> String {
+    let mut letters: std::str::Chars<'_> = text.chars();
+    match letters.next() {
+        Some(first) => first.to_uppercase().chain(letters).collect(),
+        None => String::new(),
+    }
 }
 
 fn entry_name(source: &SongSource, entry: usize) -> String {
@@ -60,10 +168,10 @@ pub fn write_arrange_edit(
             format!("The song starts in {key}"),
         )),
         ArrangeEdit::StartMeter(meter) => Ok((
-            set_start_setting(text, source, "meter", &meter_words(*meter))?,
+            set_start_setting(text, source, "meter", &meter.words())?,
             format!(
                 "The song's tempo counts the beats of {}",
-                meter_words(*meter)
+                meter_words(meter.meter)
             ),
         )),
         ArrangeEdit::StartTempo(words) => Ok((
@@ -130,29 +238,35 @@ pub fn write_arrange_edit(
                 what,
             ))
         }
-        ArrangeEdit::SectionInOtherMode {
+        ArrangeEdit::EntryKeys {
             entry,
-            new_name,
-            key,
-        } => Ok((
-            crate::mode_section::section_in_other_mode(text, source, song, *entry, new_name, *key)?,
-            format!(
-                "New section \"{new_name}\" in {key}, each note on its scale step; the entry \
-                 plays it. Look it over in F3"
-            ),
-        )),
-        ArrangeEdit::EntryUseSectionKeyDefault { entry } => {
-            let name: String = entry_name(source, *entry);
-            Ok((
-                set_entry_key(text, source, *entry, EntryKeyChoice::UseSectionKeyDefault)?,
-                format!("Entry \"{name}\" plays its Section Key (use_section_key_default)"),
-            ))
-        }
+            section_name,
+            section_key,
+            entry_choice,
+        } => write_entry_keys(
+            (text, source, song),
+            *entry,
+            section_name,
+            *section_key,
+            entry_choice.as_ref(),
+        ),
+        ArrangeEdit::EntryTempos {
+            entry,
+            section_name,
+            section_tempo,
+            entry_tempo,
+        } => write_entry_tempos(
+            (text, source),
+            *entry,
+            section_name,
+            section_tempo.as_ref(),
+            entry_tempo.as_ref(),
+        ),
         ArrangeEdit::EntryTempo { entry, tempo_words } => {
             let name: String = entry_name(source, *entry);
             let what: String = match tempo_words {
                 Some(words) => format!("Entry \"{name}\" plays at {words}"),
-                None => format!("Entry \"{name}\" plays at the tempo it inherits"),
+                None => format!("Entry \"{name}\" plays at the current song tempo"),
             };
             Ok((
                 set_entry_tempo(text, source, *entry, tempo_words.clone())?,
@@ -175,8 +289,8 @@ pub fn write_arrange_edit(
             section_name,
             meter,
         } => Ok((
-            set_section_meter(text, source, song, section_name, *meter)?,
-            format!("Section \"{section_name}\" is in {}", meter_words(*meter)),
+            set_section_meter(text, source, song, section_name, (*meter, &[]))?,
+            format!("Section \"{section_name}\" is in {}", meter.words()),
         )),
         ArrangeEdit::Rename { old_name, new_name } => Ok((
             rename_section(text, source, old_name, new_name)?,
@@ -207,9 +321,22 @@ pub fn write_arrange_edit(
                 format!("Entry \"{name}\" written again after itself"),
             ))
         }
-        ArrangeEdit::AddChange { after_row, key } => Ok((
-            add_change_after(text, source, *after_row, *key)?,
-            String::from("Key change added. Choose its key, or give it a tempo"),
+        ArrangeEdit::CopySection {
+            section_name,
+            new_name,
+        } => Ok((
+            copy_section(text, source, section_name, new_name)?,
+            format!("{new_name} made as a copy of {section_name}. Compose it in F3"),
+        )),
+        ArrangeEdit::MoveSection {
+            section_name,
+            delta,
+        } => Ok((
+            move_section(text, source, section_name, *delta)?,
+            format!(
+                "{section_name} moved {}",
+                if *delta < 0 { "up" } else { "down" }
+            ),
         )),
         ArrangeEdit::AddEntry {
             after_row,
@@ -218,11 +345,39 @@ pub fn write_arrange_edit(
             add_entry_after(text, source, *after_row, section_name)?,
             format!("Entry \"{section_name}\" added"),
         )),
-        ArrangeEdit::NewSection { after_row, section } => Ok((
-            add_new_section(text, source, song, *after_row, section)?,
+        ArrangeEdit::AddChange {
+            after_row,
+            key,
+            tempo_words,
+        } => {
+            let key_words: Option<String> = key.map(key_text);
+            let what: String = match (&key_words, tempo_words) {
+                (Some(key), Some(tempo)) => format!("Change line added: {key}, {tempo}"),
+                (Some(key), None) => format!("Change line added: {key}"),
+                (None, Some(tempo)) => format!("Change line added: {tempo}"),
+                (None, None) => String::from("Change line added"),
+            };
+            Ok((
+                add_change_after(
+                    text,
+                    source,
+                    *after_row,
+                    key_words.as_deref(),
+                    tempo_words.as_deref(),
+                )?,
+                what,
+            ))
+        }
+        ArrangeEdit::NewSection {
+            after_row,
+            section,
+            bar_count,
+        } => Ok((
+            add_new_section(text, source, song, *after_row, section, *bar_count)?,
             format!(
-                "Section \"{}\" made, with one bar of rest. Compose it in the Section Editor (F3)",
-                section.name
+                "{} made, with {bar_count} empty {}. Compose it in the Section Editor (F3)",
+                section.name,
+                if *bar_count == 1 { "bar" } else { "bars" }
             ),
         )),
         ArrangeEdit::SectionSettings {

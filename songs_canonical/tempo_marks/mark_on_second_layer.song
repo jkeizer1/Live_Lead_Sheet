@@ -1,6 +1,7 @@
 # Canonical test song (deliberately wrong): crates/song_text/tests/tempo_marks_plan.rs, test `mark_on_second_layer`.
 # A tempo mark on voice layer 2 of the lead track. The loader must refuse it: only voice layer 1 takes marks.
 song "T"
+chord_numeral_standard key_dependent
 track "Clock"
   type clock_and_transport
 track "Keys"
@@ -14,8 +15,8 @@ track "Bass"
   clef bass
 section "A"
   key C major  meter 4/4  tempo 100 beats/min
-  line "Keys"  tonic_octave 4  | I:w | I:w |
-  line "Keys"  voice_layer 2  tonic_octave 4  | tempo 90 beats/min P1:w | P1:w |
+  line "Keys"  | I:w | I:w |
+  line "Keys"  voice_layer 2  | tempo 90 beats/min C4:w | C4:w |
 
 song_composition
   key C major  meter 4/4  tempo 100 beats/min

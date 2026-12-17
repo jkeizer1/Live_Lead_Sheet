@@ -51,11 +51,10 @@ fn target(target: ShellTarget) -> HitTarget {
 }
 
 /// What the numeral standard row shows.
-fn numerals_text(standard: Option<NumeralStandard>) -> &'static str {
+fn numerals_text(standard: NumeralStandard) -> &'static str {
     match standard {
-        None => "not set",
-        Some(NumeralStandard::KeyDependent) => "key dependent",
-        Some(NumeralStandard::MajorReferential) => "major referential",
+        NumeralStandard::KeyDependent => "key dependent",
+        NumeralStandard::MajorReferential => "major referential",
     }
 }
 
@@ -710,19 +709,24 @@ fn draw_studio_row(
     em: f32,
     view_row: &StudioRowView,
 ) -> Result<(), RenderError> {
-    if matches!(
-        view_row.row,
-        StudioRow::Heading | StudioRow::DestinationName(_)
-    ) {
+    if let StudioRow::DestinationName(_) = view_row.row {
+        // One destination under the "Cue destinations" title: its name at
+        // the settings' size, indented as a port is under "Ports"; its
+        // port and channel are indented further below it.
+        return text_left_in(
+            canvas,
+            &view_row.value,
+            area.left_x_pixels + 2.0 * unit,
+            area,
+            em,
+            colors::text(),
+        );
+    }
+    if view_row.row == StudioRow::Heading {
         // A section's title: bold and larger than the settings below it.
-        let title: String = if matches!(view_row.row, StudioRow::DestinationName(_)) {
-            format!("{}: {}", view_row.label, view_row.value)
-        } else {
-            view_row.label.clone()
-        };
         bold_left_in(
             canvas,
-            &title,
+            &view_row.label,
             area.left_x_pixels + unit,
             area,
             1.5 * unit,
@@ -754,10 +758,10 @@ fn draw_studio_row(
         } else {
             colors::text_soft()
         };
-        let indent: f32 = if matches!(view_row.row, StudioRow::Port(_)) {
-            2.0
-        } else {
-            1.0
+        let indent: f32 = match view_row.row {
+            StudioRow::Port(_) => 2.0,
+            StudioRow::DestinationPort(_) | StudioRow::DestinationChannel(_) => 3.0,
+            _ => 1.0,
         };
         text_left_in(
             canvas,

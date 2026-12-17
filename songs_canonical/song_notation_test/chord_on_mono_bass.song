@@ -1,6 +1,7 @@
 # Canonical test song (deliberately wrong): crates/song_text/examples/song_notation_test/main.rs, case "a chord on the mono bass".
 # The loader must refuse it with one message: a mono voice plays one note at a time.
 song "T"
+chord_numeral_standard key_dependent
 track "Clock"
  type clock_and_transport
 track "Keys"
@@ -14,7 +15,7 @@ track "Bass"
  clef bass
 section "A"
  key C major  meter 4/4  tempo 120 beats/min
- line "Bass"  tonic_octave 2 | P1:q / / V7 |
+ line "Bass" | C2:q C2:q C2:q V7:q |
 
 song_composition
   key C major  meter 4/4  tempo 100 beats/min

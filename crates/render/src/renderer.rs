@@ -15,11 +15,18 @@ pub struct Renderer {
     device: wgpu::Device,
     queue: wgpu::Queue,
     configuration: wgpu::SurfaceConfiguration,
+    /// The format frames are drawn in: always an sRGB one, so the colours,
+    /// given in linear light (`screen_theme::srgb`), are encoded back to the
+    /// sRGB values chosen. The surface's own format, or its sRGB view.
+    render_format: wgpu::TextureFormat,
     line_pipeline: LinePipeline,
     glyph_pipeline: GlyphPipeline,
     /// The same two, for the layer drawn on top (menus and dialogs).
     overlay_line_pipeline: LinePipeline,
     overlay_glyph_pipeline: GlyphPipeline,
+    /// The same two, for the top layer (the message list).
+    top_line_pipeline: LinePipeline,
+    top_glyph_pipeline: GlyphPipeline,
     adapter_summary: String,
 }
 
@@ -67,30 +74,58 @@ impl Renderer {
         // redraw thousands of times a second. Fifo waits for the screen's
         // refresh and is the one mode every Vulkan driver must offer.
         configuration.present_mode = wgpu::PresentMode::Fifo;
+        // Every colour is given in linear light, so frames must be drawn in
+        // an sRGB format, which encodes linear light back to the sRGB
+        // values chosen. The default format may be a plain one (Bgra8Unorm
+        // on some Vulkan drivers): written to it, linear values show darker
+        // and greyer than chosen. Prefer an sRGB format the surface offers;
+        // else draw through an sRGB view of the plain one.
+        let render_format: wgpu::TextureFormat = if configuration.format.is_srgb() {
+            configuration.format
+        } else if let Some(srgb) = surface
+            .get_capabilities(&adapter)
+            .formats
+            .into_iter()
+            .find(wgpu::TextureFormat::is_srgb)
+        {
+            configuration.format = srgb;
+            srgb
+        } else {
+            let view_format: wgpu::TextureFormat = configuration.format.add_srgb_suffix();
+            configuration.view_formats = vec![view_format];
+            view_format
+        };
         surface.configure(&device, &configuration);
         let adapter_summary: String = format!(
-            "{} ({:?}, {:?}), surface format {:?}, present mode {:?}",
+            "{} ({:?}, {:?}), surface format {:?}, drawn as {:?}, present mode {:?}",
             info.name,
             info.backend,
             info.device_type,
             configuration.format,
+            render_format,
             configuration.present_mode
         );
-        let line_pipeline: LinePipeline = LinePipeline::new(&device, configuration.format);
+        let line_pipeline: LinePipeline = LinePipeline::new(&device, render_format);
         let glyph_pipeline: GlyphPipeline =
-            GlyphPipeline::new(&device, &queue, configuration.format, atlas);
-        let overlay_line_pipeline: LinePipeline = LinePipeline::new(&device, configuration.format);
+            GlyphPipeline::new(&device, &queue, render_format, atlas);
+        let overlay_line_pipeline: LinePipeline = LinePipeline::new(&device, render_format);
         let overlay_glyph_pipeline: GlyphPipeline =
-            GlyphPipeline::new(&device, &queue, configuration.format, atlas);
+            GlyphPipeline::new(&device, &queue, render_format, atlas);
+        let top_line_pipeline: LinePipeline = LinePipeline::new(&device, render_format);
+        let top_glyph_pipeline: GlyphPipeline =
+            GlyphPipeline::new(&device, &queue, render_format, atlas);
         Ok(Renderer {
             surface,
             device,
             queue,
             configuration,
+            render_format,
             line_pipeline,
             glyph_pipeline,
             overlay_line_pipeline,
             overlay_glyph_pipeline,
+            top_line_pipeline,
+            top_glyph_pipeline,
             adapter_summary,
         })
     }
@@ -113,7 +148,8 @@ impl Renderer {
     }
 
     /// Draws one frame: the background, the lines, then the
-    /// glyphs on top, then the overlay layer's lines and glyphs.
+    /// glyphs on top, then the overlay layer's lines and glyphs, then the
+    /// top layer's.
     ///
     /// # Errors
     ///
@@ -147,6 +183,18 @@ impl Renderer {
             self.configuration.height,
             &frame.overlay_lines,
         )?;
+        self.top_glyph_pipeline.prepare(
+            &self.queue,
+            width_pixels,
+            height_pixels,
+            &frame.top_glyphs,
+        )?;
+        self.top_line_pipeline.prepare(
+            &self.queue,
+            self.configuration.width,
+            self.configuration.height,
+            &frame.top_lines,
+        )?;
         let surface_texture: wgpu::SurfaceTexture = match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(texture) => texture,
             wgpu::CurrentSurfaceTexture::Suboptimal(texture) => {
@@ -175,9 +223,13 @@ impl Renderer {
     }
 
     fn draw_to(&self, surface_texture: &wgpu::SurfaceTexture) {
-        let view: wgpu::TextureView = surface_texture
-            .texture
-            .create_view(&wgpu::TextureViewDescriptor::default());
+        let view: wgpu::TextureView =
+            surface_texture
+                .texture
+                .create_view(&wgpu::TextureViewDescriptor {
+                    format: Some(self.render_format),
+                    ..wgpu::TextureViewDescriptor::default()
+                });
         let mut encoder: wgpu::CommandEncoder = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
@@ -200,6 +252,8 @@ impl Renderer {
             self.glyph_pipeline.draw(&mut pass);
             self.overlay_line_pipeline.draw(&mut pass);
             self.overlay_glyph_pipeline.draw(&mut pass);
+            self.top_line_pipeline.draw(&mut pass);
+            self.top_glyph_pipeline.draw(&mut pass);
         }
         self.queue.submit(std::iter::once(encoder.finish()));
     }

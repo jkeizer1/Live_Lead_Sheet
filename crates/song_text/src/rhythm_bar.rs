@@ -2,7 +2,7 @@
 //! the groups `trp` and `fit` (Song Notation, section 3), in either of its
 //! two spellings: a rhythm library's, note value first (`q. e hr`), or a
 //! song line's, what it plays first (`C4:q. D4:e r:h`, Song Notation,
-//! section 4), where a length left off is the one before it in the line.
+//! section 4), where every element writes its length.
 //!
 //! Positions are worked out in subticks, eighths of a tick, so that a
 //! thirty-second note with two dots (1102.5 ticks) adds up exactly and a
@@ -46,6 +46,10 @@ pub struct BarElement {
     /// Octaves the element moves, from `+8va` (1), `-8va` (-1) or `loco` (0)
     /// written at the start of its bar or an earlier one on the line.
     pub octave_shift_octaves: i8,
+    /// True for the element an octave sign (`+8va`, `-8va`, `loco`) is
+    /// written just before, so the staff draws the sign where it is
+    /// composed, even where it changes nothing.
+    pub octave_sign_written: bool,
 }
 
 /// Which of the two spellings a bar is written in.
@@ -71,28 +75,42 @@ struct WrittenLength {
     dots: u32,
 }
 
-/// What a song line carries forward from one element and bar to the next:
-/// the last length written, dots included, across barlines and the text lines
-/// a line goes on over (in a group it is the written value, before the group
-/// squeezes it, so the element after `trp (C4:q D4 E4)` is a plain quarter,
-/// Song Notation, section 4); and the octave annotation in force.
+/// What a song line carries from one element and bar to the next: the
+/// octave annotation in force, and the function the last element wrote.
+/// Every element writes its length (Song Notation, section 4), so no length
+/// is carried; `written` only holds the quarter note that stands for each
+/// part while a `fit` group with no lengths is read as equal parts.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LineCarry {
     written: Option<WrittenLength>,
     /// The function (`trp(q q q)`) the last element wrote in place of a
-    /// length, as written. An element that writes no length plays it again
-    /// (Song Notation, section 3, "Repeating"); a length written clears it.
+    /// length, as written, so an element after it that writes no length is
+    /// told to write the function again; a length written clears it.
     function_text: Option<String>,
     /// How many lengths elements have written; a group reads it to tell
     /// whether it holds any length of its own.
     lengths_written: u32,
     /// `+8va` is 1, `-8va` is -1, `loco` is 0, until the next annotation.
     octave_shift_octaves: i8,
+    /// An octave annotation was written and no element has followed it yet.
+    octave_sign_pending: bool,
+    /// True only while a `fit` function is read for equal parts, where its
+    /// elements write no length and the function shares its time among them.
+    equal_parts: bool,
 }
 
 impl LineCarry {
-    /// Nothing written yet: the first element of a line writes its length,
-    /// and the octave is the clef's.
+    /// Nothing written yet, with the octave annotation in force where a
+    /// typed element goes: `+8va` 1, `-8va` -1, none or `loco` 0.
+    #[must_use]
+    pub fn with_octave_shift(octave_shift_octaves: i8) -> LineCarry {
+        LineCarry {
+            octave_shift_octaves,
+            ..LineCarry::start_of_line()
+        }
+    }
+
+    /// Nothing written yet, and the octave is the clef's.
     #[must_use]
     pub fn start_of_line() -> LineCarry {
         LineCarry {
@@ -100,6 +118,8 @@ impl LineCarry {
             function_text: None,
             lengths_written: 0,
             octave_shift_octaves: 0,
+            octave_sign_pending: false,
+            equal_parts: false,
         }
     }
 }
@@ -130,6 +150,60 @@ struct WrittenElement {
     tied_to_next: bool,
     contents_text: Option<String>,
     from_source: bool,
+    /// Where the element's own text is, for an editor that changes one
+    /// element and leaves the rest of the line as written.
+    written_at: Option<WrittenAt>,
+}
+
+/// An element's own text: character positions in the text being read, and
+/// what it takes from the elements before it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct WrittenAt {
+    start: usize,
+    end: usize,
+    writes_length: bool,
+    plays_same: bool,
+}
+
+impl WrittenAt {
+    fn shifted(self, characters: usize) -> WrittenAt {
+        WrittenAt {
+            start: self.start + characters,
+            end: self.end + characters,
+            ..self
+        }
+    }
+}
+
+/// How an element stands in the text of its bar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ElementForm {
+    /// One element, written by itself: `G4:q>`.
+    Single,
+    /// One of the elements written inside a group or function:
+    /// `trp(C4:q E4:q G4:q)`, `C4:fitQ(e e e)`.
+    InGroup,
+    /// One of the elements `euclid` spreads over its bar.
+    Euclid,
+}
+
+/// Where a placed element is written in its bar's text: byte ranges in the
+/// text handed to [`parse_bar_spans`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ElementSpan {
+    /// The whole element as written, or the whole group or function it
+    /// belongs to.
+    pub token: std::ops::Range<usize>,
+    /// The element's own text inside a group; the same as `token` for a
+    /// single element; `None` when it has no text of its own (euclid).
+    pub own: Option<std::ops::Range<usize>>,
+    pub form: ElementForm,
+    /// Whether its own text writes its length; one that does not is a part
+    /// of a `fit` group with no lengths, which shares the group's time
+    /// equally.
+    pub writes_length: bool,
+    /// Whether it plays what the sounding element before it played (`/`).
+    pub plays_same: bool,
 }
 
 /// What a group does to the natural length of what is inside it.
@@ -159,9 +233,79 @@ pub fn parse_bar(
     if notation == BarNotation::Dynamics {
         return parse_dynamics_bar(bar_text, bar_number, bar_meter, carry);
     }
+    parse_bar_spans(bar_text, bar_number, bar_meter, notation, carry).map(
+        |spanned: Vec<(BarElement, ElementSpan)>| {
+            spanned.into_iter().map(|(element, _)| element).collect()
+        },
+    )
+}
+
+/// [`parse_bar`] for a rhythm or song line, each element with where it is
+/// written in `bar_text`: what an editor needs to change one element and
+/// leave the rest of the bar as the musician wrote it.
+///
+/// # Errors
+///
+/// As [`parse_bar`]; a dynamics bar is refused, since its elements are read
+/// as a whole.
+pub fn parse_bar_spans(
+    bar_text: &str,
+    bar_number: usize,
+    bar_meter: TimeSignature,
+    notation: BarNotation,
+    carry: &mut LineCarry,
+) -> Result<Vec<(BarElement, ElementSpan)>, String> {
+    if notation == BarNotation::Dynamics {
+        return Err(String::from(
+            "internal error: a dynamics bar is read as a whole, with no element spans",
+        ));
+    }
+    parse_spans(bar_text, bar_number, bar_meter, notation, carry, true)
+}
+
+/// The elements typed for part of a song line's bar (E in the Section
+/// Editor): one or more, read as a song line reads them, but not checked
+/// against the bar's length, which the editor fills with rests or holds
+/// over full. `bar_meter` sizes `fitBar` and `euclid`.
+///
+/// # Errors
+///
+/// When the text is not elements of a song line, or holds none.
+pub fn parse_song_fragment(
+    text: &str,
+    bar_meter: TimeSignature,
+    carry: &mut LineCarry,
+) -> Result<Vec<BarElement>, String> {
+    parse_spans(text, 1, bar_meter, BarNotation::SongLine, carry, false).map(
+        |spanned: Vec<(BarElement, ElementSpan)>| {
+            spanned.into_iter().map(|(element, _)| element).collect()
+        },
+    )
+}
+
+/// [`parse_bar_spans`] for a rhythm or song line (never a dynamics line),
+/// checking that the elements fill the bar exactly only when `whole_bar`.
+fn parse_spans(
+    bar_text: &str,
+    bar_number: usize,
+    bar_meter: TimeSignature,
+    notation: BarNotation,
+    carry: &mut LineCarry,
+    whole_bar: bool,
+) -> Result<Vec<(BarElement, ElementSpan)>, String> {
     let bar_length_ticks: u64 = bar_meter.bar_length().ticks();
     let mut cursor: Cursor = Cursor::new(bar_text);
+    // The byte where each character starts, and the end: spans leave this
+    // module as byte ranges of `bar_text`.
+    let byte_of: Vec<usize> = bar_text
+        .char_indices()
+        .map(|(byte, _)| byte)
+        .chain(std::iter::once(bar_text.len()))
+        .collect();
+    let bytes =
+        |start: usize, end: usize| -> std::ops::Range<usize> { byte_of[start]..byte_of[end] };
     let mut placed: Vec<BarElement> = Vec::new();
+    let mut spans: Vec<ElementSpan> = Vec::new();
     let mut position_subticks: u64 = 0;
 
     loop {
@@ -172,6 +316,7 @@ pub fn parse_bar(
         if cursor.peek().is_none() {
             break;
         }
+        let token_start: usize = cursor.position;
         if notation == BarNotation::SongLine && cursor.element_text().contains(":euclid(") {
             if !placed.is_empty() {
                 return Err(format!(
@@ -181,58 +326,102 @@ pub fn parse_bar(
             }
             let mut euclid: Vec<BarElement> =
                 parse_euclid_bar(&mut cursor, bar_number, bar_length_ticks)?;
-            for element in &mut euclid {
-                element.octave_shift_octaves = carry.octave_shift_octaves;
-            }
-            return Ok(euclid);
+            let token: std::ops::Range<usize> = bytes(token_start, cursor.position);
+            take_octave_sign(&mut euclid, carry);
+            return Ok(euclid_spans(euclid, &token));
         }
         let placed_before: usize = placed.len();
-        let function: Option<(GroupLength, Vec<WrittenElement>)> =
+        let function: Option<(GroupLength, Vec<WrittenElement>, ElementForm)> =
             if notation == BarNotation::SongLine {
                 parse_song_function(&mut cursor, bar_length_ticks, carry)?
             } else {
                 None
             };
-        let group: Option<(GroupLength, Vec<WrittenElement>)> = if function.is_some() {
+        let group: Option<(GroupLength, Vec<WrittenElement>, ElementForm)> = if function.is_some() {
             function
         } else if cursor.starts_with("trp") || cursor.starts_with("fit") {
-            Some(parse_standalone_group(
-                &mut cursor,
-                bar_length_ticks,
-                notation,
-                carry,
-            )?)
+            let (group_length, inner): (GroupLength, Vec<WrittenElement>) =
+                parse_standalone_group(&mut cursor, bar_length_ticks, notation, carry)?;
+            Some((group_length, inner, ElementForm::InGroup))
         } else {
             None
         };
-        if let Some((group_length, inner)) = group {
-            let group_subticks: u64 = group_length_subticks(group_length, &inner, bar_number)?;
-            placed.extend(place(
-                position_subticks,
-                group_subticks,
-                &inner,
-                bar_number,
-            )?);
-            position_subticks += group_subticks;
-        } else {
-            let element: WrittenElement = parse_element(&mut cursor, notation, carry)?;
-            let element_subticks: u64 = element.length_subticks;
-            placed.extend(place(
-                position_subticks,
-                element_subticks,
-                &[element],
-                bar_number,
-            )?);
-            position_subticks += element_subticks;
+        let (written, form): (Vec<WrittenElement>, ElementForm) =
+            if let Some((group_length, inner, form)) = group {
+                let group_subticks: u64 = group_length_subticks(group_length, &inner, bar_number)?;
+                placed.extend(place(
+                    position_subticks,
+                    group_subticks,
+                    &inner,
+                    bar_number,
+                )?);
+                position_subticks += group_subticks;
+                (inner, form)
+            } else {
+                let element: WrittenElement = parse_element(&mut cursor, notation, carry)?;
+                let element_subticks: u64 = element.length_subticks;
+                placed.extend(place(
+                    position_subticks,
+                    element_subticks,
+                    std::slice::from_ref(&element),
+                    bar_number,
+                )?);
+                position_subticks += element_subticks;
+                (vec![element], ElementForm::Single)
+            };
+        let token: std::ops::Range<usize> = bytes(token_start, cursor.position);
+        for element in &written {
+            let own: Option<WrittenAt> = element.written_at;
+            spans.push(ElementSpan {
+                token: token.clone(),
+                own: own.map(|at: WrittenAt| bytes(at.start, at.end)),
+                form,
+                writes_length: own.is_some_and(|at: WrittenAt| at.writes_length),
+                plays_same: own.is_some_and(|at: WrittenAt| at.plays_same),
+            });
         }
-        // The octave annotation in force when the element was written.
-        for element in &mut placed[placed_before..] {
-            element.octave_shift_octaves = carry.octave_shift_octaves;
-        }
+        take_octave_sign(&mut placed[placed_before..], carry);
     }
 
-    check_bar_is_full(&placed, position_subticks, bar_number, bar_meter, notation)?;
-    Ok(placed)
+    if whole_bar {
+        check_bar_is_full(&placed, position_subticks, bar_number, bar_meter, notation)?;
+    } else {
+        check_something_typed(&placed)?;
+    }
+    Ok(placed.into_iter().zip(spans).collect())
+}
+
+/// A typed part of a bar holds at least one element.
+fn check_something_typed(placed: &[BarElement]) -> Result<(), String> {
+    if placed.is_empty() {
+        return Err(String::from(
+            "nothing is typed. Type a note or a rest, e.g. C4:q",
+        ));
+    }
+    Ok(())
+}
+
+/// The elements `euclid` gives, each spanning the whole function: none has
+/// text of its own.
+fn euclid_spans(
+    euclid: Vec<BarElement>,
+    token: &std::ops::Range<usize>,
+) -> Vec<(BarElement, ElementSpan)> {
+    euclid
+        .into_iter()
+        .map(|element: BarElement| {
+            (
+                element,
+                ElementSpan {
+                    token: token.clone(),
+                    own: None,
+                    form: ElementForm::Euclid,
+                    writes_length: true,
+                    plays_same: false,
+                },
+            )
+        })
+        .collect()
 }
 
 /// The bar has elements and they add up exactly to the length of its meter.
@@ -293,10 +482,24 @@ fn take_octave_annotations(cursor: &mut Cursor, carry: &mut LineCarry) {
             _ => return,
         };
         carry.octave_shift_octaves = octave_shift_octaves;
+        carry.octave_sign_pending = true;
         for _ in word.chars() {
             cursor.next();
         }
         cursor.skip_whitespace();
+    }
+}
+
+/// The elements just written take the octave annotation in force; the
+/// first of them, a sign written just before it, if one is waiting (a sign
+/// before a group or `euclid` belongs to its first element).
+fn take_octave_sign(written: &mut [BarElement], carry: &mut LineCarry) {
+    for element in written.iter_mut() {
+        element.octave_shift_octaves = carry.octave_shift_octaves;
+    }
+    if let Some(first) = written.first_mut() {
+        first.octave_sign_written = carry.octave_sign_pending;
+        carry.octave_sign_pending = false;
     }
 }
 
@@ -473,6 +676,7 @@ fn parse_euclid_bar(
                 contents_text: contents_text.clone(),
                 from_source,
                 octave_shift_octaves: 0,
+                octave_sign_written: false,
             });
         } else if let Some(last) = placed
             .last_mut()
@@ -490,6 +694,7 @@ fn parse_euclid_bar(
                 contents_text: None,
                 from_source: false,
                 octave_shift_octaves: 0,
+                octave_sign_written: false,
             });
         }
     }
@@ -528,6 +733,7 @@ pub fn parse_bars(
             let (annotation, rest): (Option<i8>, &str) = split_octave_annotation(bar_text);
             if let Some(octave_shift_octaves) = annotation {
                 carry.octave_shift_octaves = octave_shift_octaves;
+                carry.octave_sign_pending = true;
             }
             rest
         } else {
@@ -605,7 +811,7 @@ fn parse_source_bar(
                 return Err(format!(
                     "bar {bar_number}: \"{element_text}\": a sample_source line has no lengths, \
                      marks or ties. Write the chord or note alone, and its length on the rhythm \
-                     line below it, e.g. :q"
+                     line below it, e.g. ?:q"
                 ));
             }
         }
@@ -637,6 +843,7 @@ fn parse_source_bar(
             contents_text: text,
             from_source: false,
             octave_shift_octaves: 0,
+            octave_sign_written: false,
         });
     }
     Ok(placed)
@@ -706,6 +913,7 @@ fn place(
             contents_text: element.contents_text.clone(),
             from_source: element.from_source,
             octave_shift_octaves: 0,
+            octave_sign_written: false,
         });
     }
     Ok(result)
@@ -715,17 +923,17 @@ fn place(
 const FUNCTION_NAMES: [&str; 6] = ["trp", "fitQ", "fitE", "fitH", "fitW", "fitBar"];
 
 /// A song line's element whose length is a function: `C2:trp(q q q)`,
-/// `I:fitBar(q e e h)>`, `:trp(q r q)`; or an element that writes no length
-/// while the line's last length was a function (`/`, `D2`), which plays the
-/// function again. What is written before the colon plays on every sounding
-/// element the function gives; marks after the `)` apply to each of them.
+/// `I:fitBar(q e e h)>`, `?:trp(q r q)`. What is written before the colon
+/// plays on every sounding element the function gives; marks after the `)`
+/// apply to each of them. An element with no length after a function is
+/// refused: a function played again is written again.
 /// `None` when the element is an ordinary one, left for the ordinary parser
 /// (which also reports any mistake in it).
 fn parse_song_function(
     cursor: &mut Cursor,
     bar_length_ticks: u64,
     carry: &mut LineCarry,
-) -> Result<Option<(GroupLength, Vec<WrittenElement>)>, String> {
+) -> Result<Option<(GroupLength, Vec<WrittenElement>, ElementForm)>, String> {
     // A group standing alone (`trp(F2:q A2:q C2:q)`) is no function form:
     // the group parser reads it.
     if cursor.starts_with("trp") || cursor.starts_with("fit") {
@@ -740,17 +948,21 @@ fn parse_song_function(
     if cursor.peek() == Some(':') {
         cursor.next();
     }
-    let mut written_here: bool = true;
+    // Where the function's text starts, for the places of its elements.
+    let function_start: usize = cursor.position;
     let function_text: String = if let Some(text) = take_function_text(cursor)? {
         text
     } else if matches!(parse_written_length(cursor), Ok(None)) {
-        written_here = false;
-        // No length written: the function before it plays again.
-        let Some(text) = carry.function_text.clone() else {
-            cursor.position = start_position;
-            return Ok(None);
-        };
-        text
+        // No length written. A function is never played again by an element
+        // with no length: it is written again (Song Notation, section 3).
+        if let Some(text) = carry.function_text.clone() {
+            return Err(format!(
+                "\"{element_text}\" has no length. To play {text} again, write the function \
+                 again, e.g. C2:{text}"
+            ));
+        }
+        cursor.position = start_position;
+        return Ok(None);
     } else {
         cursor.position = start_position;
         return Ok(None);
@@ -766,12 +978,10 @@ fn parse_song_function(
         true,
         &mut LineCarry::start_of_line(),
     )?;
-    // A group played again keeps the marks it was written with; a function
-    // written after a colon takes its marks after the ).
-    if written_here
-        && lengths.iter().any(|length: &WrittenElement| {
-            length.marks != ElementMarks::NONE || length.tied_to_next
-        })
+    // A function written after a colon takes its marks after the ).
+    if lengths
+        .iter()
+        .any(|length: &WrittenElement| length.marks != ElementMarks::NONE || length.tied_to_next)
     {
         return Err(format!(
             "\"{function_text}\": write marks and ties after the ), where they apply to every \
@@ -795,21 +1005,22 @@ fn parse_song_function(
             ));
         }
     }
-    let Some(elements) = give_function_its_contents(lengths, contents, marks)? else {
-        if written_here {
-            return Err(format!(
-                "every element of {function_text} names what it plays, so what is before the \
-                 colon plays nothing. Write the function alone, e.g. trp(F2:q A2:q C2:q)"
-            ));
-        }
-        // Only `/` plays such a group again; a note with no length after it
-        // is an ordinary element with the carried length.
-        cursor.position = start_position;
-        carry.function_text = None;
-        return Ok(None);
+    let outer_is_same: bool = matches!(contents, WrittenContents::Same);
+    let Some(mut elements) = give_function_its_contents(lengths, contents, marks)? else {
+        return Err(format!(
+            "every element of {function_text} names what it plays, so what is before the \
+             colon plays nothing. Write the function alone, e.g. trp(F2:q A2:q C2:q)"
+        ));
     };
+    // The elements' text is inside the function, read from its own start.
+    for element in &mut elements {
+        element.written_at = element.written_at.map(|at: WrittenAt| WrittenAt {
+            plays_same: at.plays_same || (outer_is_same && element.contents_text.is_none()),
+            ..at.shifted(function_start)
+        });
+    }
     carry.function_text = Some(function_text);
-    Ok(Some((group_length, elements)))
+    Ok(Some((group_length, elements, ElementForm::InGroup)))
 }
 
 /// What each element of a function plays. An element that names what it
@@ -975,6 +1186,7 @@ fn parse_group_elements(
                              length first, e.g. {name}(qr q q)"
                         ));
                     };
+                    let rest_start: usize = cursor.position;
                     cursor.next();
                     inner.push(WrittenElement {
                         length_subticks: previous_length_subticks,
@@ -983,6 +1195,12 @@ fn parse_group_elements(
                         tied_to_next: false,
                         contents_text: None,
                         from_source: false,
+                        written_at: Some(WrittenAt {
+                            start: rest_start,
+                            end: cursor.position,
+                            writes_length: false,
+                            plays_same: false,
+                        }),
                     });
                     continue;
                 }
@@ -1025,9 +1243,8 @@ fn parse_group(
     // with a quarter note to stand for each; if any element writes a length,
     // read it again as written, so a missing length is reported.
     let after_bracket_position: usize = cursor.position;
-    let equal_parts_possible: bool = notation == BarNotation::SongLine
-        && carry.written.is_none()
-        && matches!(group_length, GroupLength::Fixed { .. });
+    let equal_parts_possible: bool =
+        notation == BarNotation::SongLine && matches!(group_length, GroupLength::Fixed { .. });
     let mut equal_parts: Option<Vec<WrittenElement>> = None;
     if equal_parts_possible {
         let mut probe: LineCarry = carry.clone();
@@ -1035,6 +1252,8 @@ fn parse_group(
             base_ticks: TICKS_PER_QUARTER_NOTE,
             dots: 0,
         });
+        probe.equal_parts = true;
+        probe.lengths_written = 0;
         equal_parts = parse_group_elements(cursor, &name, notation, bare_lengths, &mut probe)
             .ok()
             .filter(|_| probe.lengths_written == 0);
@@ -1117,10 +1336,16 @@ fn parse_dynamics_token(cursor: &mut Cursor) -> Result<DynamicsToken, String> {
              < (crescendo), > (diminuendo) or r (no change), then its length, e.g. p:w"
         ));
     };
-    if cursor.peek() == Some(':') {
+    let has_colon: bool = cursor.peek() == Some(':');
+    if has_colon {
         cursor.next();
     }
     let written_length: Option<WrittenLength> = parse_written_length(cursor)?;
+    if written_length.is_some() != has_colon {
+        return Err(format!(
+            "\"{element_text}\": a length is written after a colon, e.g. {word}:w"
+        ));
+    }
     match cursor.peek() {
         None => {}
         Some(character) if character.is_whitespace() => {}
@@ -1184,6 +1409,8 @@ fn parse_dynamics_bar(
                     Some(token.word.clone())
                 },
                 from_source: false,
+                // A dynamics bar is edited as a whole.
+                written_at: None,
             }
         })
         .collect();
@@ -1249,18 +1476,17 @@ fn resolve_dynamics_lengths(
         if is_point(index) || is_fill(index) {
             continue;
         }
+        // Every element writes its length; only a point beside a ramp and a
+        // ramp that fills the bar leave it off (Song Notation, section 5).
         let length: WrittenLength = if let Some(written) = token.written_length {
             carry.written = Some(written);
             carry.function_text = None;
             written
         } else {
-            carry.written.ok_or_else(|| {
-                format!(
-                    "bar {bar_number}: \"{}\" has no length, and nothing before it in this \
-                     line gives one. Write it, e.g. {}:w",
-                    token.word, token.word
-                )
-            })?
+            return Err(format!(
+                "bar {bar_number}: \"{}\" has no length. Write it after a colon, e.g. {}:w",
+                token.word, token.word
+            ));
         };
         nominal_subticks[index] =
             dotted_length_subticks(length.base_ticks, length.dots, SUBTICKS_PER_TICK);
@@ -1310,6 +1536,7 @@ fn resolve_dynamics_lengths(
 /// A rhythm library's element: value, then `r` and dots in either order
 /// (`hr.` and `h.r` are the same dotted half rest), then marks, then a tie.
 fn parse_rhythm_element(cursor: &mut Cursor) -> Result<WrittenElement, String> {
+    let start: usize = cursor.position;
     let base_ticks: u64 = parse_note_value(cursor)?;
 
     let mut is_rest: bool = false;
@@ -1351,7 +1578,7 @@ fn parse_rhythm_element(cursor: &mut Cursor) -> Result<WrittenElement, String> {
         Some(character) => {
             return Err(format!(
                 "'{character}' is not expected here. After a note value come r and dots, \
-                 then marks (> >> < << ' _ ^), then ~ for a tie"
+                 then marks (> >> < << ' _), then ~ for a tie"
             ));
         }
     }
@@ -1369,6 +1596,12 @@ fn parse_rhythm_element(cursor: &mut Cursor) -> Result<WrittenElement, String> {
         tied_to_next,
         contents_text: None,
         from_source: false,
+        written_at: Some(WrittenAt {
+            start,
+            end: cursor.position,
+            writes_length: true,
+            plays_same: false,
+        }),
     })
 }
 
@@ -1391,6 +1624,7 @@ fn parse_song_element(
     cursor: &mut Cursor,
     carry: &mut LineCarry,
 ) -> Result<WrittenElement, String> {
+    let start: usize = cursor.position;
     let element_text: String = cursor.element_text();
     if element_text.starts_with(|character: char| "whqest".contains(character)) {
         return Err(format!(
@@ -1399,10 +1633,29 @@ fn parse_song_element(
         ));
     }
     let contents: WrittenContents = parse_song_contents(cursor, &element_text)?;
-    if cursor.peek() == Some(':') {
+    // What it plays, as written: the characters read so far.
+    let plays: String = element_text.chars().take(cursor.position - start).collect();
+    let has_colon: bool = cursor.peek() == Some(':');
+    if has_colon {
         cursor.next();
     }
     let written_length: Option<WrittenLength> = parse_written_length(cursor)?;
+    // Every element writes its colon and its length (Song Notation,
+    // section 4), except inside a `fit` function of equal parts.
+    if !carry.equal_parts && (!has_colon || written_length.is_none()) {
+        if cursor.peek() == Some('#') {
+            return Err(misplaced_sharp(&element_text));
+        }
+        if written_length.is_none() {
+            return Err(format!(
+                "\"{element_text}\" has no length. Write it after a colon, e.g. {plays}:q"
+            ));
+        }
+        let rest: String = element_text.chars().skip(plays.chars().count()).collect();
+        return Err(format!(
+            "\"{element_text}\" has no colon. Write a colon before the length: {plays}:{rest}"
+        ));
+    }
     let marks: ElementMarks = parse_marks(cursor)?;
     let tied_to_next: bool = cursor.peek() == Some('~');
     if tied_to_next {
@@ -1415,7 +1668,7 @@ fn parse_song_element(
         Some(character) => {
             return Err(format!(
                 "'{character}' is not expected in \"{element_text}\". Write what it plays, \
-                 then its length, then marks (> >> < << ' _ ^), then ~ for a tie, e.g. C4:q>~"
+                 then its length, then marks (> >> < << ' _), then ~ for a tie, e.g. C4:q>~"
             ));
         }
     }
@@ -1430,10 +1683,11 @@ fn parse_song_element(
             format!(
                 "\"{element_text}\" has no length, and nothing before it in this line \
                  gives one. Write it, e.g. {}:q",
-                element_text.trim_end_matches(['>', '\'', '_', '^', '~', ':'])
+                element_text.trim_end_matches(['>', '\'', '_', '~', ':'])
             )
         })?,
     };
+    let plays_same: bool = matches!(contents, WrittenContents::Same);
     let (kind, contents_text, from_source): (ElementKind, Option<String>, bool) = match contents {
         WrittenContents::Rest => (ElementKind::Rest, None, false),
         WrittenContents::Same => (ElementKind::Sounding, None, false),
@@ -1448,19 +1702,22 @@ fn parse_song_element(
         tied_to_next,
         contents_text,
         from_source,
+        written_at: Some(WrittenAt {
+            start,
+            end: cursor.position,
+            writes_length: written_length.is_some(),
+            plays_same,
+        }),
     })
 }
 
-/// A rest takes only a fermata, and is never tied.
+/// A rest takes no mark, and is never tied.
 fn check_rest(kind: ElementKind, marks: ElementMarks, tied_to_next: bool) -> Result<(), String> {
     if kind != ElementKind::Rest {
         return Ok(());
     }
     if marks.accent() != AccentLevel::Normal || marks.staccato() || marks.legato() {
-        return Err(String::from(
-            "a rest takes no accent, staccato or legato mark. Only a fermata (^) \
-             may stand on a rest",
-        ));
+        return Err(String::from("a rest takes no mark. Put the mark on a note"));
     }
     if tied_to_next {
         return Err(String::from("a rest cannot be tied. Tie notes, not rests"));
@@ -1548,9 +1805,7 @@ fn parse_song_contents(cursor: &mut Cursor, element_text: &str) -> Result<Writte
         {
             Err(misplaced_sharp(element_text))
         }
-        // Nothing before the colon: the element's length is written and what
-        // it plays comes from the sample source (Song Notation, section 4).
-        Some(':') => Ok(WrittenContents::FromSource),
+        Some('?' | ':') => sample_function(cursor, element_text),
         Some('>' | '\'' | '_' | '^' | '~') | None => Err(format!(
             "\"{element_text}\" does not say what it plays. Write a note, chord, r or / \
              first, e.g. C4:q"
@@ -1568,6 +1823,27 @@ fn parse_song_contents(cursor: &mut Cursor, element_text: &str) -> Result<Writte
             }
             Ok(WrittenContents::Text(text))
         }
+    }
+}
+
+/// `?`, the sample function: what the element plays comes from the sample
+/// source (Song Notation, section 4). A colon with nothing before it is
+/// refused, with the advice to write the `?`.
+fn sample_function(cursor: &mut Cursor, element_text: &str) -> Result<WrittenContents, String> {
+    if cursor.peek() == Some(':') {
+        return Err(format!(
+            "\"{element_text}\": an element that takes what it plays from the sample source \
+             names the sample function. Write ?{element_text}"
+        ));
+    }
+    cursor.next();
+    if cursor.peek() == Some(':') {
+        Ok(WrittenContents::FromSource)
+    } else {
+        Err(format!(
+            "\"{element_text}\": ? takes what it plays from the sample source. Write a colon \
+             and the length after it, e.g. ?:q"
+        ))
     }
 }
 
@@ -1691,50 +1967,53 @@ fn parse_note_value(cursor: &mut Cursor) -> Result<u64, String> {
     }
 }
 
-/// `>` `>>` `<` `<<` `'` `_` `^`, each at most once, and only one of the
-/// four that change the level (`>`, `>>`, `<`, `<<`).
+/// `>` `>>` `<` `<<` `'` `_`, each at most once, and only one of the four
+/// that change the level (`>` accent, `>>` marcato, `<`, `<<`). `^` is
+/// not a mark, and is refused with the spelling of marcato.
 fn parse_marks(cursor: &mut Cursor) -> Result<ElementMarks, String> {
     let mut accent: AccentLevel = AccentLevel::Normal;
     let mut staccato: bool = false;
     let mut legato: bool = false;
-    let mut fermata: bool = false;
     loop {
-        match cursor.peek() {
+        let this_level: AccentLevel = match cursor.peek() {
             Some(first @ ('>' | '<')) => {
                 cursor.next();
                 let doubled: bool = cursor.peek() == Some(first);
                 if doubled {
                     cursor.next();
                 }
-                let this_level: AccentLevel = match (first, doubled) {
+                match (first, doubled) {
                     ('>', false) => AccentLevel::Accent,
                     ('>', true) => AccentLevel::Marcato,
-                    (_, false) => AccentLevel::Soft,
-                    (_, true) => AccentLevel::Softer,
-                };
-                if accent != AccentLevel::Normal {
-                    return Err(String::from(
-                        "two level marks on one element. Use one of > >> < <<, not two",
-                    ));
+                    (_, false) => AccentLevel::Softer,
+                    (_, true) => AccentLevel::StillSofter,
                 }
-                accent = this_level;
+            }
+            Some('^') => {
+                return Err(String::from(
+                    "^ is not a mark. Marcato is written >>, e.g. G4:q>>",
+                ));
             }
             Some('\'') => {
                 cursor.next();
                 staccato = true;
+                continue;
             }
             Some('_') => {
                 cursor.next();
                 legato = true;
-            }
-            Some('^') => {
-                cursor.next();
-                fermata = true;
+                continue;
             }
             _ => break,
+        };
+        if accent != AccentLevel::Normal {
+            return Err(String::from(
+                "two level marks on one element. Use one of > >> < <<, not two",
+            ));
         }
+        accent = this_level;
     }
-    Ok(ElementMarks::new(accent, staccato, legato, fermata))
+    Ok(ElementMarks::new(accent, staccato, legato))
 }
 
 struct Cursor {
@@ -1817,9 +2096,36 @@ impl Cursor {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vocabulary::ticks::{
+        TICKS_PER_EIGHTH_NOTE, TICKS_PER_HALF_NOTE, TICKS_PER_QUARTER_NOTE,
+        TICKS_PER_SIXTEENTH_NOTE, TICKS_PER_WHOLE_NOTE,
+    };
+
+    const WHOLE_TICKS: u64 = TICKS_PER_WHOLE_NOTE;
+    const HALF_TICKS: u64 = TICKS_PER_HALF_NOTE;
+    const QUARTER_TICKS: u64 = TICKS_PER_QUARTER_NOTE;
+    const EIGHTH_TICKS: u64 = TICKS_PER_EIGHTH_NOTE;
+    const SIXTEENTH_TICKS: u64 = TICKS_PER_SIXTEENTH_NOTE;
+    /// Three in the time of a half note.
+    const TRIPLET_QUARTER_TICKS: u64 = HALF_TICKS / 3;
+    /// Three in the time of a quarter note.
+    const TRIPLET_EIGHTH_TICKS: u64 = QUARTER_TICKS / 3;
 
     fn four_four() -> TimeSignature {
         TimeSignature::new(4, 4).unwrap()
+    }
+
+    /// (start, length) pairs counted in sixteenths, as ticks.
+    fn in_sixteenths(places_sixteenths: &[(u64, u64)]) -> Vec<(u64, u64)> {
+        places_sixteenths
+            .iter()
+            .map(|(start_sixteenths, length_sixteenths)| {
+                (
+                    start_sixteenths * SIXTEENTH_TICKS,
+                    length_sixteenths * SIXTEENTH_TICKS,
+                )
+            })
+            .collect()
     }
 
     fn rhythm(bar_text: &str) -> Result<Vec<BarElement>, String> {
@@ -1880,24 +2186,34 @@ mod tests {
 
     #[test]
     fn a_function_after_the_colon_plays_what_is_before_the_colon_on_each_hit() {
-        // trp(q q q): three in the time of a half note (10080 ticks), 3360 ticks each.
-        let bar: PlacedBar = song_with_carry(&["C2:trp(q q q) G2:q B2"]).remove(0);
+        // trp(q q q): three in the time of a half note.
+        let bar: PlacedBar = song_with_carry(&["C2:trp(q q q) G2:q B2:q"]).remove(0);
         let c2: Option<String> = Some(String::from("C2"));
         assert_eq!(
             bar,
             vec![
-                (0, 3360, ElementKind::Sounding, c2.clone()),
-                (3360, 3360, ElementKind::Sounding, c2.clone()),
-                (6720, 3360, ElementKind::Sounding, c2),
+                (0, TRIPLET_QUARTER_TICKS, ElementKind::Sounding, c2.clone()),
                 (
-                    10_080,
-                    5040,
+                    TRIPLET_QUARTER_TICKS,
+                    TRIPLET_QUARTER_TICKS,
+                    ElementKind::Sounding,
+                    c2.clone()
+                ),
+                (
+                    2 * TRIPLET_QUARTER_TICKS,
+                    TRIPLET_QUARTER_TICKS,
+                    ElementKind::Sounding,
+                    c2
+                ),
+                (
+                    HALF_TICKS,
+                    QUARTER_TICKS,
                     ElementKind::Sounding,
                     Some(String::from("G2"))
                 ),
                 (
-                    15_120,
-                    5040,
+                    3 * QUARTER_TICKS,
+                    QUARTER_TICKS,
                     ElementKind::Sounding,
                     Some(String::from("B2"))
                 ),
@@ -1914,30 +2230,33 @@ mod tests {
     }
 
     #[test]
-    fn a_slash_or_a_note_with_no_length_plays_the_function_again() {
+    fn a_function_played_again_is_written_again() {
         // Song Notation, "Repeating": two triplets fill the bar, with D2 in the second.
-        let slash: Vec<PlacedBar> = song_with_carry(&["C2:trp(q q q) /"]);
-        assert_eq!(slash[0].len(), 6);
-        assert_eq!(slash[0][3].0, 10_080);
-        let note: Vec<PlacedBar> = song_with_carry(&["C2:trp(q q q) D2"]);
-        assert_eq!(note[0].len(), 6);
-        assert_eq!(note[0][3].3, Some(String::from("D2")));
+        let again: Vec<PlacedBar> = song_with_carry(&["C2:trp(q q q) D2:trp(q q q)"]);
+        assert_eq!(again[0].len(), 6);
+        assert_eq!(again[0][3].0, HALF_TICKS);
+        assert_eq!(again[0][3].3, Some(String::from("D2")));
+        // A slash or a note with no length does not play it again.
+        for bar in ["C2:trp(q q q) /", "C2:trp(q q q) D2"] {
+            let error: String = song(bar).unwrap_err();
+            assert!(error.contains("write the function again"), "{bar}: {error}");
+        }
     }
 
     #[test]
-    fn a_written_length_ends_the_repeating_function() {
-        let bars: Vec<PlacedBar> = song_with_carry(&["C2:trp(q q q) D2:q E2", "F2 G2 A2 B2"]);
-        // After D2:q the length is a plain quarter: E2 and then the next bar's F2.
+    fn a_note_after_a_function_writes_its_own_length() {
+        let bars: Vec<PlacedBar> =
+            song_with_carry(&["C2:trp(q q q) D2:q E2:q", "F2:q G2:q A2:q B2:q"]);
         assert_eq!(bars[0].len(), 5);
-        assert_eq!(bars[1][0].1, 5040);
+        assert_eq!(bars[1][0].1, QUARTER_TICKS);
     }
 
     #[test]
     fn the_fit_functions_fill_their_length_on_a_song_line() {
-        // Five eighths squeezed into one quarter (5040 ticks), then three quarters.
-        let bar: Vec<PlacedBar> = song_with_carry(&["C2:fitQ(e e e e e) D2:q E2 F2"]);
+        // Five eighths squeezed into one quarter, then three quarters.
+        let bar: Vec<PlacedBar> = song_with_carry(&["C2:fitQ(e e e e e) D2:q E2:q F2:q"]);
         assert_eq!(bar[0].len(), 8);
-        assert_eq!(bar[0][1].0, 1008);
+        assert_eq!(bar[0][1].0, QUARTER_TICKS / 5);
         let whole_bar: Vec<BarElement> = song("C2:fitBar(q e e h)").unwrap();
         assert_eq!(whole_bar.len(), 4);
         assert_eq!(
@@ -1945,15 +2264,15 @@ mod tests {
                 .iter()
                 .map(|element| element.length_ticks)
                 .sum::<u64>(),
-            20_160
+            WHOLE_TICKS
         );
     }
 
     #[test]
     fn a_function_from_the_source_and_on_a_chord_and_mistakes_in_it() {
-        let from_source: Vec<BarElement> = song(":trp(q q q) :h").unwrap();
+        let from_source: Vec<BarElement> = song("?:trp(q q q) ?:h").unwrap();
         assert!(from_source[0].from_source);
-        let chord: Vec<BarElement> = song("I:trp(q q q) /").unwrap();
+        let chord: Vec<BarElement> = song("I:trp(q q q) /:h").unwrap();
         assert_eq!(chord[0].contents_text, Some(String::from("I")));
         assert!(song("C2:trp(q q q) r:h").is_ok());
         assert!(
@@ -1985,21 +2304,27 @@ mod tests {
             plays(&bar),
             vec![Some("F2"), Some("A2"), Some("C2"), Some("D2")]
         );
-        assert_eq!(bar[1].0, 3360);
-        assert_eq!(bar[3].0, 10_080);
-        // A length left off inside is the one before it; the proportions hold.
-        let proportions: PlacedBar = song_with_carry(&["fitH(F2:q A2 C2:h) G2:h"]).remove(0);
+        assert_eq!(bar[1].0, TRIPLET_QUARTER_TICKS);
+        assert_eq!(bar[3].0, HALF_TICKS);
+        // The lengths inside keep their proportions: q q h in a half note is
+        // e e q.
+        let proportions: PlacedBar = song_with_carry(&["fitH(F2:q A2:q C2:h) G2:h"]).remove(0);
         assert_eq!(
             proportions
                 .iter()
                 .map(|element| (element.0, element.1))
                 .collect::<Vec<(u64, u64)>>(),
-            vec![(0, 2520), (2520, 2520), (5040, 5040), (10_080, 10_080)]
+            vec![
+                (0, EIGHTH_TICKS),
+                (EIGHTH_TICKS, EIGHTH_TICKS),
+                (QUARTER_TICKS, QUARTER_TICKS),
+                (HALF_TICKS, HALF_TICKS)
+            ]
         );
-        // fitQ with eighths: three in one quarter, 1680 ticks each.
+        // fitQ with eighths: three in one quarter.
         let fit: PlacedBar = song_with_carry(&["fitQ(F2:e A2:e C2:e) G2:q A2:h"]).remove(0);
-        assert_eq!(fit[2].0, 3360);
-        assert_eq!(fit[3].0, 5040);
+        assert_eq!(fit[2].0, 2 * TRIPLET_EIGHTH_TICKS);
+        assert_eq!(fit[3].0, QUARTER_TICKS);
         // A chord and a rest inside.
         let chords: PlacedBar = song_with_carry(&["trp(I:q r:q V:q) IV:h"]).remove(0);
         assert_eq!(chords[1].2, ElementKind::Rest);
@@ -2023,8 +2348,9 @@ mod tests {
     }
 
     #[test]
-    fn a_slash_plays_a_group_again_with_its_notes() {
-        let bars: Vec<PlacedBar> = song_with_carry(&["trp(F2:q A2:q C2:q) /"]);
+    fn a_group_played_again_is_written_again() {
+        assert!(song("trp(F2:q A2:q C2:q) /").is_err());
+        let bars: Vec<PlacedBar> = song_with_carry(&["trp(F2:q A2:q C2:q) trp(F2:q A2:q C2:q)"]);
         assert_eq!(
             plays(&bars[0]),
             vec![
@@ -2036,25 +2362,29 @@ mod tests {
                 Some("C2")
             ]
         );
-        assert_eq!(bars[0][3].0, 10_080);
+        assert_eq!(bars[0][3].0, HALF_TICKS);
     }
 
     #[test]
     fn notes_with_no_lengths_in_a_fit_group_are_equal_parts() {
-        // Nothing carried into the line: six equal parts of a half note
-        // (10080 ticks), 1680 ticks each, then the same again.
+        // Nothing carried into the line: six equal parts of a half note,
+        // each a triplet eighth, then the same again.
         let bar: PlacedBar =
             song_with_carry(&["fitH(D2 F1 A1 D3 A2 F1) fitH(A1 C1 E2 A2 C2 E3)"]).remove(0);
         assert_eq!(bar.len(), 12);
-        assert_eq!((bar[1].0, bar[1].1), (1680, 1680));
-        assert_eq!(bar[6].0, 10_080);
+        assert_eq!(
+            (bar[1].0, bar[1].1),
+            (TRIPLET_EIGHTH_TICKS, TRIPLET_EIGHTH_TICKS)
+        );
+        assert_eq!(bar[6].0, HALF_TICKS);
         // A length written anywhere inside means the lengths are as written,
         // and the first element must write its own.
         assert!(song("fitH(D2 F1:q) G2:h").is_err());
-        // A length carried in changes nothing: the parts are still equal.
+        // A length written before the function changes nothing: the parts are
+        // still equal.
         let carried: PlacedBar =
             song_with_carry(&["D1:q F1:e A1:e fitH(A1 C1 E2 A2 C2 E3)"]).remove(0);
-        assert_eq!(carried[3].1, 1680);
+        assert_eq!(carried[3].1, TRIPLET_EIGHTH_TICKS);
     }
 
     #[test]
@@ -2062,7 +2392,7 @@ mod tests {
         let bar: Vec<BarElement> = song("C4:q -8va D4:q E4:h").unwrap();
         let shifts: Vec<i8> = bar.iter().map(|e| e.octave_shift_octaves).collect();
         assert_eq!(shifts, vec![0, -1, -1]);
-        let back: Vec<BarElement> = song("+8va C4:q loco D4:q -8va E4 F4").unwrap();
+        let back: Vec<BarElement> = song("+8va C4:q loco D4:q -8va E4:q F4:q").unwrap();
         let shifts: Vec<i8> = back.iter().map(|e| e.octave_shift_octaves).collect();
         assert_eq!(shifts, vec![1, 0, -1, -1]);
         // After a chord and an eighth rest, as on a chord line.
@@ -2085,30 +2415,40 @@ mod tests {
 
     #[test]
     fn a_level_beside_a_ramp_is_a_point_that_takes_a_tick_from_the_ramp() {
-        // pp 1 tick, the ramp up to the last beat, ff the last beat (5040 ticks).
+        // pp 1 tick, the ramp up to the last beat, ff the last beat.
+        let beat_4_ticks: u64 = 3 * QUARTER_TICKS;
         assert_eq!(
             dynamics_places("pp < ff").unwrap(),
-            vec![(0, 1), (1, 15_119), (15_120, 5040)]
+            vec![(0, 1), (1, beat_4_ticks - 1), (beat_4_ticks, QUARTER_TICKS)]
         );
         // The same for a diminuendo.
         assert_eq!(
             dynamics_places("ff > pp").unwrap(),
-            vec![(0, 1), (1, 15_119), (15_120, 5040)]
+            vec![(0, 1), (1, beat_4_ticks - 1), (beat_4_ticks, QUARTER_TICKS)]
         );
         // A level that does not end the bar takes one tick.
         assert_eq!(
             dynamics_places("pp < ff r:q").unwrap(),
-            vec![(0, 1), (1, 15_118), (15_119, 1), (15_120, 5040)]
+            vec![
+                (0, 1),
+                (1, beat_4_ticks - 2),
+                (beat_4_ticks - 1, 1),
+                (beat_4_ticks, QUARTER_TICKS)
+            ]
         );
         // A level with a length is not a point: the ramp is exactly the half note.
         assert_eq!(
             dynamics_places("pp:q <:h ff:q").unwrap(),
-            vec![(0, 5040), (5040, 10_080), (15_120, 5040)]
+            vec![
+                (0, QUARTER_TICKS),
+                (QUARTER_TICKS, HALF_TICKS),
+                (beat_4_ticks, QUARTER_TICKS)
+            ]
         );
         // A point beside a ramp that wrote its length still adds up to the bar.
         assert_eq!(
             dynamics_places("pp <:h ff:h").unwrap(),
-            vec![(0, 1), (1, 10_079), (10_080, 10_080)]
+            vec![(0, 1), (1, HALF_TICKS - 1), (HALF_TICKS, HALF_TICKS)]
         );
         // Two ramps with no length share what is left.
         assert_eq!(dynamics_places("p:q < mf:q >").unwrap().len(), 4);
@@ -2153,11 +2493,11 @@ mod tests {
                 .unwrap_err()
                 .contains("plays nothing")
         );
-        // A note with no length after a group that holds its own notes is an
-        // ordinary element with the carried length (a quarter), not a replay.
-        let after: PlacedBar = song_with_carry(&["trp(F2:q A2:q C2:q) D2 E2"]).remove(0);
-        assert_eq!(after[3].1, 5040);
+        // A note after a group writes its own length.
+        let after: PlacedBar = song_with_carry(&["trp(F2:q A2:q C2:q) D2:q E2:q"]).remove(0);
+        assert_eq!(after[3].1, QUARTER_TICKS);
         assert_eq!(after.len(), 5);
+        assert!(song("trp(F2:q A2:q C2:q) D2 E2:q").is_err());
         // A bare length with nothing before the colon to play.
         assert!(
             song("trp(q q q) D2:h")
@@ -2172,39 +2512,54 @@ mod tests {
     fn charleston_adds_up() {
         assert_eq!(
             starts_and_lengths("q. e hr"),
-            vec![(0, 7560), (7560, 2520), (10_080, 10_080)]
+            vec![
+                (0, 3 * EIGHTH_TICKS),
+                (3 * EIGHTH_TICKS, EIGHTH_TICKS),
+                (HALF_TICKS, HALF_TICKS)
+            ]
         );
     }
 
     #[test]
     fn r_and_dots_go_in_either_order() {
         assert_eq!(starts_and_lengths("q hr."), starts_and_lengths("q h.r"));
-        assert_eq!(starts_and_lengths("q hr."), vec![(0, 5040), (5040, 15_120)]);
+        assert_eq!(
+            starts_and_lengths("q hr."),
+            vec![(0, QUARTER_TICKS), (QUARTER_TICKS, 3 * QUARTER_TICKS)]
+        );
     }
 
     #[test]
     fn triplets_are_three_in_the_time_of_two() {
         let places: Vec<(u64, u64)> = starts_and_lengths("trp (q q q) trp (q q q)");
-        let expected: Vec<(u64, u64)> = (0..6).map(|index| (index * 3360, 3360)).collect();
+        let expected: Vec<(u64, u64)> = (0..6)
+            .map(|index| (index * TRIPLET_QUARTER_TICKS, TRIPLET_QUARTER_TICKS))
+            .collect();
         assert_eq!(places, expected);
     }
 
     #[test]
     fn five_eighths_fit_one_quarter() {
         let places: Vec<(u64, u64)> = starts_and_lengths("fitQ(e e e e e) q q q");
+        let fifth_ticks: u64 = QUARTER_TICKS / 5;
         assert_eq!(
             places[..5].to_vec(),
-            (0..5).map(|index| (index * 1008, 1008)).collect::<Vec<_>>()
+            (0..5)
+                .map(|index| (index * fifth_ticks, fifth_ticks))
+                .collect::<Vec<_>>()
         );
-        assert_eq!(places[5], (5040, 5040));
+        assert_eq!(places[5], (QUARTER_TICKS, QUARTER_TICKS));
     }
 
     #[test]
     fn seven_over_a_bar_are_even() {
         let places: Vec<(u64, u64)> = starts_and_lengths("fitBar(e e e e e e e)");
+        let seventh_ticks: u64 = WHOLE_TICKS / 7;
         assert_eq!(
             places,
-            (0..7).map(|index| (index * 2880, 2880)).collect::<Vec<_>>()
+            (0..7)
+                .map(|index| (index * seventh_ticks, seventh_ticks))
+                .collect::<Vec<_>>()
         );
     }
 
@@ -2216,7 +2571,8 @@ mod tests {
         for (start_ticks, length_ticks) in &places {
             assert_eq!(*start_ticks, expected_start_ticks);
             // 20160 ticks ÷ 11 = 1832.7 ticks: each is 1832 or 1833.
-            assert!(*length_ticks == 1832 || *length_ticks == 1833);
+            let eleventh_ticks: u64 = WHOLE_TICKS / 11;
+            assert!(*length_ticks == eleventh_ticks || *length_ticks == eleventh_ticks + 1);
             expected_start_ticks += length_ticks;
         }
         assert_eq!(expected_start_ticks, four_four().bar_length().ticks());
@@ -2224,21 +2580,25 @@ mod tests {
 
     #[test]
     fn marks_and_ties_are_read() {
-        let elements: Vec<BarElement> = rhythm("q> q>>' e_ e^~ q").unwrap();
+        let elements: Vec<BarElement> = rhythm("q> q>>' e_ e~ q").unwrap();
         assert_eq!(elements[0].marks.accent(), AccentLevel::Accent);
         assert_eq!(elements[1].marks.accent(), AccentLevel::Marcato);
         assert!(elements[1].marks.staccato());
         assert!(elements[2].marks.legato());
-        assert!(elements[3].marks.fermata());
         assert!(elements[3].tied_to_next);
         assert!(!elements[4].tied_to_next);
     }
 
     #[test]
-    fn soft_and_softer_marks_are_read() {
+    fn a_caret_is_not_a_mark() {
+        assert!(error_of("q^ q q q").contains("^ is not a mark"));
+    }
+
+    #[test]
+    fn softer_and_still_softer_marks_are_read() {
         let elements: Vec<BarElement> = rhythm("q< q<< q q").unwrap();
-        assert_eq!(elements[0].marks.accent(), AccentLevel::Soft);
-        assert_eq!(elements[1].marks.accent(), AccentLevel::Softer);
+        assert_eq!(elements[0].marks.accent(), AccentLevel::Softer);
+        assert_eq!(elements[1].marks.accent(), AccentLevel::StillSofter);
         assert_eq!(elements[2].marks.accent(), AccentLevel::Normal);
     }
 
@@ -2261,7 +2621,7 @@ mod tests {
     #[test]
     fn mistakes_name_what_to_type_instead() {
         assert!(error_of("q q q z").contains("'z' is not a note value"));
-        assert!(error_of("q q qr> q").contains("a rest takes no accent"));
+        assert!(error_of("q q qr> q").contains("a rest takes no mark"));
         assert!(error_of("q q qr~ q").contains("a rest cannot be tied"));
         assert!(error_of("q q q q:C2").contains("A rhythm carries no notes"));
         assert!(error_of("trp (q q q").contains("missing its closing )"));
@@ -2289,7 +2649,7 @@ mod tests {
     #[test]
     fn a_song_element_writes_what_it_plays_first_and_may_hold_spaces_in_brackets_or_quotes() {
         assert_eq!(
-            contents_of("ii7:q C2 [D3 F3 A3] ii7[F3 A3 C4]"),
+            contents_of("ii7:q C2:q [D3 F3 A3]:q ii7[F3 A3 C4]:q"),
             vec![
                 Some("ii7".to_string()),
                 Some("C2".to_string()),
@@ -2305,7 +2665,7 @@ mod tests {
 
     #[test]
     fn a_slash_plays_the_same_again_and_a_rest_plays_nothing() {
-        let elements: Vec<BarElement> = song("I:q / r /").unwrap();
+        let elements: Vec<BarElement> = song("I:q /:q r:q /:q").unwrap();
         let contents: Vec<Option<String>> = elements
             .iter()
             .map(|element: &BarElement| element.contents_text.clone())
@@ -2317,40 +2677,43 @@ mod tests {
     }
 
     #[test]
-    fn a_length_left_off_is_the_one_before_it_dots_included() {
-        // Four sixteenths, two dotted eighths, an eighth and a quarter: the
-        // lengths written once, at each change.
+    fn every_element_writes_its_length() {
+        // Four sixteenths, two dotted eighths, an eighth and a quarter.
         assert_eq!(
-            song_starts_and_lengths("Eb4:sx D4 Eb4 F4 G4:e. A4 B4:e C5:q"),
-            vec![
-                (0, 1260),
-                (1260, 1260),
-                (2520, 1260),
-                (3780, 1260),
-                (5040, 3780),
-                (8820, 3780),
-                (12_600, 2520),
-                (15_120, 5040),
-            ]
+            song_starts_and_lengths("Eb4:sx D4:sx Eb4:sx F4:sx G4:e. A4:e. B4:e C5:q"),
+            in_sixteenths(&[
+                (0, 1),
+                (1, 1),
+                (2, 1),
+                (3, 1),
+                (4, 3),
+                (7, 3),
+                (10, 2),
+                (12, 4),
+            ])
+        );
+        let error: String = song("Eb4:sx D4 Eb4:sx F4:sx G4:h").unwrap_err();
+        assert_eq!(
+            error,
+            "\"D4\" has no length. Write it after a colon, e.g. D4:q"
         );
     }
 
     #[test]
-    fn the_colon_may_be_left_off_after_a_pitch_and_marks_follow_directly() {
+    fn the_colon_is_always_written_and_marks_follow_the_length() {
+        let error: String = song("Eb4sx D4:sx Eb4:e. C4:h").unwrap_err();
         assert_eq!(
-            song_starts_and_lengths("Eb4sx D4 Eb4e~ Eb4sx F4 Eb4 D4 C4e D4~ D4 C4"),
-            song_starts_and_lengths("Eb4:sx D4 Eb4:e~ Eb4:sx F4 Eb4 D4 C4:e D4~ D4 C4")
+            error,
+            "\"Eb4sx\" has no colon. Write a colon before the length: Eb4:sx"
         );
-        let elements: Vec<BarElement> = song("C5:q> D5~ D5' /^").unwrap();
+        let elements: Vec<BarElement> = song("C5:q> D5:q~ D5:q' I:q>>").unwrap();
         assert_eq!(elements[0].marks.accent(), AccentLevel::Accent);
         assert!(elements[1].tied_to_next);
         assert!(elements[2].marks.staccato());
-        assert!(elements[3].marks.fermata());
-        // The colon may also be written with no length after it.
-        assert_eq!(
-            song_starts_and_lengths("C4:q D4:~ D4: E4:>"),
-            song_starts_and_lengths("C4:q D4~ D4 E4>")
-        );
+        assert_eq!(elements[3].marks.accent(), AccentLevel::Marcato);
+        for bar in ["C4:q D4:~ D4:h", "C4:q D4~ D4:h", "C4:q D4> E4:h"] {
+            assert!(song(bar).unwrap_err().contains("has no length"), "{bar}");
+        }
     }
 
     #[test]
@@ -2358,49 +2721,46 @@ mod tests {
         // An eighth rest, four sixteenths, and a rest of the rest of the bar
         // (a dotted half is too long; a half and an eighth rest fill it).
         assert_eq!(
-            song_starts_and_lengths("r:e C3:sx D3 Eb3 D3 r:h r:e"),
-            vec![
-                (0, 2520),
-                (2520, 1260),
-                (3780, 1260),
-                (5040, 1260),
-                (6300, 1260),
-                (7560, 10_080),
-                (17_640, 2520),
-            ]
+            song_starts_and_lengths("r:e C3:sx D3:sx Eb3:sx D3:sx r:h r:e"),
+            in_sixteenths(&[(0, 2), (2, 1), (3, 1), (4, 1), (5, 1), (6, 8), (14, 2),])
         );
     }
 
     #[test]
-    fn the_length_carries_across_barlines_but_starts_afresh_each_line() {
-        let mut carry: LineCarry = LineCarry::start_of_line();
+    fn a_length_never_carries_across_a_barline() {
+        let meters: BarMeters = BarMeters::uniform(TimeSignature::new(4, 4).unwrap());
         let bars: Vec<Vec<BarElement>> = parse_bars(
-            "| C4:h D4 | E4 F4 |",
+            "| C4:h D4:h | E4:h F4:h |",
             0,
-            &BarMeters::uniform(TimeSignature::new(4, 4).unwrap()),
+            &meters,
             BarNotation::SongLine,
-            &mut carry,
+            &mut LineCarry::start_of_line(),
         )
         .unwrap();
-        assert_eq!(bars[1][0].length_ticks, 10_080);
-        let error: String = song("C4 D4:q E4 F4").unwrap_err();
+        assert_eq!(bars[1][0].length_ticks, HALF_TICKS);
         assert!(
-            error.contains("\"C4\" has no length, and nothing before it in this line gives one. Write it, e.g. C4:q"),
-            "{error}"
+            parse_bars(
+                "| C4:h D4:h | E4 F4:h |",
+                0,
+                &meters,
+                BarNotation::SongLine,
+                &mut LineCarry::start_of_line(),
+            )
+            .is_err()
         );
     }
 
     #[test]
-    fn after_a_group_the_written_length_carries_not_the_squeezed_one() {
-        // trp (C4:q D4 E4) fills a half; F4 and G4 are plain quarters.
+    fn a_note_after_a_group_writes_its_own_length() {
+        // trp (C4:q D4:q E4:q) fills a half; F4 and G4 are quarters.
         assert_eq!(
-            song_starts_and_lengths("trp (C4:q D4 E4) F4 G4"),
+            song_starts_and_lengths("trp (C4:q D4:q E4:q) F4:q G4:q"),
             vec![
-                (0, 3360),
-                (3360, 3360),
-                (6720, 3360),
-                (10_080, 5040),
-                (15_120, 5040)
+                (0, TRIPLET_QUARTER_TICKS),
+                (TRIPLET_QUARTER_TICKS, TRIPLET_QUARTER_TICKS),
+                (2 * TRIPLET_QUARTER_TICKS, TRIPLET_QUARTER_TICKS),
+                (HALF_TICKS, QUARTER_TICKS),
+                (3 * QUARTER_TICKS, QUARTER_TICKS)
             ]
         );
     }
@@ -2427,7 +2787,7 @@ mod tests {
 
     #[test]
     fn contents_work_inside_a_group() {
-        let contents: Vec<Option<String>> = contents_of("trp (C2:q E2 G2) C3:h");
+        let contents: Vec<Option<String>> = contents_of("trp (C2:q E2:q G2:q) C3:h");
         assert_eq!(contents.len(), 4);
         assert_eq!(contents[2], Some("G2".to_string()));
     }
@@ -2438,9 +2798,10 @@ mod tests {
     }
 
     #[test]
-    fn a_length_with_nothing_before_the_colon_takes_its_contents_from_the_source() {
+    fn the_sample_function_takes_its_contents_from_the_source() {
+        assert!(song(":h ?:q ?:q").unwrap_err().contains("Write ?:h"));
         let bar: Vec<BarElement> = parse_bar(
-            ":h :q r:q",
+            "?:h ?:q r:q",
             1,
             four_four(),
             BarNotation::SongLine,
@@ -2450,7 +2811,7 @@ mod tests {
         let from_source: Vec<bool> = bar.iter().map(|element| element.from_source).collect();
         assert_eq!(from_source, vec![true, true, false]);
         assert!(bar.iter().all(|element| element.contents_text.is_none()));
-        assert_eq!(bar[0].length_ticks, 2 * 5040);
+        assert_eq!(bar[0].length_ticks, HALF_TICKS);
     }
 
     #[test]

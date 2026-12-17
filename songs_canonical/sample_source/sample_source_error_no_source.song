@@ -2,6 +2,7 @@
 # loads it and expects the loader to refuse it with one message.
 # The mistake: A rhythm element with no sample_source line to take its notes from.
 song "Sample source cases"
+chord_numeral_standard key_dependent
 
 track "Clock"
   type clock_and_transport
@@ -14,7 +15,7 @@ track "Keys"
 
 section "A"
   key C major  meter 4/4  tempo 120 beats/min
-  line "Keys" | :w |
+  line "Keys" | ?:w |
 
 song_composition
   key C major  meter 4/4  tempo 100 beats/min

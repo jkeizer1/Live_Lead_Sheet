@@ -15,7 +15,7 @@ const LEGATO_SONG: &str = include_str!("../../../songs_canonical/legato_mark/leg
 const LEGATO_STUDIO: &str = include_str!("../../../songs_canonical/legato_mark/legato_mark.studio");
 
 /// Ticks in a quarter note, an eighth note and a 4/4 bar.
-const QUARTER: u64 = 5040;
+const QUARTER: u64 = vocabulary::ticks::TICKS_PER_QUARTER_NOTE;
 const EIGHTH: u64 = QUARTER / 2;
 const BAR: u64 = 4 * QUARTER;
 

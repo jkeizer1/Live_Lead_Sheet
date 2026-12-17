@@ -17,7 +17,7 @@ const STUDIO: &str =
     include_str!("../../../songs_canonical/octave_annotation/octave_annotation.studio");
 
 /// Ticks in a 4/4 bar.
-const BAR_TICKS: u64 = 4 * 5040;
+const BAR_TICKS: u64 = vocabulary::ticks::TICKS_PER_WHOLE_NOTE;
 
 /// The MIDI notes sounding at the start of bar `bar` (counted from 0), lowest first.
 fn notes_of_bar(bar: u64) -> Vec<u8> {

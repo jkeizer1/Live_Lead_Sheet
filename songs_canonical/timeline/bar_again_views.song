@@ -1,0 +1,28 @@
+# Read by crates/composer (timeline.rs, test bars_written_again_carry_the_sign).
+# Bars written % in the lead (bars 2 and 4) and the bass (bars 3 and 4): each is marked, and a lead bar written % shows no chord symbol.
+song "Bar again views"
+chord_numeral_standard key_dependent
+
+track "Clock"
+  type clock_and_transport
+
+track "Keys"
+  type poly_voice
+  notes pitched
+  clef treble
+  lead
+
+track "Bass"
+  type mono_voice
+  notes pitched
+  clef bass
+
+song_composition
+  key C major  meter 4/4  tempo 120 beats/min
+  "Verse"
+song_composition_close
+
+section "Verse"  key C major
+  meter 4/4
+  line "Keys"  | I:w | % | V:h IV:h | % |
+  line "Bass"  | C2:w | G2:w | % | % |

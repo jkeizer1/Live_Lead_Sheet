@@ -15,7 +15,7 @@ const SONG: &str = include_str!("../../../songs_canonical/function_form/function
 const STUDIO: &str = include_str!("../../../songs_canonical/function_form/function_form.studio");
 
 /// Ticks in a quarter note and a 4/4 bar.
-const QUARTER: u64 = 5040;
+const QUARTER: u64 = vocabulary::ticks::TICKS_PER_QUARTER_NOTE;
 const BAR: u64 = 4 * QUARTER;
 /// One note of a triplet of quarters: a half note (2 × QUARTER) ÷ 3.
 const TRIPLET: u64 = 2 * QUARTER / 3;
@@ -79,7 +79,7 @@ fn notes_in_a_triplet_then_a_half_note() {
 }
 
 #[test]
-fn a_slash_plays_the_triplet_of_notes_again() {
+fn a_triplet_of_notes_written_again_plays_again() {
     let notes: Vec<(u64, u8)> = notes_with_pitch_of_bar(1);
     let starts: Vec<u64> = notes.iter().map(|note| note.0).collect();
     assert_eq!(
@@ -140,7 +140,7 @@ fn a_triplet_then_two_quarters() {
 }
 
 #[test]
-fn a_slash_plays_the_triplet_again() {
+fn a_triplet_written_again_plays_again() {
     let notes: Vec<(u64, u64)> = notes_of_bar(1);
     assert_eq!(notes.len(), 6);
     assert_eq!(notes[3].0, 2 * QUARTER);

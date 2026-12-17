@@ -167,33 +167,42 @@ mod tests {
             .ticks()
     }
 
+    const QUARTER_TICKS: u64 = crate::ticks::TICKS_PER_QUARTER_NOTE;
+    const EIGHTH_TICKS: u64 = crate::ticks::TICKS_PER_EIGHTH_NOTE;
+    const SIXTEENTH_TICKS: u64 = crate::ticks::TICKS_PER_SIXTEENTH_NOTE;
+
     #[test]
     fn from_ticks_and_ticks_round_trip() {
-        assert_eq!(ScoreLength::from_ticks(2520).ticks(), 2520);
+        assert_eq!(ScoreLength::from_ticks(EIGHTH_TICKS).ticks(), EIGHTH_TICKS);
         assert_eq!(ScoreLength::ZERO.ticks(), 0);
     }
 
     #[test]
     fn plain_note_values() {
-        assert_eq!(note_value_ticks(1, 1), 20_160);
-        assert_eq!(note_value_ticks(1, 4), 5040);
-        assert_eq!(note_value_ticks(1, 8), 2520);
-        assert_eq!(note_value_ticks(1, 16), 1260);
-        assert_eq!(note_value_ticks(1, 64), 315);
+        assert_eq!(note_value_ticks(1, 1), TICKS_PER_WHOLE_NOTE);
+        assert_eq!(note_value_ticks(1, 4), QUARTER_TICKS);
+        assert_eq!(note_value_ticks(1, 8), EIGHTH_TICKS);
+        assert_eq!(note_value_ticks(1, 16), SIXTEENTH_TICKS);
+        // A sixty-fourth: 16 per quarter.
+        assert_eq!(note_value_ticks(1, 64), QUARTER_TICKS / 16);
     }
 
     #[test]
     fn dotted_note_values() {
-        assert_eq!(note_value_ticks(3, 8), 7560); // dotted quarter
-        assert_eq!(note_value_ticks(3, 16), 3780); // dotted eighth
-        assert_eq!(note_value_ticks(7, 16), 8820); // double-dotted quarter
+        assert_eq!(note_value_ticks(3, 8), 3 * EIGHTH_TICKS); // dotted quarter
+        assert_eq!(note_value_ticks(3, 16), 3 * SIXTEENTH_TICKS); // dotted eighth
+        // double-dotted quarter: a quarter, an eighth and a sixteenth
+        assert_eq!(note_value_ticks(7, 16), 7 * SIXTEENTH_TICKS);
     }
 
     #[test]
     fn tuplet_note_values_are_exact() {
-        assert_eq!(note_value_ticks(1, 12), 1680); // triplet eighth
-        assert_eq!(note_value_ticks(1, 20), 1008); // quintuplet sixteenth
-        assert_eq!(note_value_ticks(1, 28), 720); // septuplet sixteenth
+        // triplet eighth: 3 in a quarter
+        assert_eq!(note_value_ticks(1, 12), QUARTER_TICKS / 3);
+        // quintuplet sixteenth: 5 in a quarter
+        assert_eq!(note_value_ticks(1, 20), QUARTER_TICKS / 5);
+        // septuplet sixteenth: 7 in a quarter
+        assert_eq!(note_value_ticks(1, 28), QUARTER_TICKS / 7);
         // Three triplet quarters fill a half note.
         assert_eq!(note_value_ticks(1, 6) * 3, note_value_ticks(1, 2));
     }
@@ -239,7 +248,10 @@ mod tests {
     fn length_plus_length_is_exact() {
         let bar: ScoreLength = ScoreLength::from_note_value(1, 1).unwrap();
         let quarter: ScoreLength = ScoreLength::from_note_value(1, 4).unwrap();
-        assert_eq!(bar.checked_add(quarter).unwrap().ticks(), 25_200);
+        assert_eq!(
+            bar.checked_add(quarter).unwrap().ticks(),
+            TICKS_PER_WHOLE_NOTE + QUARTER_TICKS
+        );
     }
 
     #[test]
@@ -328,7 +340,7 @@ mod tests {
         assert_eq!(
             ScoreLengthError::ProductTooLong {
                 factor: 4,
-                length: ScoreLength::from_ticks(20_160)
+                length: ScoreLength::from_ticks(TICKS_PER_WHOLE_NOTE)
             }
             .to_string(),
             "multiplying a score length of 20160 ticks by 4: the product is too long to count"

@@ -317,17 +317,32 @@ mod tests {
     use super::*;
     use vocabulary::rhythm_pattern::{AccentLevel, ElementMarks, RhythmElement};
     use vocabulary::time_signature::TimeSignature;
+    use vocabulary::velocity_range::VelocityRange;
+
+    use crate::studio_configuration::MarkVelocities;
+
+    const WHOLE_TICKS: u64 = vocabulary::ticks::TICKS_PER_WHOLE_NOTE;
+    const HALF_TICKS: u64 = vocabulary::ticks::TICKS_PER_HALF_NOTE;
+    const QUARTER_TICKS: u64 = vocabulary::ticks::TICKS_PER_QUARTER_NOTE;
+    const EIGHTH_TICKS: u64 = vocabulary::ticks::TICKS_PER_EIGHTH_NOTE;
+    const DOTTED_QUARTER_TICKS: u64 = 3 * EIGHTH_TICKS;
 
     fn four_four() -> TimeSignature {
         TimeSignature::new(4, 4).unwrap()
     }
 
     fn levels() -> VelocityLevels {
+        let range: VelocityRange =
+            VelocityRange::new(Velocity::new(6).unwrap(), Velocity::new(127).unwrap()).unwrap();
         VelocityLevels::new(
+            range,
             Velocity::new(64).unwrap(),
-            Some(Velocity::new(127).unwrap()),
-            None,
+            MarkVelocities {
+                accent: Some(Velocity::new(127).unwrap()),
+                ..MarkVelocities::NONE
+            },
         )
+        .unwrap()
     }
 
     fn element(
@@ -370,27 +385,45 @@ mod tests {
     #[test]
     fn a_rhythm_repeats_to_fill_the_stretch_and_its_marks_set_the_velocity() {
         // Charleston with an accent on beat 1: dotted quarter, eighth, half rest.
-        let accent: ElementMarks = ElementMarks::new(AccentLevel::Accent, false, false, false);
+        let accent: ElementMarks = ElementMarks::new(AccentLevel::Accent, false, false);
         let charleston: RhythmPattern = RhythmPattern::new(
             "Charleston",
             four_four(),
             1,
             vec![
-                element(0, 7560, ElementKind::Sounding, accent, false),
-                element(7560, 2520, ElementKind::Sounding, ElementMarks::NONE, false),
-                element(10_080, 10_080, ElementKind::Rest, ElementMarks::NONE, false),
+                element(
+                    0,
+                    DOTTED_QUARTER_TICKS,
+                    ElementKind::Sounding,
+                    accent,
+                    false,
+                ),
+                element(
+                    DOTTED_QUARTER_TICKS,
+                    EIGHTH_TICKS,
+                    ElementKind::Sounding,
+                    ElementMarks::NONE,
+                    false,
+                ),
+                element(
+                    HALF_TICKS,
+                    HALF_TICKS,
+                    ElementKind::Rest,
+                    ElementMarks::NONE,
+                    false,
+                ),
             ],
         )
         .unwrap();
-        let track: NoteTrack = track_of(&charleston, 40_320).unwrap();
+        let track: NoteTrack = track_of(&charleston, 2 * WHOLE_TICKS).unwrap();
         // The written lengths are the gate lengths.
         assert_eq!(
             starts_lengths_velocities(&track),
             vec![
-                (0, 7560, 127),
-                (7560, 2520, 64),
-                (20_160, 7560, 127),
-                (27_720, 2520, 64)
+                (0, DOTTED_QUARTER_TICKS, 127),
+                (DOTTED_QUARTER_TICKS, EIGHTH_TICKS, 64),
+                (WHOLE_TICKS, DOTTED_QUARTER_TICKS, 127),
+                (WHOLE_TICKS + DOTTED_QUARTER_TICKS, EIGHTH_TICKS, 64)
             ]
         );
     }
@@ -403,42 +436,57 @@ mod tests {
             four_four(),
             2,
             vec![
-                element(0, 17_640, ElementKind::Rest, ElementMarks::NONE, false),
                 element(
-                    17_640,
-                    2520,
+                    0,
+                    WHOLE_TICKS - EIGHTH_TICKS,
+                    ElementKind::Rest,
+                    ElementMarks::NONE,
+                    false,
+                ),
+                element(
+                    WHOLE_TICKS - EIGHTH_TICKS,
+                    EIGHTH_TICKS,
                     ElementKind::Sounding,
                     ElementMarks::NONE,
                     true,
                 ),
                 element(
-                    20_160,
-                    5040,
+                    WHOLE_TICKS,
+                    QUARTER_TICKS,
                     ElementKind::Sounding,
                     ElementMarks::NONE,
                     false,
                 ),
-                element(25_200, 15_120, ElementKind::Rest, ElementMarks::NONE, false),
+                element(
+                    WHOLE_TICKS + QUARTER_TICKS,
+                    3 * QUARTER_TICKS,
+                    ElementKind::Rest,
+                    ElementMarks::NONE,
+                    false,
+                ),
             ],
         )
         .unwrap();
-        let track: NoteTrack = track_of(&anticipation, 40_320).unwrap();
-        // 2520 ticks + 5040 ticks = 7560 ticks, one note.
-        assert_eq!(starts_lengths_velocities(&track), vec![(17_640, 7560, 64)]);
+        let track: NoteTrack = track_of(&anticipation, 2 * WHOLE_TICKS).unwrap();
+        // An eighth and a quarter: one note, a dotted quarter long.
+        assert_eq!(
+            starts_lengths_velocities(&track),
+            vec![(WHOLE_TICKS - EIGHTH_TICKS, DOTTED_QUARTER_TICKS, 64)]
+        );
     }
 
     #[test]
     fn staccato_sounds_for_half_the_written_length_and_the_last_note_is_cut_at_the_end() {
-        let staccato: ElementMarks = ElementMarks::new(AccentLevel::Normal, true, false, false);
+        let staccato: ElementMarks = ElementMarks::new(AccentLevel::Normal, true, false);
         let notes: RhythmPattern = RhythmPattern::new(
             "Short",
             four_four(),
             1,
             vec![
-                element(0, 10_080, ElementKind::Sounding, staccato, false),
+                element(0, HALF_TICKS, ElementKind::Sounding, staccato, false),
                 element(
-                    10_080,
-                    10_080,
+                    HALF_TICKS,
+                    HALF_TICKS,
                     ElementKind::Sounding,
                     ElementMarks::NONE,
                     false,
@@ -446,20 +494,25 @@ mod tests {
             ],
         )
         .unwrap();
-        // A stretch of 15000 ticks cuts the second note at 15000 - 10080 = 4920 ticks.
-        let track: NoteTrack = track_of(&notes, 15_000).unwrap();
+        // A stretch that ends off the beat, 120 ticks before beat 4, cuts the
+        // second note there.
+        let stretch_ticks: u64 = 3 * QUARTER_TICKS - 120;
+        let track: NoteTrack = track_of(&notes, stretch_ticks).unwrap();
         assert_eq!(
             starts_lengths_velocities(&track),
-            vec![(0, 5040, 64), (10_080, 4920, 64)]
+            vec![
+                (0, QUARTER_TICKS, 64),
+                (HALF_TICKS, stretch_ticks - HALF_TICKS, 64)
+            ]
         );
     }
 
     #[test]
     fn a_mark_without_a_studio_velocity_is_relative_to_normal() {
-        // levels(): normal 64, accent 127 (absolute), no marcato. Marcato is
-        // 3/4 of the way from 64 to 127 (111), and the soft marks are 3/8 and
-        // 3/4 of the way from 64 down to 1 (40 and 17).
-        let marked = |level: AccentLevel| ElementMarks::new(level, false, false, false);
+        // levels(): range 6 to 127, normal 64, accent 127 (absolute), no
+        // other mark velocity. Marcato is the maximum (127); the room below is
+        // 58, so `<` is 64 − 29 = 35 and `<<` 64 − 43.5 = 20.5 → 21.
+        let marked = |level: AccentLevel| ElementMarks::new(level, false, false);
         let rhythm: RhythmPattern = RhythmPattern::new(
             "Levels",
             four_four(),
@@ -467,43 +520,43 @@ mod tests {
             vec![
                 element(
                     0,
-                    5040,
+                    QUARTER_TICKS,
                     ElementKind::Sounding,
                     marked(AccentLevel::Accent),
                     false,
                 ),
                 element(
-                    5040,
-                    5040,
+                    QUARTER_TICKS,
+                    QUARTER_TICKS,
                     ElementKind::Sounding,
                     marked(AccentLevel::Marcato),
                     false,
                 ),
                 element(
-                    10_080,
-                    5040,
+                    2 * QUARTER_TICKS,
+                    QUARTER_TICKS,
                     ElementKind::Sounding,
-                    marked(AccentLevel::Soft),
+                    marked(AccentLevel::Softer),
                     false,
                 ),
                 element(
-                    15_120,
-                    5040,
+                    3 * QUARTER_TICKS,
+                    QUARTER_TICKS,
                     ElementKind::Sounding,
-                    marked(AccentLevel::Softer),
+                    marked(AccentLevel::StillSofter),
                     false,
                 ),
             ],
         )
         .unwrap();
-        let track: NoteTrack = track_of(&rhythm, 20_160).unwrap();
+        let track: NoteTrack = track_of(&rhythm, WHOLE_TICKS).unwrap();
         assert_eq!(
             starts_lengths_velocities(&track),
             vec![
-                (0, 5040, 127),
-                (5040, 5040, 111),
-                (10_080, 5040, 40),
-                (15_120, 5040, 17),
+                (0, QUARTER_TICKS, 127),
+                (QUARTER_TICKS, QUARTER_TICKS, 127),
+                (2 * QUARTER_TICKS, QUARTER_TICKS, 35),
+                (3 * QUARTER_TICKS, QUARTER_TICKS, 21),
             ]
         );
     }

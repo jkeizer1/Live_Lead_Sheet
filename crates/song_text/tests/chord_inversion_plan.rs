@@ -18,7 +18,7 @@ const TOO_HIGH: &str =
     include_str!("../../../songs_canonical/chord_inversion/chord_inversion_too_high.song");
 
 /// Ticks in a 4/4 bar.
-const BAR_TICKS: u64 = 4 * 5040;
+const BAR_TICKS: u64 = vocabulary::ticks::TICKS_PER_WHOLE_NOTE;
 
 /// The MIDI notes sounding at the start of bar `bar` (counted from 0), lowest first.
 fn notes_of_bar(bar: u64) -> Vec<u8> {
@@ -69,7 +69,7 @@ fn a_third_inversion_of_a_triad_is_refused() {
     let errors = parse_song("too_high.song", TOO_HIGH).unwrap_err();
     assert_eq!(errors.len(), 1, "{errors:?}");
     let message: String = errors[0].to_string();
-    assert!(message.starts_with("too_high.song line 16:"), "{message}");
+    assert!(message.starts_with("too_high.song line 17:"), "{message}");
     assert!(
         message.contains("inversion 3 does not exist for this chord: the highest is 2"),
         "{message}"

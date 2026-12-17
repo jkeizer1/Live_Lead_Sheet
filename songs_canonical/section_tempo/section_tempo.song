@@ -1,0 +1,29 @@
+# Read by crates/composer (session/section_tempo_tests.rs, the tests of the section tempo dialog, T in F3, and of T in F2).
+# "Verse" writes its own 90 beats/min and is played by three entries: one with its own 140, one that asks for the section's, one that follows the song's 100; "Bare" writes no tempo.
+song "Section tempo"
+chord_numeral_standard key_dependent
+
+track "Clock"
+  type clock_and_transport
+
+track "Keys"
+  type poly_voice
+  notes pitched
+  clef treble
+  lead
+
+song_composition
+  key C major  meter 4/4  tempo 100 beats/min
+  "Verse"  tempo 140 beats/min
+  "Verse"  use_section_tempo_default
+  "Verse"
+  "Bare"
+song_composition_close
+
+section "Verse"
+  key C major  meter 4/4  tempo 90 beats/min
+  line "Keys"  | I:w | IV:w |
+
+section "Bare"
+  key C major  meter 4/4
+  line "Keys"  | V:w | I:w |

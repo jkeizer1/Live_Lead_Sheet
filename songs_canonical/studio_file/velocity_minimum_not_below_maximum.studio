@@ -1,0 +1,7 @@
+# Canonical test studio (deliberately wrong): crates/song_text/src/studio_file.rs, test `a_minimum_not_below_the_maximum_is_refused`.
+# The velocity range's minimum is above its maximum. The loader must refuse it at the track, saying to lower minimum or raise maximum.
+studio "S"
+port "P"
+track "A"
+  port "P"  channel 1
+  velocity minimum 100  mezzo_forte 95  maximum 90

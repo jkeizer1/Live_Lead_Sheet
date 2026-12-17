@@ -5,13 +5,14 @@
 //! The only text kept from the file being replaced is its comment block at
 //! the top (`leading_comments`); the file is otherwise written fresh from
 //! the configuration, so comments further down are not kept. A setting at
-//! its default (mezzo forte 64, 0 octaves, 0 ms) is left out, which reads
+//! its default (range 6 to 121, mezzo forte 64, 0 octaves, 0 ms) is left out, which reads
 //! back as the same configuration.
 
 use player::studio_configuration::{
-    DestinationOutput, StudioConfiguration, TrackOutput, VelocityLevels,
+    DestinationOutput, MarkVelocities, StudioConfiguration, TrackOutput, VelocityLevels,
 };
 use vocabulary::midi_values::{MidiChannel, Velocity};
+use vocabulary::velocity_range::VelocityRange;
 
 /// The studio as file text, below `leading_comments` (kept as given).
 ///
@@ -111,24 +112,36 @@ fn port_line(port_name: &str, channel_number: Option<u8>) -> String {
     }
 }
 
-/// `  velocity mezzo_forte 90  accent 105`, or nothing when every level is
-/// at its default (mezzo forte 64, no accent or marcato of its own).
+/// `  velocity mezzo_forte 90  accent 105`, softest to loudest, or nothing
+/// when every velocity is at its default (range 6 to 121, mezzo forte 64, no
+/// mark velocities). `mezzo_forte` is written whenever the line is; a range
+/// end is written only when it differs from its default.
 fn velocity_line(levels: VelocityLevels) -> Option<String> {
-    if levels.normal() == Velocity::MEZZO_FORTE
-        && levels.accent().is_none()
-        && levels.marcato().is_none()
-    {
+    if levels == VelocityLevels::DEFAULT {
         return None;
     }
-    let mut levels_written: Vec<String> =
-        vec![format!("velocity mezzo_forte {}", levels.normal().value())];
-    if let Some(accent) = levels.accent() {
-        levels_written.push(format!("accent {}", accent.value()));
-    }
-    if let Some(marcato) = levels.marcato() {
-        levels_written.push(format!("marcato {}", marcato.value()));
-    }
-    Some(format!("  {}", levels_written.join("  ")))
+    let range: VelocityRange = levels.range();
+    let marks: MarkVelocities = levels.marks();
+    let minimum: Option<Velocity> =
+        Some(range.minimum()).filter(|minimum: &Velocity| *minimum != Velocity::DEFAULT_MINIMUM);
+    let maximum: Option<Velocity> =
+        Some(range.maximum()).filter(|maximum: &Velocity| *maximum != Velocity::DEFAULT_MAXIMUM);
+    let softest_to_loudest: [(&str, Option<Velocity>); 7] = [
+        ("minimum", minimum),
+        ("still_softer", marks.still_softer),
+        ("softer", marks.softer),
+        ("mezzo_forte", Some(levels.normal())),
+        ("accent", marks.accent),
+        ("marcato", marks.marcato),
+        ("maximum", maximum),
+    ];
+    let words_written: Vec<String> = softest_to_loudest
+        .iter()
+        .filter_map(|&(word, velocity): &(&str, Option<Velocity>)| {
+            velocity.map(|velocity: Velocity| format!("{word} {}", velocity.value()))
+        })
+        .collect();
+    Some(format!("  velocity {}", words_written.join("  ")))
 }
 
 /// A duration as whole milliseconds, or the reason it cannot be written.
@@ -150,7 +163,7 @@ mod tests {
     use crate::text_line::leading_comments;
     use player::studio_configuration::{StudioConfiguration, TrackOutput, VelocityLevels};
     use vocabulary::duration::Duration;
-    use vocabulary::midi_values::{MidiChannel, Velocity};
+    use vocabulary::midi_values::MidiChannel;
 
     const ALL_SETTINGS: &str =
         include_str!("../../../songs_canonical/studio_writer/all_settings.studio");
@@ -186,7 +199,7 @@ mod tests {
             track_name: name.to_string(),
             port_name: String::from("P"),
             channel: Some(MidiChannel::new(1).unwrap()),
-            velocity: VelocityLevels::new(Velocity::MEZZO_FORTE, None, None),
+            velocity: VelocityLevels::DEFAULT,
             octave_offset_octaves: 0,
             retrigger_gap: Duration::ZERO,
             delay_trigger: Duration::ZERO,

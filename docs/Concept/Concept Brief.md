@@ -1,5 +1,7 @@
 # Live Lead Sheet — Concept Brief
 
+Revision 16 — 17 Dec 2026 (the page turn is the only advance method; the half shift and rewrite in place are gone)
+
 Revision 15 — 7 Nov 2026 (the counter shows beats; "count" replaced by beat and pulse)
 
 ## Purpose
@@ -90,8 +92,7 @@ bass track its own pitch, which may be the chord's root or any other note.
 A note starts at its element and ends where its written duration ends, rests
 included. Marks on an element change this as in standard notation: an
 accent plays harder (how much is the receiving device's setting), staccato
-shortens the note, legato joins it to the next, and a fermata is shown for
-a human player and never holds the clock. Nothing is looked up when the
+shortens the note, and legato joins it to the next. Nothing is looked up when the
 song plays. Putting a progression under a rhythm, and starting a bass line
 from the chords' roots, are conveniences of the authoring view; the
 composer can change any note.
@@ -131,17 +132,9 @@ and repeats, with the current position.
 **Now and next.** One long strip of bars across a landscape screen —
 never a zoomed-in four bars per line. A playhead moves left to right;
 upcoming bars are already written ahead of it, so the musician reads
-ahead exactly as with a printed lead sheet. The strip advances without
-ever leaving the musician short of bars ahead: at least half a strip is
-always in view ahead of the playhead. Two ways to advance are to be
-tried and compared:
-
-- *Rewrite in place* — when the playhead passes the middle, the half
-  already played is rewritten with the bars after the right half; the
-  playhead wraps to the left edge like reading a new line. Nothing on
-  screen ever moves.
-- *Half shift* — when the playhead passes the middle, the strip shifts
-  left by half its length in one quick, short slide; bars stay in order.
+ahead exactly as with a printed lead sheet. The strip advances by page
+turn: when the playhead passes the last bar in view, the strip turns a
+whole page, and the next page starts with the next bar.
 
 **Key changes** are shown as in standard notation: a double barline with
 the new key signature at the bar where the change takes effect, and the

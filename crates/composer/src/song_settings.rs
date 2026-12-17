@@ -25,16 +25,14 @@ pub enum TrackType {
     MonoVoice,
     ClockAndTransport,
     CueControl,
-    MeterControl,
 }
 
 impl TrackType {
-    pub const ALL: [TrackType; 5] = [
+    pub const ALL: [TrackType; 4] = [
         TrackType::PolyVoice,
         TrackType::MonoVoice,
         TrackType::ClockAndTransport,
         TrackType::CueControl,
-        TrackType::MeterControl,
     ];
 
     /// The word after `type` in the file.
@@ -45,7 +43,6 @@ impl TrackType {
             TrackType::MonoVoice => "mono_voice",
             TrackType::ClockAndTransport => "clock_and_transport",
             TrackType::CueControl => "cue_control",
-            TrackType::MeterControl => "meter_control",
         }
     }
 
@@ -76,7 +73,6 @@ impl TrackType {
             } => TrackType::MonoVoice,
             TrackKind::ClockAndTransport => TrackType::ClockAndTransport,
             TrackKind::CueControl { .. } => TrackType::CueControl,
-            TrackKind::MeterControl => TrackType::MeterControl,
         }
     }
 }
@@ -164,8 +160,8 @@ pub fn set_title(text: &str, source: &SongSource, title: &str) -> Result<String,
     Ok(lines.joined())
 }
 
-/// Sets, changes or (with `None`) removes the `chord_numeral_standard`
-/// line. Removing it from a song that needs it is refused by the reader.
+/// Sets or changes the `chord_numeral_standard` line. Every song has one
+/// (Song Notation, section 5), so it is never removed.
 ///
 /// # Errors
 ///
@@ -173,28 +169,17 @@ pub fn set_title(text: &str, source: &SongSource, title: &str) -> Result<String,
 pub fn set_numeral_standard(
     text: &str,
     source: &SongSource,
-    standard: Option<NumeralStandard>,
+    standard: NumeralStandard,
 ) -> Result<String, String> {
     let mut lines: TextLines = TextLines::of(text);
-    match (standard, source.numeral_standard_index) {
-        (Some(standard), Some(index)) => {
-            replace_body(
-                &mut lines,
-                index,
-                &format!("chord_numeral_standard {}", standard.text()),
-            )?;
-        }
-        (Some(standard), None) => {
-            let after: usize = source
-                .song_index
-                .ok_or_else(|| String::from("The song has no song line."))?;
-            lines.lines.insert(
-                after + 1,
-                format!("chord_numeral_standard {}", standard.text()),
-            );
-        }
-        (None, Some(index)) => remove_indices(&mut lines, &[index]),
-        (None, None) => {}
+    let words: String = format!("chord_numeral_standard {}", standard.text());
+    if let Some(index) = source.numeral_standard_index {
+        replace_body(&mut lines, index, &words)?;
+    } else {
+        let after: usize = source
+            .song_index
+            .ok_or_else(|| String::from("The song has no song line."))?;
+        lines.lines.insert(after + 1, words);
     }
     Ok(lines.joined())
 }
@@ -291,6 +276,17 @@ pub fn set_type(
         dropped.extend(track.notes_index);
         dropped.extend(track.clef_index);
         dropped.extend(track.lead_index);
+        // The voice's lines of rests go too (a track in use is refused
+        // before this): they were there because it was a voice.
+        for section in &source.sections {
+            for line in section
+                .lines
+                .iter()
+                .filter(|line| line.track_name == track_name)
+            {
+                dropped.extend(line.first_index..=line.last_index);
+            }
+        }
         remove_indices(&mut lines, &dropped);
     }
     Ok(lines.joined())
@@ -316,8 +312,9 @@ pub fn set_clef(
     Ok(lines.joined())
 }
 
-/// Changes a voice track's `notes`: `pitched` (intervals that follow the
-/// key) or `midi_note` (note names the receiver uses, never transposed).
+/// Changes a voice track's `notes`: `pitched` (music, transposed by a key
+/// override) or `midi_note` (note numbers the receiver uses, never
+/// transposed).
 ///
 /// # Errors
 ///
@@ -496,17 +493,21 @@ pub fn studio_after(
     .map_err(|error| error.to_string())
 }
 
-/// Whether the song uses a track: a line for it in some section, or a cue
-/// that sends to it. Changing the track's type or deleting it would have
-/// to decide what becomes of that music, which this dialog does not do.
+/// Whether the song uses a track: a line for it in some section that holds
+/// a note, chord, cue or rhythm element, or a cue that sends to it. Changing
+/// the track's type or deleting it would have to decide what becomes of
+/// that music, which this dialog does not do. A line of only rests is not a
+/// use: every voice track has one in each section where it is silent.
 #[must_use]
-pub fn track_in_use(text: &str, source: &SongSource, track_name: &str) -> bool {
+pub fn track_in_use(song: &vocabulary::song::Song, text: &str, track_name: &str) -> bool {
     let sent_to: String = format!("destination track \"{track_name}\"");
-    source.sections.iter().any(|section| {
-        section
-            .lines
-            .iter()
-            .any(|line| line.track_name == track_name)
+    song.sections().iter().any(|section| {
+        section.lines().iter().any(|line| {
+            line.track_name() == track_name
+                && line.elements().iter().any(|element| {
+                    element.element().kind() == vocabulary::rhythm_pattern::ElementKind::Sounding
+                })
+        })
     }) || text
         .lines()
         .any(|line| line.trim_start().starts_with("cue ") && line.contains(&sent_to))
@@ -529,7 +530,7 @@ pub fn type_options(session: &Session, track_index: usize) -> Vec<(TrackType, Re
     };
     let name: &str = track.name();
     let current: TrackType = TrackType::of(track);
-    let in_use: bool = track_in_use(document.text(), document.source(), name);
+    let in_use: bool = track_in_use(document.song(), document.text(), name);
     TrackType::ALL
         .iter()
         .map(|candidate: &TrackType| {
@@ -679,10 +680,9 @@ pub fn apply(session: &mut Session, command: SettingsCommand) -> Option<StudioCh
             None
         }
         SettingsCommand::CycleNumerals => {
-            let next: Option<NumeralStandard> = match session.document().song().numeral_standard() {
-                None => Some(NumeralStandard::KeyDependent),
-                Some(NumeralStandard::KeyDependent) => Some(NumeralStandard::MajorReferential),
-                Some(NumeralStandard::MajorReferential) => None,
+            let next: NumeralStandard = match session.document().song().numeral_standard() {
+                NumeralStandard::KeyDependent => NumeralStandard::MajorReferential,
+                NumeralStandard::MajorReferential => NumeralStandard::KeyDependent,
             };
             session.edit_text(
                 "Chord numeral standard changed",
@@ -779,12 +779,13 @@ fn change_lead(session: &mut Session, track_index: usize) -> Option<()> {
     Some(())
 }
 
-/// Changes a voice's `notes`. A track with lines is refused: its notes are
-/// written as intervals or as note names, and would not read the other way.
+/// Changes a voice's `notes`. A track whose lines hold notes is refused:
+/// pitched notes follow the key and MIDI note numbers do not, so the same
+/// notes would mean something else.
 fn change_notes(session: &mut Session, track_index: usize, notes: TrackNotes) -> Option<()> {
     let name: String = track_name_at(session, track_index)?;
     let document = session.document();
-    if track_in_use(document.text(), document.source(), &name) {
+    if track_in_use(document.song(), document.text(), &name) {
         session.say(
             crate::session::MessageKind::Problem,
             in_use_reason(&name, "the change of notes"),
@@ -846,7 +847,7 @@ fn delete_refusal(session: &Session, track_index: usize) -> Option<String> {
     let document = session.document();
     let tracks: &[Track] = document.song().tracks();
     let track: &Track = tracks.get(track_index)?;
-    if track_in_use(document.text(), document.source(), track.name()) {
+    if track_in_use(document.song(), document.text(), track.name()) {
         return Some(in_use_reason(track.name(), "the delete"));
     }
     match track.kind() {
@@ -919,27 +920,25 @@ mod tests {
     }
 
     #[test]
-    fn the_numeral_standard_is_added_changed_and_removed() {
-        let with: String =
-            set_numeral_standard(BASE, &source(), Some(NumeralStandard::KeyDependent)).unwrap();
+    fn the_numeral_standard_is_changed_and_changed_back() {
+        // The base song declares key_dependent, as every song does.
         assert_eq!(
-            reads(&with).numeral_standard(),
-            Some(NumeralStandard::KeyDependent)
+            reads(BASE).numeral_standard(),
+            NumeralStandard::KeyDependent
         );
-        let changed: String = set_numeral_standard(
-            &with,
-            &SongSource::read(&with),
-            Some(NumeralStandard::MajorReferential),
-        )
-        .unwrap();
+        let changed: String =
+            set_numeral_standard(BASE, &source(), NumeralStandard::MajorReferential).unwrap();
         assert_eq!(
             reads(&changed).numeral_standard(),
-            Some(NumeralStandard::MajorReferential)
+            NumeralStandard::MajorReferential
         );
-        let without: String =
-            set_numeral_standard(&changed, &SongSource::read(&changed), None).unwrap();
-        assert_eq!(reads(&without).numeral_standard(), None);
-        assert_eq!(without, BASE);
+        let back: String = set_numeral_standard(
+            &changed,
+            &SongSource::read(&changed),
+            NumeralStandard::KeyDependent,
+        )
+        .unwrap();
+        assert_eq!(back, BASE);
     }
 
     #[test]
@@ -979,9 +978,9 @@ mod tests {
             "{}",
             refused(&beat_to_clock)
         );
-        let bass_to_meter: String =
-            set_type(BASE, &source(), "Bass", TrackType::MeterControl).unwrap();
-        assert!(!bass_to_meter.contains("clef bass"));
+        let bass_to_cues: String =
+            set_type(BASE, &source(), "Bass", TrackType::CueControl).unwrap();
+        assert!(!bass_to_cues.contains("clef bass"));
     }
 
     #[test]
@@ -1012,7 +1011,7 @@ mod tests {
         .unwrap();
         let document: SongDocument = SongDocument::new("t.song", BASE.to_string()).unwrap();
         let mut session: Session = Session::new(document, libraries);
-        // Bass has lines written as intervals: refused, nothing written.
+        // Bass has lines that hold notes: refused, nothing written.
         apply(
             &mut session,
             SettingsCommand::SetNotes {
@@ -1080,7 +1079,7 @@ mod tests {
         assert_eq!(added.tracks().last().map(Track::name), Some("Pad"));
         assert!(add_track(BASE, &source(), &song, "Keys", TrackType::PolyVoice).is_err());
         let cue_only: String =
-            add_track(BASE, &source(), &song, "Meter", TrackType::MeterControl).unwrap();
+            add_track(BASE, &source(), &song, "More cues", TrackType::CueControl).unwrap();
         reads(&cue_only);
     }
 

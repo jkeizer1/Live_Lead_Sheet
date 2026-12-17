@@ -1,0 +1,7 @@
+# Canonical test studio (deliberately wrong): crates/song_text/src/studio_file.rs, test `a_velocity_above_the_maximum_is_refused`.
+# accent 127 with no maximum written, so the maximum is 121. The loader must refuse it, saying to lower accent or raise maximum.
+studio "S"
+port "P"
+track "A"
+  port "P"  channel 1
+  velocity mezzo_forte 64  accent 127

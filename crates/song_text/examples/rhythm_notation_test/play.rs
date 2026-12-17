@@ -5,7 +5,7 @@
 
 use player::note_track::NoteTrack;
 use player::schedule::{EventSource, OutputAction, ScheduledEvent, schedule};
-use player::studio_configuration::VelocityLevels;
+use player::studio_configuration::{MarkVelocities, VelocityLevels};
 use song_text::length_words::describe_place;
 use song_text::rhythm_library::RhythmLibraryEntry;
 use vocabulary::control_track::ControlTrack;
@@ -15,6 +15,7 @@ use vocabulary::score_length::ScoreLength;
 use vocabulary::score_position::ScorePosition;
 use vocabulary::tempo::Tempo;
 use vocabulary::time_signature::TimeSignature;
+use vocabulary::velocity_range::VelocityRange;
 
 use crate::event_player;
 
@@ -22,7 +23,7 @@ const CLOCK_PORT: &str = "Clock";
 const PULSE_PORT: &str = "Beat pulse";
 
 /// The velocities this test gives the levels of the rhythm's marks: `>` and
-/// `>>` both send 127. (A studio configuration would give them per track.)
+/// `^` both send 127. (A studio configuration would give them per track.)
 const ACCENT_VELOCITY: u8 = 127;
 const NORMAL_VELOCITY: u8 = 64;
 
@@ -142,11 +143,17 @@ pub fn play_rhythm(entries: &[RhythmLibraryEntry], request: &PlayRequest) -> Res
         .map_err(|e| e.to_string())?;
 
     let velocity = |value: u8| Velocity::new(value).map_err(|e| e.to_string());
-    let levels: VelocityLevels = VelocityLevels::new(
-        velocity(NORMAL_VELOCITY)?,
-        Some(velocity(ACCENT_VELOCITY)?),
-        Some(velocity(ACCENT_VELOCITY)?),
-    );
+    // The range reaches 127, so the accents may send it.
+    let range: VelocityRange =
+        VelocityRange::new(Velocity::DEFAULT_MINIMUM, velocity(ACCENT_VELOCITY)?)
+            .map_err(|e| e.to_string())?;
+    let marks: MarkVelocities = MarkVelocities {
+        accent: Some(velocity(ACCENT_VELOCITY)?),
+        marcato: Some(velocity(ACCENT_VELOCITY)?),
+        ..MarkVelocities::NONE
+    };
+    let levels: VelocityLevels =
+        VelocityLevels::new(range, velocity(NORMAL_VELOCITY)?, marks).map_err(|e| e.to_string())?;
     let beat: NoteTrack = NoteTrack::from_rhythm(
         "Beat",
         port_name(PULSE_PORT)?,

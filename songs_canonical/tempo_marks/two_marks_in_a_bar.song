@@ -1,6 +1,7 @@
 # Canonical test song (deliberately wrong): crates/song_text/tests/tempo_marks_plan.rs, test `two_marks_in_a_bar`.
 # Two tempo marks in one bar. The loader must refuse it: a bar holds one mark.
 song "T"
+chord_numeral_standard key_dependent
 track "Clock"
   type clock_and_transport
 track "Keys"
@@ -14,7 +15,7 @@ track "Bass"
   clef bass
 section "A"
   key C major  meter 4/4  tempo 100 beats/min
-  line "Keys"  tonic_octave 4  | tempo 90 beats/min tempo 80 beats/min I:w | I:w |
+  line "Keys"  | tempo 90 beats/min tempo 80 beats/min I:w | I:w |
 
 song_composition
   key C major  meter 4/4  tempo 100 beats/min

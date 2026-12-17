@@ -1,0 +1,28 @@
+# Read by crates/composer (session.rs, test library_and_conversion_keep_the_repeat_signs).
+# Bars 2 and 3 between repeat signs and bar 4 between its own: a library rhythm on bar 2, a progression on bar 3 and a conversion to sampled and back keep every sign.
+song "Library in a repeat"
+chord_numeral_standard key_dependent
+
+track "Clock"
+  type clock_and_transport
+
+track "Keys"
+  type poly_voice
+  notes pitched
+  clef treble
+  lead
+
+track "Bass"
+  type mono_voice
+  notes pitched
+  clef bass
+
+song_composition
+  key C major  meter 4/4  tempo 120 beats/min
+  "Verse"
+song_composition_close
+
+section "Verse"  key C major
+  meter 4/4
+  line "Keys"  | I:w |%2 V:h V7:h | vi:w %|% IV:w %|
+  line "Bass"  | C2:h G2:h |%2 G2:q B2:q D3:q B2:q | A2:w %|% F2:h C3:h %|

@@ -1,0 +1,23 @@
+# Canonical test song (valid): crates/composer/src/timeline.rs, test `bars_carry_their_tempo_marks`.
+# "Steps" plays at the entry's 90 beats/min and changes to 120 at bar 3; "Ramp" in 6/8 starts at 60 and ramps from 60 to 80 over bars 2 and 3.
+song "Tempo mark views"
+chord_numeral_standard key_dependent
+track "Clock"
+  type clock_and_transport
+track "Keys"
+  type poly_voice
+  notes pitched
+  clef grand
+  lead
+section "Steps"
+  key C major  meter 4/4  tempo 100 beats/min
+  line "Keys"  | I:w | I:w | tempo 120 beats/min IV:w | IV:w |
+section "Ramp"
+  key C major  meter 6/8  tempo 60 beats/min
+  line "Keys"  | I:h. | tempo 60 ramp_to 80 beats/min 2_bars IV:h. | V:h. | I:h. |
+
+song_composition
+  key C major  meter 4/4  tempo 100 beats/min
+  "Steps"  tempo 90 beats/min
+  "Ramp"  use_section_tempo_default
+song_composition_close

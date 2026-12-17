@@ -127,16 +127,22 @@ impl std::error::Error for ScorePositionError {}
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ticks::{TICKS_PER_QUARTER_NOTE, TICKS_PER_WHOLE_NOTE};
+
+    /// The starts of bars 2, 3 and 4 of 4/4.
+    const BAR_2_TICKS: u64 = TICKS_PER_WHOLE_NOTE;
+    const BAR_3_TICKS: u64 = 2 * TICKS_PER_WHOLE_NOTE;
+    const BAR_4_TICKS: u64 = 3 * TICKS_PER_WHOLE_NOTE;
 
     #[test]
     fn from_ticks_and_ticks_round_trip() {
-        assert_eq!(ScorePosition::from_ticks(40_320).ticks(), 40_320);
+        assert_eq!(ScorePosition::from_ticks(BAR_3_TICKS).ticks(), BAR_3_TICKS);
         assert_eq!(ScorePosition::ZERO.ticks(), 0);
     }
 
     #[test]
     fn positions_are_ordered_by_ticks() {
-        assert!(ScorePosition::from_ticks(20_160) < ScorePosition::from_ticks(40_320));
+        assert!(ScorePosition::from_ticks(BAR_2_TICKS) < ScorePosition::from_ticks(BAR_3_TICKS));
     }
 
     #[test]
@@ -144,7 +150,7 @@ mod tests {
         let bar: ScoreLength = ScoreLength::from_note_value(1, 1).unwrap();
         let bar_2_start: ScorePosition = ScorePosition::ZERO.checked_add(bar).unwrap();
         let bar_3_start: ScorePosition = bar_2_start.checked_add(bar).unwrap();
-        assert_eq!(bar_3_start.ticks(), 40_320);
+        assert_eq!(bar_3_start.ticks(), BAR_3_TICKS);
     }
 
     #[test]
@@ -162,24 +168,24 @@ mod tests {
 
     #[test]
     fn position_minus_earlier_position_is_length() {
-        let bar_3_start: ScorePosition = ScorePosition::from_ticks(40_320);
-        let bar_4_start: ScorePosition = ScorePosition::from_ticks(60_480);
+        let bar_3_start: ScorePosition = ScorePosition::from_ticks(BAR_3_TICKS);
+        let bar_4_start: ScorePosition = ScorePosition::from_ticks(BAR_4_TICKS);
         assert_eq!(
             bar_4_start.checked_sub(bar_3_start),
-            Ok(ScoreLength::from_ticks(20_160))
+            Ok(ScoreLength::from_ticks(TICKS_PER_WHOLE_NOTE))
         );
     }
 
     #[test]
     fn position_minus_same_position_is_zero_length() {
-        let bar_3_start: ScorePosition = ScorePosition::from_ticks(40_320);
+        let bar_3_start: ScorePosition = ScorePosition::from_ticks(BAR_3_TICKS);
         assert_eq!(bar_3_start.checked_sub(bar_3_start), Ok(ScoreLength::ZERO));
     }
 
     #[test]
     fn position_minus_later_position_is_refused() {
-        let bar_3_start: ScorePosition = ScorePosition::from_ticks(40_320);
-        let bar_4_start: ScorePosition = ScorePosition::from_ticks(60_480);
+        let bar_3_start: ScorePosition = ScorePosition::from_ticks(BAR_3_TICKS);
+        let bar_4_start: ScorePosition = ScorePosition::from_ticks(BAR_4_TICKS);
         assert_eq!(
             bar_3_start.checked_sub(bar_4_start),
             Err(ScorePositionError::SecondPositionLater {
@@ -193,8 +199,8 @@ mod tests {
     fn error_past_last_position_says_what_was_attempted() {
         assert_eq!(
             ScorePositionError::PastLastPosition {
-                position: ScorePosition::from_ticks(40_320),
-                length: ScoreLength::from_ticks(5040)
+                position: ScorePosition::from_ticks(BAR_3_TICKS),
+                length: ScoreLength::from_ticks(TICKS_PER_QUARTER_NOTE)
             }
             .to_string(),
             "adding a score length of 5040 ticks to score position 40320 ticks: \
@@ -206,8 +212,8 @@ mod tests {
     fn error_second_position_later_says_what_was_attempted() {
         assert_eq!(
             ScorePositionError::SecondPositionLater {
-                first: ScorePosition::from_ticks(40_320),
-                second: ScorePosition::from_ticks(60_480)
+                first: ScorePosition::from_ticks(BAR_3_TICKS),
+                second: ScorePosition::from_ticks(BAR_4_TICKS)
             }
             .to_string(),
             "subtracting score position 60480 ticks from score position 40320 ticks: \
