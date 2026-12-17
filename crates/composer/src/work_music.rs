@@ -197,7 +197,7 @@ fn no_chord_default(target: &Target<'_>, bar_index: usize) -> Result<ElementCont
 /// I chord on a chord track and its root on a single-note track, placed by
 /// the clef (Song Notation, section 4); on a MIDI note track, which has no
 /// key, the note on the clef's middle line. A new bar on a sample source
-/// line, which cannot hold rests, holds it (Editor Cheat Sheet, Q12), as R
+/// line, which cannot hold rests, holds it (EFS-5.15), as R
 /// gives it where the lead has no chord. `bar_index` (0 the first) names
 /// the bar in a message.
 ///

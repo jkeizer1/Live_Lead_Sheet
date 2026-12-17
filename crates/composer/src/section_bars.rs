@@ -1,5 +1,4 @@
-//! Bars of a section, changed in every line together (Editor Cheat Sheet,
-//! "Bars" and "Repeats"): a section's bars are the same in every line, so
+//! Bars of a section, changed in every line together (EFS-5.15): a section's bars are the same in every line, so
 //! adding, removing, duplicating and moving bars, and repeat signs, act on
 //! each of its lines. Each line's text changes only at those bars; an
 //! element that took its length (or with `/` its notes) from the bar
@@ -33,7 +32,7 @@ use crate::work_music::clef_default;
 pub enum BarChange {
     /// A bar of rests before bar `at`, or after it. Next to a bar inside
     /// repeat signs, the new bar is inside them too, and plays each time
-    /// through (Editor Cheat Sheet, Q12). Before a group's first bar, or
+    /// through (EFS-5.15). Before a group's first bar, or
     /// after its last, it is inside only when `inside_at_edge`, and the
     /// opening or closing sign moves to it; otherwise it stands outside,
     /// before the opening sign or after the closing one.
@@ -105,7 +104,7 @@ impl SectionLine<'_> {
     }
 
     /// A new bar of this sample source line, as written between barlines:
-    /// the clef's default note (Editor Cheat Sheet, Q12). `bar_index` names
+    /// the clef's default note (EFS-5.15). `bar_index` names
     /// the bar in a message.
     fn new_source_bar(&self, bar_index: usize) -> Result<String, String> {
         let contents: ElementContents =

@@ -100,7 +100,7 @@ holds nothing but rests (a new section), otherwise in the Section Editor.
 | Control | Does |
 |---|---|
 | F1 to F5 | The mode (above) |
-| Ctrl+`-` / Ctrl+`=` (or Ctrl+wheel) | Staff: narrower bars, more across / wider bars, fewer across. While editing, the selected entry starts at the left edge (a longer one turns whole pages from there); while playing the staff moves by half (the half shift) |
+| Ctrl+`-` / Ctrl+`=` (or Ctrl+wheel) | Staff: narrower bars, more across / wider bars, fewer across. While editing, the selected entry starts at the left edge (a longer one turns whole pages from there); while playing the staff turns a whole page when the playhead passes the last bar in view |
 | Arrows | Move the selection: entry (F4), bar (F2, F4, F5), line or track (F2, F3, F5), note (F3: round the selected section, from its last note to its first and back); in F1 see below |
 | Ctrl+Left / Ctrl+Right | The previous / next section of the composition (in F3: S then Left / Right); in the composed view, the previous / next section in F1's sections list, still as composed. In F3, Ctrl+Left / Right step to the previous / next bar and Ctrl+Shift+Left / Right widen the selection by whole bars |
 | B, then a key (F3) | The selected bars: Left / Right move them earlier / later, Ins / Shift+Ins insert a bar of rests after / before (before a repeat's first bar, outside the repeat; Alt+Ins puts it inside, as the repeat's new first bar), Del deletes them, D duplicates them, R puts repeat signs round them or takes them off, + / − one play more / fewer of their repeat. The keys are listed along the bottom while B waits; Left, Right, + and − may be pressed again; Esc or any other key ends it, and that key does nothing |

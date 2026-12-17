@@ -1,5 +1,4 @@
-//! Tests of the Section Editor's bar editing (Editor Cheat Sheet, "Bar
-//! editing in F3"), on `songs_canonical/composer/bar_editing.song`; the
+//! Tests of the Section Editor's bar editing (EFS-5.15), on `songs_canonical/composer/bar_editing.song`; the
 //! selection's steps through a repeat group, on
 //! `songs_canonical/composed_bars/composed_bars.song`.
 
@@ -332,7 +331,7 @@ fn repeat_signs_go_round_bars_and_come_off() {
 }
 
 #[test]
-fn pasted_notes_keep_their_names_in_another_key() {
+fn pasted_notes_keep_their_distance_from_the_tonic_in_another_key() {
     let mut session: Session = session();
     // G2:h B2:h in G major, copied as the whole bar.
     select(&mut session, IN_G, 0, BASS, 0);
@@ -340,11 +339,13 @@ fn pasted_notes_keep_their_names_in_another_key() {
     session.handle(Command::CopyNotes);
     expect_done(&session);
     assert_eq!(session.take_clipboard_text().as_deref(), Some("G2:h B2:h"));
-    // Into C major's "Bars" bar 3: the same notes, G2 B2, as composed.
+    // Into C major's "Bars" bar 3. The bass clef places G major's tonic at
+    // G2 and C major's at C2: G2, the tonic, becomes C2, and B2, a major
+    // third above it, becomes E2.
     select(&mut session, BARS, 2, BASS, 4);
     session.handle(Command::PasteNotes);
     expect_done(&session);
-    expect_text(&session, "| C2:w | F2:h F2:h | G2:h B2:h |");
+    expect_text(&session, "| C2:w | F2:h F2:h | C2:h E2:h |");
 }
 
 #[test]

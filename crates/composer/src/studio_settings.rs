@@ -469,7 +469,7 @@ pub enum OutputField {
 /// What a row of the studio pane is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StudioRow {
-    /// A section's title, such as "Ports" or "Track destination: Keys";
+    /// A section's title, such as "Ports" or "Track: Keys";
     /// it cannot be chosen.
     Heading,
     /// A line of explanation that cannot be chosen.
@@ -545,11 +545,7 @@ pub fn studio_rows(
     }
     rows.push(row(StudioRow::AddPort, "Add a port...", ""));
     if let Some((track_name, track_type)) = track {
-        rows.push(row(
-            StudioRow::Heading,
-            &format!("Track destination: {track_name}"),
-            "",
-        ));
+        rows.push(row(StudioRow::Heading, &format!("Track: {track_name}"), ""));
         rows.extend(output_rows(studio, track_name, track_type));
         if needs.tracks.iter().any(|name| name == track_name)
             && studio.output_of(track_name).is_some()
@@ -572,12 +568,12 @@ pub fn studio_rows(
         ));
         rows.push(row(
             StudioRow::DestinationPort(index),
-            "   port",
+            "port",
             &destination.port_name,
         ));
         rows.push(row(
             StudioRow::DestinationChannel(index),
-            "   channel",
+            "channel",
             &channel_text(destination.channel),
         ));
     }
@@ -593,7 +589,7 @@ fn output_rows(
     if track_type == TrackType::CueControl {
         return vec![row(
             StudioRow::Note,
-            "A cue track sends to the cue destinations below.",
+            "Each cue names its destination in the song; the destinations are below.",
             "",
         )];
     }
@@ -1049,7 +1045,10 @@ mod tests {
             Some(("Cues", TrackType::CueControl)),
             &StudioNeeds::default(),
         );
-        assert!(cue.iter().any(|r| r.label.contains("cue track sends")));
+        assert!(
+            cue.iter()
+                .any(|r| r.label.contains("Each cue names its destination"))
+        );
         let none: Vec<StudioRowView> = studio_rows(None, None, &StudioNeeds::default());
         assert_eq!(none[1].row, StudioRow::Create);
     }

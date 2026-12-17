@@ -1,5 +1,4 @@
-//! Edits of a line's text around one element (Editor Cheat Sheet,
-//! "Functions" and "Marks"): wrapping the selected notes in a function, the
+//! Edits of a line's text around one element (EFS-5.15): wrapping the selected notes in a function, the
 //! octave annotation before a note, and an element's text as typed. Each
 //! changes only that place in the line; the song file's reader then checks
 //! the result.

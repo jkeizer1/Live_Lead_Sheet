@@ -1,7 +1,6 @@
-//! The Section Editor's edits of notes (Editor Cheat Sheet, "Bar editing in
-//! F3"), made on the work copy of a line: lengths, inserting and deleting,
+//! The Section Editor's edits of notes (EFS-5.15), made on the work copy of a line: lengths, inserting and deleting,
 //! and marks. What a bar does after an edit is the same for all of them
-//! (Editor Cheat Sheet, "What the bar does"). A note that grows, or one
+//! (EFS-5.15). A note that grows, or one
 //! inserted, takes its time from the rests after the last note of the bar,
 //! and the notes after it move later; rests between notes are never
 //! touched, since taking them would change the music. When those rests run
@@ -187,7 +186,7 @@ fn end_rests_start(bar: &[WorkElement], kept: Option<usize>) -> usize {
     })
 }
 
-/// A bar after an edit (Editor Cheat Sheet, "What the bar does"). The rests
+/// A bar after an edit (EFS-5.15). The rests
 /// after its last note give what an edit added, or take back what an edit
 /// freed, and are written again on the beat. When they cannot give enough,
 /// they are used up and the bar is over full, held in the editor. A bar

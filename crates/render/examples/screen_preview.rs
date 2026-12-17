@@ -131,6 +131,8 @@ fn run() -> Result<(), String> {
         playing: false,
         looping: false,
         position_ticks: None,
+        // The preview draws one frame, as if played from the song's start.
+        start_ticks: Some(0),
         status: String::from("preview: no MIDI output"),
     };
     let mut shell: Shell = Shell::new();

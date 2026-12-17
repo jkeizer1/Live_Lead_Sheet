@@ -47,6 +47,9 @@ pub struct Workspace {
     /// written.
     studio_dirty: bool,
     player: Option<Player>,
+    /// Ticks from the song's start to where the last play started; `None`
+    /// before the first play.
+    play_start_ticks: Option<u64>,
     /// About the MIDI output, for the header.
     output_status: String,
     last_file_check: Instant,
@@ -104,6 +107,7 @@ impl Workspace {
             studio_text: loaded.studio_text.unwrap_or_default(),
             studio_dirty: false,
             player,
+            play_start_ticks: None,
             output_status,
             last_file_check: Instant::now(),
             last_logged_message_number: 0,
@@ -379,12 +383,14 @@ impl Workspace {
                 playing: player.playing(),
                 looping: player.looping(),
                 position_ticks: player.position_ticks(),
+                start_ticks: self.play_start_ticks,
                 status: self.output_status.clone(),
             },
             None => PlayView {
                 playing: false,
                 looping: false,
                 position_ticks: None,
+                start_ticks: None,
                 status: self.output_status.clone(),
             },
         }
@@ -488,6 +494,9 @@ impl Workspace {
         }
     }
 
+    // One play's steps, read in order: refuse or stop, choose the stretch,
+    // plan, send, and keep where the play started.
+    #[allow(clippy::too_many_lines)]
     pub fn play_or_stop(&mut self, from_start: bool, looping: bool) {
         let Some(player) = &self.player else {
             self.session.say(
@@ -592,7 +601,10 @@ impl Workspace {
                 })
             });
         match request.and_then(|request| player.play(request)) {
-            Ok(()) => self.session.say(MessageKind::Done, what),
+            Ok(()) => {
+                self.play_start_ticks = Some(start_ticks);
+                self.session.say(MessageKind::Done, what);
+            }
             Err(problem) => self.session.say(MessageKind::Problem, problem),
         }
     }

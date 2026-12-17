@@ -3,9 +3,9 @@
 //! (EFS-1.6), except in the Section Editor, which draws a repeat group's
 //! bars once, as composed, between repeat signs (EFS-5.12); each voice track has its rhythm line (slash noteheads) and
 //! its pitch staff with clef, key signature and the written notes, and the
-//! lead's chord symbols stand above. While playing, the strip moves on by
-//! half its length when the playhead passes the middle, so at least half
-//! of it is always ahead (EFS-1.7, the "half shift"). While editing, and
+//! lead's chord symbols stand above. While playing, the strip turns a
+//! whole page when the playhead passes the last bar in view, and the next
+//! page starts with the next bar. While editing, and
 //! while playing in the Section Editor, the entry starts at the left edge,
 //! and a longer one turns whole pages from there when the selection or the
 //! playhead passes the last bar in view: the composer works on one
@@ -510,12 +510,11 @@ pub fn draw(
     let header_width: f32 = HEADER_SPACES * space;
     let music_left: f32 = area.left_x_pixels + header_width;
     let music_width: f32 = area.right_x_pixels - music_left - unit;
-    // An even number of bars, so the half shift moves whole bars.
+    // As many whole bars as fit, odd or even, from 2 to 16.
     let bar_least_width: f32 =
         BAR_MIN_UNITS * unit * BAR_WIDTH_STEP_FACTOR.powi(i32::from(session.staff_bar_width_steps));
     let fit: usize = crate::screen::whole_count(music_width / bar_least_width).max(2);
-    let bars_across: usize = (fit / 2 * 2).clamp(2, 16);
-    let half: usize = bars_across / 2;
+    let bars_across: usize = fit.min(16);
     // The Section Editor draws each entry once, as its first pass.
     let selected_pass: u32 = if as_composed {
         1
@@ -540,13 +539,33 @@ pub fn draw(
             })
             .unwrap_or(0),
     };
-    // Playing outside the Section Editor: the half shift. Otherwise the
-    // current bar's entry starts at the left edge, so as much of the
-    // section as fits is in view; a section longer than the strip turns a
-    // whole page from its start when the selection, or in the Section
-    // Editor the playhead, passes the last bar in view.
+    // Playing outside the Section Editor: whole pages from the bar where
+    // the play started, so that bar stands at the left edge, the playhead
+    // runs through every bar in view, across section starts, and the next
+    // page starts with the next bar. Otherwise the current bar's entry
+    // starts at the left edge, so as much of the section as fits is in
+    // view; a section longer than the strip turns a whole page from its
+    // start when the selection, or in the Section Editor the playhead,
+    // passes the last bar in view.
     let first: usize = if play.playing && !as_composed {
-        current / half * half
+        let start: usize = play
+            .start_ticks
+            .and_then(|start_ticks: u64| timeline.place_at(start_ticks))
+            .and_then(|start: TimelinePlace| {
+                order.iter().position(|bar: &StripBar| {
+                    bar.entry == start.entry_index
+                        && bar.pass_number == start.pass_number
+                        && bar.bar == start.bar_index
+                })
+            })
+            .unwrap_or(0);
+        if current >= start {
+            start + (current - start) / bars_across * bars_across
+        } else {
+            // Before the starting bar (not reached by a play, which only
+            // moves on from it): the pages before it, the first cut short.
+            start.saturating_sub((start - current).div_ceil(bars_across) * bars_across)
+        }
     } else {
         let entry: usize = order
             .get(current)

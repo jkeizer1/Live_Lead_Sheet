@@ -111,6 +111,10 @@ adapters), but do not build them.
   facts Jim needs to act. No restating his question, no recap, no options
   he did not ask for. Ask at most one question. Check the documentation
   before disputing a fact Jim states.
+- **Check all three sources before a claim or recommendation about a
+  feature:** the EFS (what is required), the Song Notation (how it is
+  written), and the code (what is built). The answer says what each one
+  shows; a recommendation made from one source alone is not given.
 - **Document codes in chat.** Never rely on a code (EFS-n.m, A-n, D-n,
   "step 4") alone. Say in a few words what it requires or decides, and
   add the code only as a pointer. Jim has not memorized the documents.

@@ -310,6 +310,28 @@ mod tests {
     }
 
     #[test]
+    fn a_note_keeps_its_octaves_above_the_tonic() {
+        // A bass line pasted from G major into C major: the bass clef
+        // places the tonics at G2 and C2, 7 semitones apart, going down.
+        let g_to_c: Transposition = Transposition::by_semitones(
+            major(NoteLetter::G, Accidental::Natural),
+            major(NoteLetter::C, Accidental::Natural),
+            -7,
+        )
+        .unwrap();
+        let natural = Accidental::Natural;
+        assert_eq!(
+            g_to_c.apply(pitch(NoteLetter::G, natural, 2)).unwrap(),
+            pitch(NoteLetter::C, natural, 2)
+        );
+        // G3, an octave above the tonic, stays an octave above it.
+        assert_eq!(
+            g_to_c.apply(pitch(NoteLetter::G, natural, 3)).unwrap(),
+            pitch(NoteLetter::C, natural, 3)
+        );
+    }
+
+    #[test]
     fn a_note_is_respelled_in_the_new_key() {
         let to_e_flat: Transposition = Transposition::between(
             major(NoteLetter::C, Accidental::Natural),

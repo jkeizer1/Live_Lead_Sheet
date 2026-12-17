@@ -32,9 +32,12 @@ pub struct Clip {
     /// Whole bars were copied: a paste replaces bars.
     whole_bars: bool,
     /// How the copied line's entry moved its notes, when they are pitched:
-    /// a paste puts in the notes as composed, by their names (Editor Cheat
-    /// Sheet, "Copy, cut and paste").
+    /// a paste first takes the notes back to the copied section's own key.
     transposition: Option<Transposition>,
+    /// The copied section's tonic, placed by the copied line's clef, when
+    /// the notes are pitched: a paste keeps each note's distance from it,
+    /// octaves included (EFS-5.15).
+    tonic: Option<Pitch>,
 }
 
 /// The bars B I has added since it was pressed: the side they went to, and
@@ -504,11 +507,15 @@ impl Session {
                 NoteSpelling::Transposed { transposition } => Some(transposition),
                 NoteSpelling::NoteNames => None,
             };
+            let tonic: Option<Pitch> = transposition
+                .and(chord_place_of(target.section, target.track))
+                .map(|place: ChordPlace| place.clef.placed(place.own_key.tonic()));
             Ok((
                 Clip {
                     bars,
                     whole_bars,
                     transposition,
+                    tonic,
                 },
                 text,
             ))
@@ -523,8 +530,8 @@ impl Session {
                 self.clip = Some(clip);
                 self.clipboard_text = Some(text);
                 if cut {
-                    // Cut removes, as Delete does (Editor Cheat Sheet,
-                    // Q11): the notes after move earlier.
+                    // Cut removes, as Delete does (EFS-5.15): the notes
+                    // after move earlier.
                     self.edit_notes("Selected notes cut", |_, work, range| {
                         crate::note_edits::delete(work, range, false).map(NoteRange::one)
                     });
@@ -636,8 +643,8 @@ impl Session {
     }
 
     /// The selection widened to every element of each function it reaches
-    /// into: a function is deleted whole, as a note is (Editor Cheat Sheet,
-    /// Q14), and is never taken apart into plain notes.
+    /// into: a function is deleted whole, as a note is (EFS-5.15),
+    /// and is never taken apart into plain notes.
     pub(super) fn whole_functions(&self, range: NoteRange) -> Result<NoteRange, String> {
         self.with_target(|target| {
             let Some(line) =
@@ -675,9 +682,9 @@ impl Session {
     }
 }
 
-/// What a copied element plays in the target line (Editor Cheat Sheet,
-/// Q5): pitched notes keep their scale steps from the new line's tonic;
-/// between a pitched and a `midi_note` line notes keep the pitches they
+/// What a copied element plays in the target line (EFS-5.15): pitched
+/// notes keep their scale steps and octaves from the new section's tonic,
+/// each tonic placed by its line's clef; between a pitched and a `midi_note` line notes keep the pitches they
 /// sounded at; chords into a single-note line become their roots; into a
 /// sampled line only the lengths and marks go.
 fn pasted(
@@ -703,14 +710,34 @@ fn pasted(
     let TrackKind::Voice { voice, .. } = target.track.kind() else {
         return Err(String::from("notes are pasted into a voice track"));
     };
-    // The notes as composed in the copied line, then as the target's entry
-    // plays its section.
-    let to: Option<Transposition> =
-        chord_place_of(target.section, target.track).map(|place: ChordPlace| place.transposition);
+    // The notes as composed in the copied line; then at the same distance
+    // from the target section's tonic as from the copied section's, each
+    // tonic placed by its line's clef; then as the target's entry plays
+    // its section.
+    let target_place: Option<ChordPlace> = chord_place_of(target.section, target.track);
+    let to: Option<Transposition> = target_place.map(|place: ChordPlace| place.transposition);
+    let key_move: Option<Transposition> = match (clip.transposition, clip.tonic, target_place) {
+        (Some(from), Some(from_tonic), Some(place)) => {
+            let to_tonic: Pitch = place.clef.placed(place.own_key.tonic());
+            // Semitones above C−1, less semitones above C−1: semitones.
+            let semitones: i16 =
+                to_tonic.semitones_above_c_minus_1() - from_tonic.semitones_above_c_minus_1();
+            Some(
+                Transposition::by_semitones(from.own_key(), place.own_key, semitones)
+                    .map_err(|error| format!("the notes cannot be pasted here: {error}"))?,
+            )
+        }
+        _ => None,
+    };
     let moved = |pitch: &Pitch| -> Result<Pitch, String> {
         let composed: Pitch = match clip.transposition {
             Some(from) => from.undo(*pitch),
             None => Ok(*pitch),
+        }
+        .map_err(|error| format!("{pitch} cannot be pasted here: {error}"))?;
+        let composed: Pitch = match key_move {
+            Some(key_move) => key_move.apply(composed),
+            None => Ok(composed),
         }
         .map_err(|error| format!("{pitch} cannot be pasted here: {error}"))?;
         match to {

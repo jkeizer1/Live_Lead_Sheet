@@ -78,7 +78,7 @@ pub struct ElementView {
     /// The element's place in its line (for editing).
     pub line_element_index: usize,
     /// Past the bar's end: a bar held over full in the editor, not yet
-    /// written (Editor Cheat Sheet, "What the bar does").
+    /// written (EFS-5.15).
     pub over: bool,
     /// For each of `pitches`, whether it is outside the scale of the key
     /// signature (EFS-1.9a; natural minor in a minor key). All false on a

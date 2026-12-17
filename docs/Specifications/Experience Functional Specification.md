@@ -1,5 +1,11 @@
 # Live Lead Sheet — Experience Functional Specification
 
+Revision 43 — 17 Dec 2026 (Open questions section; Q1: key changes at a bar, EFS-1.9, not built)
+
+Revision 42 — 17 Dec 2026 (EFS-5.15: bar editing, from the Editor Cheat Sheet)
+
+Revision 41 — 17 Dec 2026 (EFS-1.7, EFS-1.8: the page turn replaces the half shift and is the only advance method)
+
 Revision 40 — 16 Dec 2026 (EFS-2.2a: meter patterns, rendered once where they start)
 
 Revision 39 — 16 Dec 2026 (a section's meter changes by meter marks on the lead line, any meter, B M; no meter control track; EFS-5.14: Ins and Delete for cue lines)
@@ -126,17 +132,17 @@ order they will actually be played — repeats are written out, not shown
 as repeat signs. Section starts have a double barline and the section
 name.
 
-**EFS-1.7 Reading ahead.** At least half the strip is always ahead of the
-playhead.
+**EFS-1.7 Reading ahead.** While playing, the bar where the play started
+stands at the left edge. The playhead runs through every bar in view,
+across section starts; when it passes the last bar, the strip turns a
+whole page and the next page starts with the next bar.
 
-**EFS-1.8 Advancing.** Both advance methods from the Concept Brief are
-available, selectable while playing, so they can be compared:
-*rewrite in place* and *half shift*.
+**EFS-1.8 Advancing.** The strip advances by page turn (EFS-1.7) only.
 
 **EFS-1.9 Key changes.** As in standard notation: a key change shows a
 double barline and the new key signature at the bar where it takes
 effect, and the cautionary key signature at the end of the bar before.
-The cues panel lists it (EFS-1.11).
+The cues panel lists it (EFS-1.11). Not yet built; see Q1.
 
 **EFS-1.9a Non-diatonic notes.** On a pitched track, a note outside the
 key (in a minor key, natural minor with its raised 6th and 7th) has its
@@ -595,6 +601,65 @@ the musician adds a line to the section, or removes one:
 - Adding and removing a line are ordinary edits: unsaved until Save, and
   undone with U.
 
+**EFS-5.15 Bar editing.** In the section editor the musician composes a
+line note by note and changes the section's bars. The keys are in the
+Editor Keys Cheat Sheet.
+
+- **An edit changes only the element it touches** in the song text; the
+  functions, repeat signs and comments around it stay as composed.
+- **Pitch is never typed by letter.** A new note copies the selected one
+  and is moved by interval.
+- **A new bar is rests:** one rest when one value fills the bar (a whole
+  rest in 4/4, a dotted half in 3/4); in 5/4 a whole rest and a quarter.
+  A length given to a rest splits it, and the rest of the bar is padded
+  with rests.
+- **Every voice track has a line in every section**, silent or not, as in
+  a band score. A section that lacks a voice track's line when the song is
+  read gets one, rests throughout, without asking.
+- **A rest turned into a note** takes the lead's chord there: its root on a
+  single-note track, placed by the clef as a chord's lowest note is, the
+  chord on a chord track. Where the lead has no chord, the section's tonic;
+  on a MIDI note track, the note on the clef's middle line.
+- **Notes take their time from the rests after the last note of the bar.**
+  A note made longer, inserted or pasted, or a function wrapped, takes its
+  time from those rests, and the notes after it move later. Rests between
+  notes are never taken, since that would change the music.
+- **A bar is padded at its end.** After a delete or a shorter length, the
+  notes after move earlier and the time left is filled with rests written
+  on the beat (after a quarter on beat 1 of 4/4: `r:q r:h`, never `r:h.`),
+  so the next bar does not move. Deleting a rest after the last note
+  writes the time from there to the end again on the beat.
+- **An over-full bar is held in the editor, never written.** When the
+  rests at the end run out, the notes past the bar's end are rendered in
+  red and can still be selected, shortened, moved or deleted. The song
+  file keeps the bar as it was until it fits again, so the song still
+  loads and plays. The header says `Bar 3 is over by a quarter note`.
+  Leaving the bar asks: cut the notes past its end, undo the changes to
+  the bar, or keep editing.
+- **A bar widens when its elements would overlap**, and the bars after it
+  move. Bar widths on screen are for reading, not timing.
+- **Bar edits act on every line of the section**, inside repeat signs too:
+  a bar inserted in a repeat group plays each time through, and deleting a
+  group's only bar deletes the group. A new bar on a sample source line
+  holds the clef's default note (the tonic at the line's `tonic_octave`; on
+  a MIDI note track the note on the clef's middle line), never a copy of
+  the bar before.
+- **Copy and paste** follow the selection: bars, or notes. Pasted bars
+  replace as many bars from the selected bar on; pasted notes go in after
+  the selected note. Pitched notes keep their distance from the tonic, octaves
+  included, each tonic placed by its line's clef, so they move with the
+  key;
+  chords pasted into a single-note line become their roots. A copy is also
+  put on the system clipboard as song text (`C2:q G2:q A2:h`).
+- **A mark on several notes** is set on all of them, or taken off all when
+  every one has it. An octave annotation is the print sign: the notes after
+  it sound an octave away until the next annotation.
+- **A function** keeps its notes' pitches and fits their lengths; it is
+  never turned back into plain notes, and is deleted whole, as a note is.
+- **A one-bar repeat** (`%`) plays the bar before it again, in that line
+  only, and follows that bar when it is edited.
+- **Every change is one step for undo.**
+
 ## 6. Song file and library files
 
 **EFS-6.1** A song is one plain-text file (`.song`) in our own notation:
@@ -700,3 +765,20 @@ modes and modal vamps; navigation marks (D.C., D.S., Coda…); SATB voices
 (one line per voice, one channel per voice); other programs following
 the song (see the Concept Brief, "A building block"); several windows or
 monitors; following an external MIDI clock (EFS-2.9).
+
+## 11. Open questions
+
+**OPEN_QUESTION Q1 (2026-12-17 15:35):** When is the design sprint for key
+changes at a bar (EFS-1.9) done?
+- Gap: a key belongs to a whole section (its own key, or its entry's
+  override), so a key can change only where a section starts. The song
+  notation has no key mark at a bar, and K in F3 changes the whole
+  section. Of EFS-1.9, only the new key signature and the double barline
+  at a section start are built; the cautionary key signature at the end of
+  the bar before, and the cues panel listing (EFS-1.11), are not built.
+- The work needs a design sprint: a key mark on the lead line at the bar
+  where the new key takes effect (as meter marks are written), and how
+  the player, the staff, transposition, the non-diatonic colouring and
+  paste read the key in force at a bar.
+- The question is only when to do the work.
+- Raised: Jim, 17 Dec 2026, checking EFS-1.9 against the program.

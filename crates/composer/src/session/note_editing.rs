@@ -1,5 +1,4 @@
-//! The Section Editor's note and bar editing (Editor Cheat Sheet, "Bar
-//! editing in F3"): selecting notes, the edits of the selected line's work
+//! The Section Editor's note and bar editing (EFS-5.15): selecting notes, the edits of the selected line's work
 //! copy, and the bar held in the editor while it is over full.
 //!
 //! An edit is made on the work copy of the selected line. When every bar

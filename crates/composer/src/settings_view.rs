@@ -1411,11 +1411,7 @@ mod tests {
         assert_eq!(view.output_track_name(), Some("Bass"));
         view.key(SettingsKey::Tab);
         assert_eq!(view.pane(), super::Pane::Studio);
-        assert!(
-            view.studio_rows()
-                .iter()
-                .any(|r| r.label == "Track destination: Bass")
-        );
+        assert!(view.studio_rows().iter().any(|r| r.label == "Track: Bass"));
         view.key(SettingsKey::Tab);
         assert_eq!(view.pane(), super::Pane::Song);
     }

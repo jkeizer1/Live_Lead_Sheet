@@ -1,4 +1,6 @@
 # Live Lead Sheet — Editor, first draft
+Revision 25 — 17 Dec 2026 (Q7 closed: the page turn while playing)
+
 Revision 24 — 17 Dec 2026 (F3: Changed S key; E now edits the Section (was enter); and ESC or enter or ESC returns; unclear if there is content below in Claude's verbosity
 
 Revision 23 — 16 Dec 2026 (F3: Ins and Delete for cue lines; B M for meter changes, as meter marks on the lead line)
@@ -188,7 +190,7 @@ entry as wide as it lasts, on a lane coloured by its key, with the playhead
 (EFS-1.2).
 
 **Bars.** A section's bars are the same in every line, so the bar keys
-(Editor Cheat Sheet, "Bars") change every line of the section together; to
+(EFS-5.15) change every line of the section together; to
 change one line's bars only, copy and paste. B / is the exception:
 - in this line only, the selected bars play the bar before them again;
 - each is drawn as the one-bar repeat sign (`| % |` in the song text).
@@ -514,7 +516,12 @@ rewrites the whole line in the song text?
    Song menu -> quit can quit.  CTL-Q is to be removed as a quit function; 
   it is a bad idea.
 
-**OPEN_QUESTION Q7 (2026-11-23 14:19):** How should the staff move while
+**Q7 (CLOSED, Jim, 17 Dec 2026):** Page turn. While playing, the bar where
+the play started stands at the left edge; when the playhead passes the
+last bar in view, the strip turns a whole page and the next page starts
+with the next bar. The bar count across may be odd.
+
+Asked 2026-11-23 14:19: How should the staff move while
 playing?
 - Context: while editing, the selected section now starts at the left edge
   and a longer one turns whole pages from there; the strip moves only when

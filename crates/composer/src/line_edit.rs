@@ -1,5 +1,4 @@
-//! Editing one line note by note (Editor Cheat Sheet, "Bar editing in
-//! F3"). The editor changes a work copy of the line, element by element,
+//! Editing one line note by note (EFS-5.15). The editor changes a work copy of the line, element by element,
 //! and writes back only the elements that changed: the functions, repeat
 //! signs, tempo marks and comments around them stay as composed. The song
 //! file's reader (`song_text::line_places`) says where each element is

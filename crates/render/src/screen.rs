@@ -36,6 +36,9 @@ pub struct PlayView {
     pub looping: bool,
     /// Ticks from the start of the song being played.
     pub position_ticks: Option<u64>,
+    /// Ticks from the start of the song to where the play started: the
+    /// staff turns its pages from that bar.
+    pub start_ticks: Option<u64>,
     /// About the MIDI output, in a few words: "3 ports open", or why
     /// playing is off.
     pub status: String,

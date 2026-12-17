@@ -5,7 +5,6 @@
 ## Open Questions & Decisions Needed
 
 - [ ] Step 8 — *none yet*: grand staff — bass staff not editable on its own: one line, notes split by pitch at middle C, one rhythm for both hands; needs a voice layer per hand (open question in Editor Draft)
-- [ ] Step 14 — `Space`: F3 and F5 while playing: the playhead still jumps to the left edge before the last bar on screen. F5: at the middle of the staff (half shift). F3: where a new section starts mid-page. Proposed: one rule for both, the playhead runs through every bar on screen, across section starts, then the next page starts with the next bar; in F3 check the key, tempo and cue rows when a page shows two sections. Waits on Jim's yes; F5 then no longer keeps half the strip ahead (EFS-1.7), so EFS wording and README change too. Code: first in draw, crates/render/src/screen_staff.rs
 - [ ] `Alt+↑ or Alt+↓, O`: octave shifts on lead chords — some lead chords start too low, and the 8va sign adds only one octave; Alt+↑ or Alt+↓ writes the chord's shift in its brackets (vi[+P8]) and refuses more than one octave from the clef's place. Where it goes in the order: ask Jim; check how standard notation and lead sheets place such chords before proposing
 - [ ] Step 12 — `Ins, Delete`: insert and delete voice layers — waits on the voice layer design (step 8)
 
@@ -61,3 +60,4 @@
 - [x] `E`: a short bar filled with rests, an over-full one held; the refusal shown under the field
 - [x] *none*: an entry played several times drawn once (×3, and 2 of 3 while playing)
 - [x] *none*: thirty-second rests and flags
+- [x] Step 14 — `Space`: F5 while playing: the playhead still jumps to the left edge before the last bar on screen.

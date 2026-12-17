@@ -1140,6 +1140,7 @@ impl OpenWindow {
                 playing: false,
                 looping: false,
                 position_ticks: None,
+                start_ticks: None,
                 status: String::new(),
             },
             Workspace::play_view,
