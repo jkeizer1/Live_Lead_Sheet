@@ -692,7 +692,7 @@ mod tests {
             Some(Command::StepSection(1))
         );
         assert_eq!(
-            command_for(&session, KeyCode::Enter, NONE),
+            command_for(&session, KeyCode::KeyE, NONE),
             Some(Command::AskSectionSettings)
         );
         press(&mut session, KeyCode::ArrowLeft, NONE);
