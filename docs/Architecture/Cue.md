@@ -1,5 +1,70 @@
 # Live Lead Sheet — Cue Language
 
+## Changes
+1. `track "cue1" type cue_control`  declares a cue track, like any track it is given a port  (now directly not using the cue definition);
+   Justification:  a cue track in the song must be directed to a port and exactly 1 port
+2. `cue_definitions'
+       cue "<name>"  <message> 
+       cue "<name>"  <message>
+       cue "<name>"  <cue_function>
+    Justification:  a cue name may be reused across cue tracks, define it once, <name> is the unique cue identifier
+3. track "Cues" type_cue_control
+   Impact of 1 and 2. 
+- No longer need to define a list of cues that the particular cue track may use (all the 5 cue rows in the example below)
+- the cues are named with the existing convention "name":duration (per below already) in the bar and note where they occur
+- the main reason to have several cue control tracks is to 1) separate the concerns (purpose) 2) to allow simultaneous cues at the same note in a bar
+4. Dynamics convention not adopted given the need to specify message frequency
+5. OBSOLETE This whole bit about < and >
+- When to Issue messages over a ramp (Notes and CC because they have values 0..127); 
+-   Q44 proposal for reference: `a ramp runs from one value to the next as a hairpin does, | "Cutoff" 20:h < | "Cutoff" 100:w |, 
+   and the player sends a series of CC 74 messages from 20 to 100 across the bars between. 
+- If the receiver needs to smooth the values it can do so (if it is capable)
+6. Example - we define a cue to control a filter cutoff "LPF" (for low pass filter) (THIS IS A NON RAMP EXAMPLE)
+- LPF is useful on many receiving devices
+- So a cue track for each of those ports can freely use the cue_definition for "LPF" with its own values 
+- EXAMPLE
+  line "Cues"  | r:w | "LPF":w | r:w | // issues LPF once
+7. cue_function defines (in the song_notation) a set of functions to vary cc or note values over time in a shape
+- examples: lfo_sin, lfo_tri, lfo_saw, lfo_square { duty% }.  // Claude - suggest if {} or () is better
+- EXAMPLE
+  line "Cues"  | r:w | lfo_sin {center:64, range:20, sx}:w | r:w | // calculates a sin to be issued in sixteenth note increments 64 +- 20
+- EXAMPLE
+  line "Cues"  | r:w | lfo_sin {center:64, range:20, clock}:w | r:w | // calculates a sin to be issued at midi clock rate increments 64 +- 20
+- EXAMPLE
+  line "Cues"  | r:w | lfo_square {center:64, range:20, duty:20% q}:w | r:w | // creates a square wave with a duty cycle to nearest quarter note and on quarters
+- EXAMPLE
+  line "Cues"  | r:w | > {:q}:w | r:w | // creates a square wave with a duty cycle to nearest quarter note and on quarters
+  - here line Cues is within  the associated cue track which then points to the port in studio    (for all these examples)
+- each function has a corresponding fn_stop message | lfo_sin_stop:w |
+
+## Impacts
+You're right on both points. The examples are rough, and the question is what changes in kind. My ramp example mixed two different kinds of cue, which was wrong, so I've withdrawn it.
+
+What changes from the original Cue.md
+
+1. The cue track names the device, not each cue. In the original, every cue named a destination, and the studio's destination blocks mapped those names to ports. Now the studio gives each cue track one port and channel, as it does for a voice track. destination blocks and destination track "Keys" are gone.
+2. Cue definitions are written once for the whole song. In the original, each cue track listed its own cues. Now one cue_definitions list serves every cue track, and the cue name is unique across the song.
+3. A cue can be a function with parameters. In the original, a cue was one fixed message. Now a cue is either one fixed message or a function (lfo_sin, lfo_square, <, >, …) whose parameters set its shape and how often it sends.
+4. A function runs from its cue to its _stop. In the original, a cue's effect ended with its element: a single message, or a note held for the element's length. Now a function keeps running across elements and bars until its _stop cue. A cue track therefore carries running state, which is new.
+5. One cue can send a stream of messages. A function sends a message at each step, at a note value or at every clock pulse, instead of one message per element.
+6. Several cue tracks per song. Separate tracks keep cues apart by purpose and let two cues fire at the same moment.
+
+Ramps. < and > are functions with a start value, an end value and a step rate, and they end at <_stop or >_stop. For example, | <(start:20, end:100, step:q):w | r:w | <_stop:q | ramps from 20 to 100 between the < element and the <_stop element. The ramp has no relationship with the elements around it.
+
+Period. Allowing a period in bars as well as note values is sensible. The detailed specification of each function will need a rule tying the period to the step rate. If the period is shorter than about two steps, the sampled values no longer show the shape, which is the problem you described.
+
+Feasibility
+
+All six changes are feasible.
+
+- Player: the player turns each function into a series of messages at score positions, from the cue up to its _stop. When playing starts inside a running function, the player computes the value at that point.
+- Other changes:
+  - The song gains one song-wide list of cue definitions, and a cue track no longer holds a list of its own.
+  - The studio drops destination blocks and gives cue tracks a port and channel.
+  - The specification requirement that a V1 cue sends one plain message (EFS-4.3) changes.
+  - The cue dialogs (F3 E, F6), their Cheat Sheet rows and the canonical songs that use destination all change.
+
+## Revisions
 Revision 1 — 17 Dec 2026 (first version: the cue syntax as the song and studio files read it today)
 
 This guide lists every piece of cue syntax the program reads. The full rules

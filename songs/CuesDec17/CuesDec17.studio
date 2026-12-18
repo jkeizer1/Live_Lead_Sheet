@@ -32,7 +32,7 @@ destination "SQ1_Dest"
   port "SQ1"  channel 1
 
 destination "SQ2_Dest"
-  port "SQ2"  channel 1
+  port "SQ2"  channel 2
 
 destination "SQ3_Dest"
-  port "Clock"
+  port "SQ3"  channel 3

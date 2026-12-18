@@ -29,6 +29,13 @@ track "cue2"
 
 track "cue1"
   type cue_control
+       cue "CC01-Off" destination "SQ1_Dest" cc 01 value 0
+       cue "CC01-On"  destination "SQ1_Dest" cc 1 value 32
+       cue "CC02-Off" destination "SQ2_Dest" cc 2 value 0
+       cue "CC02-On"  destination "SQ2_Dest" cc 2 value 64
+       cue "CC03-Off" destination "SQ3_Dest" cc 3 value 0
+       cue "CC03-On"  destination "SQ3_Dest" cc 3 value 127
+
 
 track "cue3"
   type cue_control
@@ -52,9 +59,7 @@ section "S1"
   line "Bass"  dynamics  | r:w |% pp < | r:h r:q ff:q %|% mp:w %| pp:w |
   line "Beat"  | C3:q>> C3:q F3:q> F3:q |% C3:q>> C3:q F3:q> F3:q | C3:q>> C3:q F3:q> F3:q %|% C3:q C3:q F3:q F3:q %| r:w |
   line "Beat"  dynamics  | r:w |% r:w | r:w %|% f > p %| r:w |
-  line "cue1"  | r:w |% r:w | r:w %|% r:w %| r:w |
-  line "cue2"  | r:w |% r:w | r:w %|% r:w %| r:w |
-  line "cue3"  | r:w |% r:w | r:w %|% r:w %| r:w |
+  line "cue1"  | r:w |% "CC01-On":h r:h | "CC01-Off":w %|% "CC01-Off":w %| "CC02-On":w |
 
 # G – Am
 

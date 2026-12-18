@@ -59,6 +59,24 @@ client = "disting NT"
 port = "disting NT MIDI 1"
 direction = "send"
 
+[[port]]
+id = "lead-sheet-sq1"
+client = "Lead Sheet"
+port = "SQ1"
+direction = "send"
+
+[[port]]
+id = "lead-sheet-sq2"
+client = "Lead Sheet"
+port = "SQ2"
+direction = "send"
+
+[[port]]
+id = "lead-sheet-sq3"
+client = "Lead Sheet"
+port = "SQ3"
+direction = "send"
+
 # --- Clock -------------------------------------------------------------------
 # One clock master. Only routes from the master may pass "clock" and "transport".
 # Use master = "none" to pass no clock at all.
@@ -97,3 +115,21 @@ from = "lead-sheet-beat-pulse"
 to = "disting-nt-rcv"
 channels = [3, 15]
 messages = ["note"]
+
+[[route]]
+from = "lead-sheet-sq1"
+to = "fh2"
+channels = [1]
+messages = ["control-change"]
+
+[[route]]
+from = "lead-sheet-sq2"
+to = "fh2"
+channels = [2]
+messages = ["control-change"]
+
+[[route]]
+from = "lead-sheet-sq3"
+to = "fh2"
+channels = [3]
+messages = ["control-change"]
