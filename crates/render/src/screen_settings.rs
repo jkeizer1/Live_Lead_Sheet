@@ -1,9 +1,9 @@
 //! The settings dialog, in two panes side by side. The song's pane has the
 //! title, the chord numeral standard, and a row for each track with its
 //! type, clef and lead. The studio's pane has the studio's name, its ports,
-//! the output settings of the track chosen in the song's pane, and the cue
-//! destinations. Sizes are in the screen's units (window height ÷ 90); the
-//! colours are the dark theme's.
+//! and the output settings of the track chosen in the song's pane. Sizes are
+//! in the screen's units (window height ÷ 90); the colours are the dark
+//! theme's.
 
 use composer::session::{MessageKind, Session};
 use composer::settings_view::{
@@ -670,9 +670,6 @@ fn studio_prompt(row: StudioRow) -> &'static str {
         StudioRow::Name => "Studio name:",
         StudioRow::Port(_) => "Port name:",
         StudioRow::AddPort => "Name of the new port:",
-        StudioRow::DestinationName(_) => "Destination name:",
-        StudioRow::AddDestination => "Name of the new destination (it gets the first port):",
-        StudioRow::DestinationChannel(_) => "Channel, 1 to 16 (empty for none):",
         StudioRow::Field(_) => "Value (empty where a value may be left out):",
         _ => "",
     }
@@ -686,12 +683,6 @@ fn removal_question(view: &SettingsView, row: StudioRow) -> String {
         StudioRow::Port(_) => format!(
             "Remove port {} from the studio?",
             find(row).map_or("", |r| r.label.as_str())
-        ),
-        StudioRow::DestinationName(i)
-        | StudioRow::DestinationPort(i)
-        | StudioRow::DestinationChannel(i) => format!(
-            "Remove destination {}?",
-            find(StudioRow::DestinationName(i)).map_or("", |r| r.value.as_str())
         ),
         _ => format!(
             "Remove the output of {}?",
@@ -709,19 +700,6 @@ fn draw_studio_row(
     em: f32,
     view_row: &StudioRowView,
 ) -> Result<(), RenderError> {
-    if let StudioRow::DestinationName(_) = view_row.row {
-        // One destination under the "Cue destinations" title: its name at
-        // the settings' size, indented as a port is under "Ports"; its
-        // port and channel are indented further below it.
-        return text_left_in(
-            canvas,
-            &view_row.value,
-            area.left_x_pixels + 2.0 * unit,
-            area,
-            em,
-            colors::text(),
-        );
-    }
     if view_row.row == StudioRow::Heading {
         // A section's title: bold and larger than the settings below it.
         bold_left_in(
@@ -744,10 +722,7 @@ fn draw_studio_row(
     } else {
         let action: bool = matches!(
             view_row.row,
-            StudioRow::AddPort
-                | StudioRow::AddDestination
-                | StudioRow::AddOutput
-                | StudioRow::Create
+            StudioRow::AddPort | StudioRow::AddOutput | StudioRow::Create
         );
         let label_color: [f32; 4] = if view_row.row == StudioRow::Warning {
             colors::problem()
@@ -760,7 +735,6 @@ fn draw_studio_row(
         };
         let indent: f32 = match view_row.row {
             StudioRow::Port(_) => 2.0,
-            StudioRow::DestinationPort(_) | StudioRow::DestinationChannel(_) => 3.0,
             _ => 1.0,
         };
         text_left_in(

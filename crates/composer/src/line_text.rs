@@ -182,7 +182,7 @@ pub fn contents_text(
             format!("{chord}{}", notes_text(notes)?)
         }
         ElementContents::Dynamic(mark) => mark.to_string(),
-        ElementContents::Cue(name) => format!("\"{name}\""),
+        ElementContents::Cue(placed) => placed.written().to_string(),
     })
 }
 

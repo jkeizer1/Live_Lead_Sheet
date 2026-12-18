@@ -150,7 +150,7 @@ fn plan_tracks(song: &Song, spelled: &SpelledSong) -> Vec<TrackPlan> {
             .collect();
         match track.kind() {
             TrackKind::ClockAndTransport => {}
-            TrackKind::CueControl { .. } => plans.push(TrackPlan {
+            TrackKind::CueControl => plans.push(TrackPlan {
                 name: track.name().to_string(),
                 piano: false,
                 staves: vec![StaffPlan {

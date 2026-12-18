@@ -1,0 +1,19 @@
+# Canonical test studio (valid): crates/song_text/tests/cue_plan.rs, every test but `a_cue_track_placing_program_or_cc_needs_a_channel`.
+# The studio for cue_plan.song: the transport cues on the clock's port with no channel, the SQ-1 cues on their own port and channel 1.
+studio "Cue plan studio"
+
+port "Clock"
+port "Harmony"
+port "SQ1"
+
+track "Clock"
+  port "Clock"
+
+track "Keys"
+  port "Harmony"  channel 1
+
+track "Transport cues"
+  port "Clock"
+
+track "SQ-1 cues"
+  port "SQ1"  channel 1

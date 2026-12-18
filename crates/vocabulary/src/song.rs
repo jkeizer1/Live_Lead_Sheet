@@ -11,9 +11,9 @@ use std::fmt;
 
 use crate::bar_meters::BarMeters;
 use crate::beat_grouping::{BeatGrouping, BeatGroupingError};
+use crate::cue::{CueDefinition, PlacedCue};
 use crate::dynamics::DynamicMark;
 use crate::key::Key;
-use crate::midi_values::{ControllerNumber, ControllerValue, NoteNumber, ProgramNumber, Velocity};
 use crate::modifier::Modifiers;
 use crate::numeral_standard::NumeralStandard;
 use crate::pitch::{Accidental, NoteLetter, NoteName, Pitch};
@@ -130,78 +130,6 @@ impl ChordPlace {
             own_key,
             transposition: Transposition::between(own_key, entry_key),
         }
-    }
-}
-
-/// Where a cue goes, by name; the studio configuration maps the name to a
-/// port and channel.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum CueDestination {
-    /// A destination named in the studio configuration, e.g. "SQ-1".
-    Named(String),
-    /// A voice track's own port and channel.
-    VoiceTrack(String),
-}
-
-/// What a cue sends (EFS-4.3). A note's length is the written duration of
-/// the element that places the cue.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CueMessage {
-    Note {
-        note: NoteNumber,
-        velocity: Velocity,
-    },
-    ControlChange {
-        controller: ControllerNumber,
-        value: ControllerValue,
-    },
-    ProgramChange {
-        program: ProgramNumber,
-    },
-    Start,
-    Stop,
-    Continue,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CueDefinition {
-    name: String,
-    destination: CueDestination,
-    message: CueMessage,
-}
-
-impl CueDefinition {
-    /// # Errors
-    ///
-    /// When the name is empty.
-    pub fn new(
-        name: &str,
-        destination: CueDestination,
-        message: CueMessage,
-    ) -> Result<CueDefinition, SongError> {
-        if name.trim().is_empty() {
-            return Err(SongError::EmptyName { what: "cue" });
-        }
-        Ok(CueDefinition {
-            name: name.to_string(),
-            destination,
-            message,
-        })
-    }
-
-    #[must_use]
-    pub fn name(&self) -> &str {
-        &self.name
-    }
-
-    #[must_use]
-    pub fn destination(&self) -> &CueDestination {
-        &self.destination
-    }
-
-    #[must_use]
-    pub fn message(&self) -> CueMessage {
-        self.message
     }
 }
 
@@ -343,9 +271,9 @@ pub enum TrackKind {
     },
     /// Timing Clock and Stop; has a port and no channel.
     ClockAndTransport,
-    CueControl {
-        cues: Vec<CueDefinition>,
-    },
+    /// Places cues from the song's `cue_definitions`, or plain messages,
+    /// for the one device the studio gives it.
+    CueControl,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -397,7 +325,7 @@ impl Track {
             } => voice_layer_names
                 .iter()
                 .find(|named: &&VoiceLayerName| named.number() == number),
-            TrackKind::ClockAndTransport | TrackKind::CueControl { .. } => None,
+            TrackKind::ClockAndTransport | TrackKind::CueControl => None,
         };
         given.map_or_else(
             || number.value().to_string(),
@@ -422,8 +350,8 @@ pub enum ElementContents {
     },
     /// A level, crescendo or diminuendo on a dynamics line.
     Dynamic(DynamicMark),
-    /// The name of a cue defined on a cue control track.
-    Cue(String),
+    /// A cue on a cue control track's line.
+    Cue(PlacedCue),
 }
 
 /// A rhythm element with what it carries.
@@ -682,13 +610,11 @@ fn check_role(track: &Track, role: LineRole) -> Result<(), SongError> {
             TrackKind::Voice { .. },
             LineRole::VoiceLayer(_) | LineRole::SampleSource(_) | LineRole::Dynamics,
         )
-        | (TrackKind::CueControl { .. }, LineRole::CuePlacement) => Ok(()),
-        (TrackKind::Voice { .. } | TrackKind::CueControl { .. }, _) => {
-            Err(SongError::RoleNotForTrack {
-                track_name: track.name().to_string(),
-                role,
-            })
-        }
+        | (TrackKind::CueControl, LineRole::CuePlacement) => Ok(()),
+        (TrackKind::Voice { .. } | TrackKind::CueControl, _) => Err(SongError::RoleNotForTrack {
+            track_name: track.name().to_string(),
+            role,
+        }),
     }
 }
 
@@ -735,7 +661,7 @@ fn check_contents(track: &Track, line_element: &LineElement) -> Result<(), SongE
         why,
     };
     match (track.kind(), line_element.contents()) {
-        (TrackKind::Voice { .. } | TrackKind::CueControl { .. }, None) => {
+        (TrackKind::Voice { .. } | TrackKind::CueControl, None) => {
             Err(SongError::ElementWithoutContents {
                 track_name: track.name().to_string(),
                 start_ticks,
@@ -766,19 +692,10 @@ fn check_contents(track: &Track, line_element: &LineElement) -> Result<(), SongE
             ) if notes.is_empty() => Err(wrong("write at least one note in the brackets")),
             (VoiceKind::Poly, _) => Ok(()),
         },
-        (TrackKind::CueControl { cues }, Some(contents)) => match contents {
-            ElementContents::Cue(name) => {
-                if cues.iter().any(|cue: &CueDefinition| cue.name() == name) {
-                    Ok(())
-                } else {
-                    Err(SongError::UnknownCue {
-                        track_name: track.name().to_string(),
-                        cue_name: name.clone(),
-                    })
-                }
-            }
+        (TrackKind::CueControl, Some(contents)) => match contents {
+            ElementContents::Cue(_) => Ok(()),
             _ => Err(wrong(
-                "a cue control track carries cue names, e.g. \"Start SQ-1\"",
+                "a cue control track carries cues by their names in quotes, e.g. \"Start\":q",
             )),
         },
     }
@@ -1095,6 +1012,31 @@ fn line_has_chord(line: &Line) -> bool {
     })
 }
 
+/// Every defined cue a line places is in `cue_definitions`.
+fn check_placed_cues_are_defined(
+    cue_definitions: &[CueDefinition],
+    composed_sections: &[Section],
+) -> Result<(), SongError> {
+    for line in composed_sections.iter().flat_map(Section::lines) {
+        for line_element in line.elements() {
+            let Some(ElementContents::Cue(placed)) = line_element.contents() else {
+                continue;
+            };
+            if let Some(name) = placed.defined_name()
+                && !cue_definitions
+                    .iter()
+                    .any(|definition: &CueDefinition| definition.name() == name)
+            {
+                return Err(SongError::UnknownCue {
+                    track_name: line.track_name().to_string(),
+                    cue_name: name.to_string(),
+                });
+            }
+        }
+    }
+    Ok(())
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Song {
     name: String,
@@ -1107,6 +1049,9 @@ pub struct Song {
     /// How the song counts its chord numerals in a minor key: every song
     /// declares it with `chord_numeral_standard` (Song Notation, section 5).
     numeral_standard: NumeralStandard,
+    /// The song's `cue_definitions`, in the order written; any cue control
+    /// track may place any of them.
+    cue_definitions: Vec<CueDefinition>,
 }
 
 impl Song {
@@ -1118,17 +1063,30 @@ impl Song {
     /// When the name is empty; track names repeat; there is not exactly one
     /// clock and transport track; there are voice tracks and not exactly
     /// one is lead; there are no sections; a count-in section is not the
-    /// first; a line is for a track the song lacks; or a section has no
-    /// line for a track that is not allowed to rest.
+    /// first; a line is for a track the song lacks; a section has no line
+    /// for a track that is not allowed to rest; a cue name is defined twice;
+    /// or a line places a cue that is not defined.
     pub fn new(
         name: &str,
         numeral_standard: NumeralStandard,
         tracks: Vec<Track>,
+        cue_definitions: Vec<CueDefinition>,
         (sections, composed_sections): (Vec<Section>, Vec<Section>),
     ) -> Result<Song, SongError> {
         if name.trim().is_empty() {
             return Err(SongError::EmptyName { what: "song" });
         }
+        for (index, definition) in cue_definitions.iter().enumerate() {
+            if cue_definitions[..index]
+                .iter()
+                .any(|earlier: &CueDefinition| earlier.name() == definition.name())
+            {
+                return Err(SongError::CueDefinedTwice {
+                    cue_name: definition.name().to_string(),
+                });
+            }
+        }
+        check_placed_cues_are_defined(&cue_definitions, &composed_sections)?;
         for (index, track) in tracks.iter().enumerate() {
             if tracks[..index]
                 .iter()
@@ -1186,7 +1144,22 @@ impl Song {
             sections,
             composed_sections,
             numeral_standard,
+            cue_definitions,
         })
+    }
+
+    /// The song's `cue_definitions`, in the order written.
+    #[must_use]
+    pub fn cue_definitions(&self) -> &[CueDefinition] {
+        &self.cue_definitions
+    }
+
+    /// The cue definition named `name`.
+    #[must_use]
+    pub fn cue_definition(&self, name: &str) -> Option<&CueDefinition> {
+        self.cue_definitions
+            .iter()
+            .find(|definition: &&CueDefinition| definition.name() == name)
     }
 
     /// Every section as composed, in the order the song writes them.
@@ -1315,6 +1288,9 @@ pub enum SongError {
     },
     UnknownCue {
         track_name: String,
+        cue_name: String,
+    },
+    CueDefinedTwice {
         cue_name: String,
     },
     RestInSampleSource {
@@ -1512,8 +1488,12 @@ impl fmt::Display for SongError {
                 cue_name,
             } => write!(
                 f,
-                "track {track_name:?} has no cue named {cue_name:?}. Define it under the \
-                 track with: cue \"{cue_name}\" destination \"...\" start"
+                "line {track_name:?}: there is no cue named {cue_name:?}. Define it under \
+                 cue_definitions, e.g. cue \"{cue_name}\" start"
+            ),
+            SongError::CueDefinedTwice { cue_name } => write!(
+                f,
+                "the cue \"{cue_name}\" is defined twice. Give each cue its own name"
             ),
             SongError::RestInSampleSource { track_name, .. } => write!(
                 f,
@@ -1561,6 +1541,8 @@ impl std::error::Error for SongError {}
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cue::{CueMessage, CueSend};
+    use crate::phrase_cue::TransportMessage;
 
     #[test]
     fn the_clef_places_a_chords_lowest_note_from_its_floor() {
@@ -1869,9 +1851,18 @@ mod tests {
         let standard: NumeralStandard = NumeralStandard::KeyDependent;
         // The one section plays as composed.
         let sections = || (vec![section()], vec![section()]);
-        assert!(Song::new("Demo", standard, vec![clock.clone(), keys()], sections()).is_ok());
+        assert!(
+            Song::new(
+                "Demo",
+                standard,
+                vec![clock.clone(), keys()],
+                Vec::new(),
+                sections()
+            )
+            .is_ok()
+        );
         assert!(matches!(
-            Song::new("Demo", standard, vec![keys()], sections()).unwrap_err(),
+            Song::new("Demo", standard, vec![keys()], Vec::new(), sections()).unwrap_err(),
             SongError::ClockAndTransportTracks { found: 0 }
         ));
         assert!(matches!(
@@ -1879,6 +1870,7 @@ mod tests {
                 "Demo",
                 standard,
                 vec![clock.clone(), clock.clone(), keys()],
+                Vec::new(),
                 sections()
             )
             .unwrap_err(),
@@ -1895,47 +1887,57 @@ mod tests {
             },
         );
         assert!(matches!(
-            Song::new("Demo", standard, vec![clock, not_lead], sections()).unwrap_err(),
+            Song::new(
+                "Demo",
+                standard,
+                vec![clock, not_lead],
+                Vec::new(),
+                sections()
+            )
+            .unwrap_err(),
             SongError::LeadTracks { found: 0 }
         ));
     }
 
     #[test]
-    fn a_cue_must_be_defined_on_its_track() {
-        let cues: Track = track(
-            "Cues",
-            TrackKind::CueControl {
-                cues: vec![
-                    CueDefinition::new(
-                        "Start SQ-1",
-                        CueDestination::Named("SQ-1".to_string()),
-                        CueMessage::Start,
-                    )
-                    .unwrap(),
-                ],
-            },
-        );
-        let place = |name: &str| {
-            Line::new(
+    fn a_placed_cue_must_be_defined() {
+        let cues: Track = track("Cues", TrackKind::CueControl);
+        let placed = |name: &str| -> Section {
+            let start: PlacedCue = PlacedCue::new(
+                Some(name.to_string()),
+                CueSend::Transport(TransportMessage::Start),
+                false,
+                format!("\"{name}\""),
+            );
+            let line: Line = Line::new(
                 &cues,
                 LineRole::CuePlacement,
                 four_four(),
                 1,
                 vec![
-                    quarter(
-                        0,
-                        ElementKind::Sounding,
-                        Some(ElementContents::Cue(name.to_string())),
-                    ),
+                    quarter(0, ElementKind::Sounding, Some(ElementContents::Cue(start))),
                     quarter(1, ElementKind::Rest, None),
                     quarter(2, ElementKind::Rest, None),
                     quarter(3, ElementKind::Rest, None),
                 ],
             )
+            .unwrap();
+            Section::new(
+                "Verse",
+                false,
+                1,
+                Some(c_major()),
+                four_four(),
+                tempo(),
+                vec![line],
+            )
+            .unwrap()
         };
-        assert!(place("Start SQ-1").is_ok());
+        let definitions: Vec<CueDefinition> =
+            vec![CueDefinition::new("Start", CueMessage::Start).unwrap()];
+        assert!(check_placed_cues_are_defined(&definitions, &[placed("Start")]).is_ok());
         assert!(matches!(
-            place("Start SQ-2").unwrap_err(),
+            check_placed_cues_are_defined(&definitions, &[placed("Go")]).unwrap_err(),
             SongError::UnknownCue { .. }
         ));
     }

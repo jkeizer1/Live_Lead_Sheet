@@ -454,7 +454,7 @@ fn role_of(written: &LineSource, track: &Track) -> Result<LineRole, String> {
         VoiceLayerNumber::new(written.layer()).map_err(|error| error.to_string())?;
     Ok(if written.dynamics {
         LineRole::Dynamics
-    } else if matches!(track.kind(), TrackKind::CueControl { .. }) {
+    } else if matches!(track.kind(), TrackKind::CueControl) {
         LineRole::CuePlacement
     } else {
         LineRole::VoiceLayer(layer)

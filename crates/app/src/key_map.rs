@@ -62,9 +62,9 @@ pub fn action_for(code: KeyCode, modifiers: ModifiersState, session: &Session) -
     if let Some(entry) = session.text_entry() {
         return entry_key(code, entry).map(Action::Session);
     }
-    // The tempo mark dialog (B T), the section tempo dialog (T) and the
-    // dynamics dialog (B Y) take the keys; a key with no action types into
-    // the field, where there is one.
+    // The tempo mark dialog (B T), the section tempo dialog (T), the
+    // dynamics dialog (B Y) and the cue dialog take the keys; a key with no
+    // action types into the field, where there is one.
     if session.section_editor_dialog_open() {
         return tempo_mark_key(code).map(Action::Session);
     }
@@ -383,6 +383,9 @@ fn tempo_mark_key(code: KeyCode) -> Option<Command> {
         KeyCode::Delete => Some(Command::EntryKey(EntryKey::Delete)),
         KeyCode::Home => Some(Command::EntryKey(EntryKey::Home)),
         KeyCode::End => Some(Command::EntryKey(EntryKey::End)),
+        // Ins in the cue dialog's menu: a new cue definition. The other
+        // dialogs do nothing with it.
+        KeyCode::Insert => Some(Command::OpenLineMenu),
         _ => None,
     }
 }

@@ -1,21 +1,22 @@
 //! The studio configuration's settings as edits: the studio's name, its
-//! ports, each track's output (port, channel, velocities, octave offset,
-//! retrigger gap, delay trigger) and the cue destinations. Each edit gives a
-//! new configuration, checked by the configuration's own rules, so the
-//! studio never holds a port a track names and does not declare.
+//! ports, and each track's output (port, channel, velocities, octave
+//! offset, retrigger gap, delay trigger; a cue control track has a port and
+//! a channel only). Each edit gives a new configuration, checked by the
+//! configuration's own rules, so the studio never holds a port a track
+//! names and does not declare.
 //!
 //! When an edit cannot be done the one reason is a sentence at the level of
 //! the settings ("Remove the studio's use of the port, then retry the
 //! delete."), never detail about the song's music.
 
 use player::studio_configuration::{
-    DestinationOutput, MarkVelocities, StudioConfiguration, TrackOutput, UnmetNeed, VelocityLevels,
+    MarkVelocities, StudioConfiguration, TrackOutput, UnmetNeed, VelocityLevels,
 };
 use vocabulary::duration::Duration;
 use vocabulary::midi_values::{MidiChannel, Velocity};
 use vocabulary::velocity_range::VelocityRange;
 
-use vocabulary::song::{CueDestination, Song, TrackKind};
+use vocabulary::song::Song;
 
 use crate::song_settings::TrackType;
 
@@ -86,24 +87,6 @@ pub enum StudioEdit {
         track_name: String,
         milliseconds: u64,
     },
-    AddDestination {
-        name: String,
-    },
-    RenameDestination {
-        destination_index: usize,
-        new_name: String,
-    },
-    SetDestinationPort {
-        destination_index: usize,
-        port_index: usize,
-    },
-    SetDestinationChannel {
-        destination_index: usize,
-        channel_number: Option<u8>,
-    },
-    DeleteDestination {
-        destination_index: usize,
-    },
 }
 
 /// A name that can be written between double quotes and read back.
@@ -137,9 +120,8 @@ fn rebuilt(
     name: &str,
     ports: Vec<String>,
     tracks: Vec<TrackOutput>,
-    destinations: Vec<DestinationOutput>,
 ) -> Result<StudioConfiguration, String> {
-    StudioConfiguration::new(name, ports, tracks, destinations).map_err(|_| {
+    StudioConfiguration::new(name, ports, tracks).map_err(|_| {
         // The configuration's own check names the cause; at this level the
         // one reason is that the studio would not hold together.
         let _ = studio;
@@ -147,9 +129,7 @@ fn rebuilt(
     })
 }
 
-/// The studio after one edit. `used_destinations` are the destination names
-/// the song's cues send to: such a destination cannot be renamed or
-/// deleted here.
+/// The studio after one edit.
 ///
 /// # Errors
 ///
@@ -158,11 +138,9 @@ fn rebuilt(
 pub fn apply_studio_edit(
     studio: &StudioConfiguration,
     edit: &StudioEdit,
-    used_destinations: &[String],
 ) -> Result<StudioConfiguration, String> {
     let mut ports: Vec<String> = studio.port_names().to_vec();
     let mut tracks: Vec<TrackOutput> = studio.tracks().to_vec();
-    let mut destinations: Vec<DestinationOutput> = studio.destinations().to_vec();
     let mut name: String = studio.name().to_string();
     match edit {
         StudioEdit::Create => return Err(String::from("The studio already exists.")),
@@ -196,16 +174,10 @@ pub fn apply_studio_edit(
                     track.port_name.clone_from(new_name);
                 }
             }
-            for destination in &mut destinations {
-                if destination.port_name == old_name {
-                    destination.port_name.clone_from(new_name);
-                }
-            }
         }
         StudioEdit::DeletePort { port_index } => {
             let old_name: String = port_name_at(studio, *port_index)?;
-            let used: bool = tracks.iter().any(|track| track.port_name == old_name)
-                || destinations.iter().any(|d| d.port_name == old_name);
+            let used: bool = tracks.iter().any(|track| track.port_name == old_name);
             if used {
                 return Err(String::from(
                     "Remove the studio's use of the port, then retry the delete.",
@@ -312,63 +284,8 @@ pub fn apply_studio_edit(
         } => {
             output_mut(&mut tracks, track_name)?.delay_trigger = Duration::from_ms(*milliseconds);
         }
-        StudioEdit::AddDestination { name: new_name } => {
-            check_name("destination", new_name)?;
-            let Some(first_port) = ports.first() else {
-                return Err(String::from("Add a port first."));
-            };
-            if destinations.iter().any(|d| d.destination_name == *new_name) {
-                return Err(format!(
-                    "The studio already has a destination \"{new_name}\"."
-                ));
-            }
-            destinations.push(DestinationOutput {
-                destination_name: new_name.clone(),
-                port_name: first_port.clone(),
-                channel: None,
-            });
-        }
-        StudioEdit::RenameDestination {
-            destination_index,
-            new_name,
-        } => {
-            check_name("destination", new_name)?;
-            let destination: &mut DestinationOutput =
-                destination_mut(&mut destinations, *destination_index)?;
-            if used_destinations.contains(&destination.destination_name) {
-                return Err(String::from(
-                    "Remove the song's use of the destination, then retry the rename.",
-                ));
-            }
-            destination.destination_name.clone_from(new_name);
-        }
-        StudioEdit::SetDestinationPort {
-            destination_index,
-            port_index,
-        } => {
-            let port_name: String = port_name_at(studio, *port_index)?;
-            destination_mut(&mut destinations, *destination_index)?.port_name = port_name;
-        }
-        StudioEdit::SetDestinationChannel {
-            destination_index,
-            channel_number,
-        } => {
-            destination_mut(&mut destinations, *destination_index)?.channel =
-                channel_of(*channel_number)?;
-        }
-        StudioEdit::DeleteDestination { destination_index } => {
-            let destination: &DestinationOutput = destinations
-                .get(*destination_index)
-                .ok_or_else(|| String::from("There is no such destination."))?;
-            if used_destinations.contains(&destination.destination_name) {
-                return Err(String::from(
-                    "Remove the song's use of the destination, then retry the delete.",
-                ));
-            }
-            destinations.remove(*destination_index);
-        }
     }
-    rebuilt(studio, &name, ports, tracks, destinations)
+    rebuilt(studio, &name, ports, tracks)
 }
 
 fn output_mut<'a>(
@@ -381,78 +298,30 @@ fn output_mut<'a>(
         .ok_or_else(|| format!("{track_name} has no output in the studio."))
 }
 
-fn destination_mut(
-    destinations: &mut [DestinationOutput],
-    destination_index: usize,
-) -> Result<&mut DestinationOutput, String> {
-    destinations
-        .get_mut(destination_index)
-        .ok_or_else(|| String::from("There is no such destination."))
-}
-
 /// What the song needs that the studio does not give, as the settings
-/// dialog shows it: the tracks that cannot play yet, and lines about cue
-/// destinations.
+/// dialog shows it: the tracks that cannot play yet.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct StudioNeeds {
-    /// Tracks with no output, or an output with no channel.
+    /// Tracks with no output, or an output with no channel where the track
+    /// needs one.
     pub tracks: Vec<String>,
-    /// One line for each cue destination the song uses and the studio lacks
-    /// or leaves without a channel.
-    pub destination_lines: Vec<String>,
 }
 
 /// What `studio` leaves unmet for `song`.
 #[must_use]
 pub fn needs_of(studio: &StudioConfiguration, song: &Song) -> StudioNeeds {
     let mut needs: StudioNeeds = StudioNeeds::default();
-    let add_line = |line: String, lines: &mut Vec<String>| {
-        if !lines.contains(&line) {
-            lines.push(line);
-        }
-    };
     for need in studio.unmet_needs(song) {
-        match need {
-            UnmetNeed::NoTrackBlock { track_name } | UnmetNeed::NoChannel { track_name } => {
-                if !needs.tracks.contains(&track_name) {
-                    needs.tracks.push(track_name);
-                }
-            }
-            UnmetNeed::NoDestination {
-                destination_name, ..
-            } => add_line(
-                format!("Cues send to \"{destination_name}\": add that destination."),
-                &mut needs.destination_lines,
-            ),
-            UnmetNeed::NoDestinationChannel { destination_name } => add_line(
-                format!("Destination \"{destination_name}\" needs a channel."),
-                &mut needs.destination_lines,
-            ),
-            UnmetNeed::CueToUnknownVoice { track_name, .. } => add_line(
-                format!("A cue sends to \"{track_name}\", which is not a voice of the song."),
-                &mut needs.destination_lines,
-            ),
+        let track_name: String = match need {
+            UnmetNeed::NoTrackBlock { track_name }
+            | UnmetNeed::NoChannel { track_name }
+            | UnmetNeed::CueTrackNeedsChannel { track_name, .. } => track_name,
+        };
+        if !needs.tracks.contains(&track_name) {
+            needs.tracks.push(track_name);
         }
     }
     needs
-}
-
-/// The destination names the song's cues send to.
-#[must_use]
-pub fn used_destinations(song: &Song) -> Vec<String> {
-    let mut names: Vec<String> = Vec::new();
-    for track in song.tracks() {
-        if let TrackKind::CueControl { cues } = track.kind() {
-            for cue in cues {
-                if let CueDestination::Named(name) = cue.destination()
-                    && !names.contains(name)
-                {
-                    names.push(name.clone());
-                }
-            }
-        }
-    }
-    names
 }
 
 /// A track output setting, as a row of the studio pane.
@@ -483,10 +352,6 @@ pub enum StudioRow {
     /// A setting of the chosen song track's output.
     Field(OutputField),
     AddOutput,
-    DestinationName(usize),
-    DestinationPort(usize),
-    DestinationChannel(usize),
-    AddDestination,
     /// There is no studio: start one.
     Create,
 }
@@ -524,8 +389,8 @@ fn channel_text(channel: Option<MidiChannel>) -> String {
     )
 }
 
-/// The rows of the studio pane: the studio's name, its ports, the settings
-/// of the chosen song track's output, and the destinations.
+/// The rows of the studio pane: the studio's name, its ports, and the
+/// settings of the chosen song track's output.
 #[must_use]
 pub fn studio_rows(
     studio: Option<&StudioConfiguration>,
@@ -556,28 +421,6 @@ pub fn studio_rows(
             );
         }
     }
-    rows.push(row(StudioRow::Heading, "Cue destinations", ""));
-    for line in &needs.destination_lines {
-        rows.push(row(StudioRow::Warning, line, ""));
-    }
-    for (index, destination) in studio.destinations().iter().enumerate() {
-        rows.push(row(
-            StudioRow::DestinationName(index),
-            "Cue destination",
-            &destination.destination_name,
-        ));
-        rows.push(row(
-            StudioRow::DestinationPort(index),
-            "port",
-            &destination.port_name,
-        ));
-        rows.push(row(
-            StudioRow::DestinationChannel(index),
-            "channel",
-            &channel_text(destination.channel),
-        ));
-    }
-    rows.push(row(StudioRow::AddDestination, "Add a destination...", ""));
     rows
 }
 
@@ -586,13 +429,6 @@ fn output_rows(
     track_name: &str,
     track_type: TrackType,
 ) -> Vec<StudioRowView> {
-    if track_type == TrackType::CueControl {
-        return vec![row(
-            StudioRow::Note,
-            "Each cue names its destination in the song; the destinations are below.",
-            "",
-        )];
-    }
     let Some(output) = studio.output_of(track_name) else {
         return vec![row(StudioRow::AddOutput, "No output. Add one", "Enter")];
     };
@@ -601,6 +437,16 @@ fn output_rows(
         "port",
         &output.port_name,
     )];
+    // A cue control track sends its cues on one port and, for program and
+    // controller changes, one channel; it plays no notes.
+    if track_type == TrackType::CueControl {
+        rows.push(row(
+            StudioRow::Field(OutputField::Channel),
+            "channel",
+            &channel_text(output.channel),
+        ));
+        return rows;
+    }
     if track_type == TrackType::ClockAndTransport {
         rows.push(row(
             StudioRow::Field(OutputField::DelayTrigger),
@@ -772,11 +618,11 @@ mod tests {
     }
 
     fn done(edit: &StudioEdit) -> StudioConfiguration {
-        apply_studio_edit(&studio(), edit, &[]).unwrap()
+        apply_studio_edit(&studio(), edit).unwrap()
     }
 
-    fn refused(edit: &StudioEdit, used: &[String]) -> String {
-        apply_studio_edit(&studio(), edit, used).unwrap_err()
+    fn refused(edit: &StudioEdit) -> String {
+        apply_studio_edit(&studio(), edit).unwrap_err()
     }
 
     #[test]
@@ -789,15 +635,15 @@ mod tests {
         });
         assert_eq!(renamed.output_of("Keys").unwrap().port_name, "Keys out");
         assert_eq!(renamed.output_of("Bass").unwrap().port_name, "Keys out");
-        let in_use: String = refused(&StudioEdit::DeletePort { port_index: 1 }, &[]);
+        let in_use: String = refused(&StudioEdit::DeletePort { port_index: 1 });
         assert_eq!(
             in_use,
             "Remove the studio's use of the port, then retry the delete."
         );
         let unused: StudioConfiguration =
-            apply_studio_edit(&added, &StudioEdit::DeletePort { port_index: 3 }, &[]).unwrap();
+            apply_studio_edit(&added, &StudioEdit::DeletePort { port_index: 3 }).unwrap();
         assert_eq!(unused.port_names().len(), 3);
-        assert!(refused(&StudioEdit::AddPort(String::from("Clock")), &[]).contains("already has"));
+        assert!(refused(&StudioEdit::AddPort(String::from("Clock"))).contains("already has"));
     }
 
     #[test]
@@ -853,33 +699,24 @@ mod tests {
 
     #[test]
     fn values_out_of_range_are_refused_with_one_sentence() {
-        let bad_channel: String = refused(
-            &StudioEdit::SetTrackChannel {
-                track_name: String::from("Keys"),
-                channel_number: Some(17),
-            },
-            &[],
-        );
+        let bad_channel: String = refused(&StudioEdit::SetTrackChannel {
+            track_name: String::from("Keys"),
+            channel_number: Some(17),
+        });
         assert_eq!(bad_channel, "A channel is 1 to 16.");
         assert_eq!(
-            refused(
-                &StudioEdit::SetVelocity {
-                    track_name: String::from("Keys"),
-                    kind: VelocityKind::Normal,
-                    value: Some(0)
-                },
-                &[]
-            ),
+            refused(&StudioEdit::SetVelocity {
+                track_name: String::from("Keys"),
+                kind: VelocityKind::Normal,
+                value: Some(0)
+            }),
             "A velocity is 1 to 127."
         );
         assert_eq!(
-            refused(
-                &StudioEdit::SetOctaveOffset {
-                    track_name: String::from("Keys"),
-                    octaves: 9
-                },
-                &[]
-            ),
+            refused(&StudioEdit::SetOctaveOffset {
+                track_name: String::from("Keys"),
+                octaves: 9
+            }),
             "An octave offset is -8 to 8."
         );
     }
@@ -897,19 +734,19 @@ mod tests {
         // Keys: range 20 to 127, still softer 30, softer 50, normal 70,
         // accent 105, marcato 120. The message is the studio file's own.
         assert_eq!(
-            refused(&set_velocity(VelocityKind::Maximum, Some(110)), &[]),
+            refused(&set_velocity(VelocityKind::Maximum, Some(110))),
             "marcato 120 is above maximum 110. Lower marcato or raise maximum."
         );
         assert_eq!(
-            refused(&set_velocity(VelocityKind::Accent, Some(125)), &[]),
+            refused(&set_velocity(VelocityKind::Accent, Some(125))),
             "accent 125 is louder than marcato 120. Lower accent or raise marcato."
         );
         assert_eq!(
-            refused(&set_velocity(VelocityKind::Softer, Some(10)), &[]),
+            refused(&set_velocity(VelocityKind::Softer, Some(10))),
             "softer 10 is below minimum 20. Raise softer or lower minimum."
         );
         assert_eq!(
-            refused(&set_velocity(VelocityKind::Minimum, Some(127)), &[]),
+            refused(&set_velocity(VelocityKind::Minimum, Some(127))),
             "minimum 127 is not below maximum 127. Lower minimum or raise maximum."
         );
     }
@@ -941,7 +778,6 @@ mod tests {
             &StudioEdit::AddOutput {
                 track_name: String::from("Bass"),
             },
-            &[],
         )
         .unwrap();
         let output: &TrackOutput = with.output_of("Bass").unwrap();
@@ -950,51 +786,9 @@ mod tests {
     }
 
     #[test]
-    fn destinations_follow_the_same_rules_and_a_used_one_is_kept() {
-        let used: Vec<String> = vec![String::from("SQ-1")];
-        assert_eq!(
-            refused(
-                &StudioEdit::DeleteDestination {
-                    destination_index: 0
-                },
-                &used
-            ),
-            "Remove the song's use of the destination, then retry the delete."
-        );
-        assert_eq!(
-            refused(
-                &StudioEdit::RenameDestination {
-                    destination_index: 0,
-                    new_name: String::from("X")
-                },
-                &used
-            ),
-            "Remove the song's use of the destination, then retry the rename."
-        );
-        let gone: StudioConfiguration = apply_studio_edit(
-            &studio(),
-            &StudioEdit::DeleteDestination {
-                destination_index: 1,
-            },
-            &used,
-        )
-        .unwrap();
-        assert_eq!(gone.destinations().len(), 1);
-        let added: StudioConfiguration = done(&StudioEdit::AddDestination {
-            name: String::from("FH-2"),
-        });
-        assert_eq!(added.destination("FH-2").unwrap().port_name, "Clock");
-        let channel: StudioConfiguration = done(&StudioEdit::SetDestinationChannel {
-            destination_index: 1,
-            channel_number: Some(3),
-        });
-        assert_eq!(channel.destinations()[1].channel.unwrap().number(), 3);
-    }
-
-    #[test]
     fn names_that_cannot_be_written_are_refused() {
-        assert!(refused(&StudioEdit::SetName(String::from("A\"B")), &[]).contains("double quote"));
-        assert!(refused(&StudioEdit::AddPort(String::new()), &[]).contains("at least one"));
+        assert!(refused(&StudioEdit::SetName(String::from("A\"B"))).contains("double quote"));
+        assert!(refused(&StudioEdit::AddPort(String::new())).contains("at least one"));
     }
 
     #[test]
@@ -1040,14 +834,23 @@ mod tests {
                 .count(),
             2
         );
+        // A cue control track: its port and channel only.
         let cue: Vec<StudioRowView> = studio_rows(
             Some(&studio),
             Some(("Cues", TrackType::CueControl)),
             &StudioNeeds::default(),
         );
-        assert!(
-            cue.iter()
-                .any(|r| r.label.contains("Each cue names its destination"))
+        let cue_fields: Vec<StudioRow> = cue
+            .iter()
+            .filter(|r| matches!(r.row, StudioRow::Field(_)))
+            .map(|r| r.row)
+            .collect();
+        assert_eq!(
+            cue_fields,
+            vec![
+                StudioRow::Field(OutputField::Port),
+                StudioRow::Field(OutputField::Channel)
+            ]
         );
         let none: Vec<StudioRowView> = studio_rows(None, None, &StudioNeeds::default());
         assert_eq!(none[1].row, StudioRow::Create);
@@ -1088,16 +891,22 @@ mod tests {
         .unwrap();
         let needs: StudioNeeds = needs_of(&studio(), &song);
         assert_eq!(needs.tracks, vec![String::from("Beat")], "no output yet");
-        assert_eq!(needs.destination_lines, Vec::<String>::new());
-        let without: StudioConfiguration = done(&StudioEdit::DeleteDestination {
-            destination_index: 0,
+        // The cue track places a program change, so without a channel it
+        // cannot play.
+        let without: StudioConfiguration = done(&StudioEdit::SetTrackChannel {
+            track_name: String::from("Cues"),
+            channel_number: None,
         });
         let needs: StudioNeeds = needs_of(&without, &song);
         assert_eq!(
-            needs.destination_lines,
-            vec![String::from("Cues send to \"SQ-1\": add that destination.")]
+            needs.tracks,
+            vec![String::from("Beat"), String::from("Cues")]
         );
-        let rows: Vec<StudioRowView> = studio_rows(Some(&without), None, &needs);
+        let rows: Vec<StudioRowView> = studio_rows(
+            Some(&without),
+            Some(("Cues", TrackType::CueControl)),
+            &needs,
+        );
         assert!(rows.iter().any(|r| r.row == StudioRow::Warning));
     }
 }

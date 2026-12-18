@@ -6,6 +6,8 @@
 //! or left off, and a tie, continue across the sign as if the bars had been
 //! written again.
 
+use crate::cue_text::FIRST_REPEAT_ONLY;
+
 /// The most plays a sign may ask for. A typing slip such as `|%2000` would
 /// otherwise make a line of thousands of bars; no song needs more.
 const MOST_PLAYS: u32 = 99;
@@ -72,16 +74,21 @@ pub fn write_out_repeat_signs(text: &str) -> Result<String, String> {
                 "there are no bars between |% and %|. Write the bars to repeat, e.g. |% I:w | V %|",
             ));
         }
+        refuse_first_repeat_only_outside(before)?;
         written.push_str(before);
         // The bar line before the group, unless a closing sign just wrote it.
         if open_length == 2 {
             written.push('|');
         }
+        // A cue sent on the first repeat only is a rest on the later passes.
+        let later_passes: String = with_first_repeat_only_cues_resting(group);
         for play in 0..plays {
             if play > 0 {
                 written.push('|');
+                written.push_str(&later_passes);
+            } else {
+                written.push_str(group);
             }
-            written.push_str(group);
         }
         written.push('|');
         rest = &after_number[close_at + 2..];
@@ -90,8 +97,48 @@ pub fn write_out_repeat_signs(text: &str) -> Result<String, String> {
     if rest.contains("%|") {
         return Err(closing_without_opening());
     }
+    refuse_first_repeat_only_outside(rest)?;
     written.push_str(rest);
     Ok(written)
+}
+
+/// `("1st repeat only")` belongs to a cue in bars inside repeat signs.
+fn refuse_first_repeat_only_outside(text: &str) -> Result<(), String> {
+    if text.contains(FIRST_REPEAT_ONLY) {
+        return Err(format!(
+            "{FIRST_REPEAT_ONLY} is written in a bar outside repeat signs. It belongs to a cue \
+             inside |% ... %|; take it off here"
+        ));
+    }
+    Ok(())
+}
+
+/// The bars of a repeat group as its later passes play them: each cue
+/// written with `("1st repeat only")` becomes a rest of its length
+/// (`"Organ"("1st repeat only"):w` becomes `r:w`).
+fn with_first_repeat_only_cues_resting(group: &str) -> String {
+    let mut written: String = String::new();
+    let mut rest: &str = group;
+    while let Some(sign_at) = rest.find(FIRST_REPEAT_ONLY) {
+        let before_sign: &str = &rest[..sign_at];
+        let after_sign: &str = &rest[sign_at + FIRST_REPEAT_ONLY.len()..];
+        // The cue's name ends just before the sign; its opening quote is
+        // the quote before that. The values run to the colon.
+        let name_open: Option<usize> = before_sign
+            .strip_suffix('"')
+            .and_then(|without_closing: &str| without_closing.rfind('"'));
+        if let (Some(open_at), Some(colon_at)) = (name_open, after_sign.find(':')) {
+            written.push_str(&before_sign[..open_at]);
+            written.push('r');
+            rest = &after_sign[colon_at..];
+        } else {
+            // Not a cue as written: left for the line to refuse.
+            written.push_str(&rest[..sign_at + FIRST_REPEAT_ONLY.len()]);
+            rest = after_sign;
+        }
+    }
+    written.push_str(rest);
+    written
 }
 
 /// Where the next opening sign starts and how long it is up to its `%`:

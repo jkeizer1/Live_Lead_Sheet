@@ -1,0 +1,31 @@
+# Read by crates/composer (session/cue_dialog_tests.rs, the tests of the cue dialog: Enter on a cue line's bar in F3).
+# One section of four written bars: bar 1 holds Organ and Start, bar 2 rests, bar 3 is inside repeat signs (played twice) and rests, bar 4 rests.
+song "Cue dialog"
+chord_numeral_standard key_dependent
+
+cue_definitions
+  cue "Start"  start
+  cue "Organ"  program 3
+  cue "LPF"    cc 74
+
+track "Clock"
+  type clock_and_transport
+
+track "Keys"
+  type poly_voice
+  notes pitched
+  clef treble
+  lead
+
+track "SQ-1 cues"
+  type cue_control
+
+section "Verse"  key C major
+  meter 4/4
+  line "SQ-1 cues"  | "Organ":h "Start":h | r:w |% r:w %| r:w |
+  line "Keys"  | I:w | V:w |% I:w %| I:w |
+
+song_composition
+  key C major  meter 4/4  tempo 100 beats/min
+  "Verse"
+song_composition_close

@@ -4,6 +4,7 @@
 //! with `|` adds its bars to the line above.
 
 use vocabulary::bar_meters::BarMeters;
+use vocabulary::cue::CueDefinition;
 use vocabulary::dynamics::DynamicMark;
 use vocabulary::rhythm_pattern::{ElementKind, RhythmElement, RhythmPatternError};
 use vocabulary::score_length::ScoreLength;
@@ -15,6 +16,7 @@ use vocabulary::tempo_mark::TempoMark;
 
 use crate::bar_again::{BarAgainCarry, check_bars_again, write_out_bars_again};
 use crate::contents_text::{NoteReading, parse_voice_contents};
+use crate::cue_text::parse_placed_cue;
 use crate::length_words::describe_place_in_bars;
 use crate::meter_mark_text::take_meter_marks;
 use crate::repeat_signs::write_out_repeat_signs;
@@ -47,7 +49,8 @@ pub struct LineError {
 ///
 /// A message saying what is wrong and what to type instead, with the file
 /// line of the bar it is in; the caller adds the file name. A mistake about
-/// the whole line is placed at `line_number`, where the line starts.
+/// the whole line is placed at `line_number`, where the line starts. A cue
+/// control track's cues are read against `cue_definitions`.
 pub fn build_line(
     track: &Track,
     role: LineRole,
@@ -55,6 +58,7 @@ pub fn build_line(
     parts: &[BarsText],
     bar_meters: impl Into<BarMeters>,
     reading: NoteReading,
+    cue_definitions: &[CueDefinition],
 ) -> Result<Line, LineError> {
     let bar_meters: BarMeters = bar_meters.into();
     let mut bars: Vec<Vec<BarElement>> = Vec::new();
@@ -83,10 +87,7 @@ pub fn build_line(
             bar_meters.first().beat_length(),
             takes_tempo_marks,
         )
-        .map_err(|message: String| LineError {
-            line_number: part.line_number,
-            message,
-        })?;
+        .map_err(at_part)?;
         tempo_marks.extend(part_marks);
         // A `%` bar is written out as the bar before it; its tempo mark, if
         // any, was taken above and stays its own.
@@ -94,10 +95,7 @@ pub fn build_line(
             write_out_bars_again(&written_out, &mut bar_again).map_err(at_part)?;
         let read: Result<Vec<Vec<BarElement>>, String> =
             read_bars(&written_out, bars.len(), &bar_meters, role, &mut carry);
-        let part_bars: Vec<Vec<BarElement>> = read.map_err(|message| LineError {
-            line_number: part.line_number,
-            message,
-        })?;
+        let part_bars: Vec<Vec<BarElement>> = read.map_err(at_part)?;
         bar_line_numbers.extend(std::iter::repeat_n(part.line_number, part_bars.len()));
         bars.extend(part_bars);
     }
@@ -136,9 +134,14 @@ pub fn build_line(
                 message,
             };
             let place: String = describe_place_in_bars(start_ticks, &bar_meters, 0);
-            let contents: Option<ElementContents> =
-                contents_of(track, role, placed, reading, &mut carried)
-                    .map_err(|why| at(format!("{place}: {why}")))?;
+            let contents: Option<ElementContents> = contents_of(
+                track,
+                role,
+                placed,
+                (reading, cue_definitions),
+                &mut carried,
+            )
+            .map_err(|why| at(format!("{place}: {why}")))?;
             let element: RhythmElement = RhythmElement::new(
                 ScoreLength::from_ticks(start_ticks),
                 ScoreLength::from_ticks(placed.length_ticks),
@@ -183,7 +186,7 @@ pub fn fragment_elements(
     role: LineRole,
     text: &str,
     bar_meter: TimeSignature,
-    reading: NoteReading,
+    (reading, cue_definitions): (NoteReading, &[CueDefinition]),
     octave_shift_octaves: i8,
 ) -> Result<Vec<LineElement>, String> {
     let mut carry: LineCarry = LineCarry::with_octave_shift(octave_shift_octaves);
@@ -192,8 +195,13 @@ pub fn fragment_elements(
     placed
         .iter()
         .map(|placed: &BarElement| {
-            let contents: Option<ElementContents> =
-                contents_of(track, role, placed, reading, &mut carried)?;
+            let contents: Option<ElementContents> = contents_of(
+                track,
+                role,
+                placed,
+                (reading, cue_definitions),
+                &mut carried,
+            )?;
             let element: RhythmElement = RhythmElement::new(
                 ScoreLength::from_ticks(placed.start_ticks),
                 ScoreLength::from_ticks(placed.length_ticks),
@@ -270,7 +278,7 @@ fn contents_of(
     track: &Track,
     role: LineRole,
     placed: &BarElement,
-    reading: NoteReading,
+    (reading, cue_definitions): (NoteReading, &[CueDefinition]),
     carried: &mut Option<Carried>,
 ) -> Result<Option<ElementContents>, String> {
     if placed.kind == ElementKind::Rest {
@@ -296,7 +304,7 @@ fn contents_of(
             }
             _ => Err(String::from(
                 "only a voice track has a sample_source. Name the cue instead, \
-                 e.g. \"Start SQ-1\":w",
+                 e.g. \"Start\":w",
             )),
         };
     }
@@ -327,18 +335,11 @@ fn contents_of(
             }
             .to_string()),
         },
-        (TrackKind::CueControl { .. }, Some(text)) => match text
-            .strip_prefix('"')
-            .and_then(|rest: &str| rest.strip_suffix('"'))
-        {
-            Some(name) => Ok(Some(ElementContents::Cue(name.to_string()))),
-            None => Err(format!(
-                "a cue is placed by its name in quotes. Write \"{text}\":w if that is the \
-                 cue's name"
-            )),
-        },
-        (TrackKind::CueControl { .. }, None) => Err(String::from(
-            "a / cannot stand on a cue track. Name each cue, e.g. \"Start SQ-1\":w",
+        (TrackKind::CueControl, Some(text)) => {
+            parse_placed_cue(text, cue_definitions).map(|cue| Some(ElementContents::Cue(cue)))
+        }
+        (TrackKind::CueControl, None) => Err(String::from(
+            "a / cannot stand on a cue track. Name each cue, e.g. \"Start\":w",
         )),
         // A clock track with anything is refused later, for the whole line.
         (TrackKind::ClockAndTransport, _) => Ok(None),
@@ -465,6 +466,7 @@ mod tests {
             &one("| I:q /:q /:q /:q | r:q ii7:h V7:q |"),
             four_four(),
             reading_of(&keys()),
+            &[],
         )
         .unwrap();
         assert_eq!(line.bar_count(), 2);
@@ -482,6 +484,7 @@ mod tests {
             &one("| C2:q /:q C2:h |"),
             four_four(),
             reading_of(&bass()),
+            &[],
         )
         .unwrap_err()
         .message;
@@ -497,6 +500,7 @@ mod tests {
             &one("| /:q /:q /:q /:q |"),
             four_four(),
             reading_of(&keys()),
+            &[],
         )
         .unwrap_err()
         .message;
@@ -515,6 +519,7 @@ mod tests {
             &one("| C2:q C2:q C2:q ii7:q |"),
             four_four(),
             reading_of(&bass()),
+            &[],
         )
         .unwrap_err()
         .message;
@@ -531,6 +536,7 @@ mod tests {
             &one("| I:q /:q /:q |"),
             four_four(),
             reading_of(&keys()),
+            &[],
         )
         .unwrap_err()
         .message;
@@ -556,6 +562,7 @@ mod tests {
             &parts,
             four_four(),
             reading_of(&bass()),
+            &[],
         )
         .unwrap();
         assert_eq!(line.bar_count(), 4);
@@ -582,6 +589,7 @@ mod tests {
             &short,
             four_four(),
             reading_of(&bass()),
+            &[],
         )
         .unwrap_err();
         assert_eq!(error.line_number, 21);
@@ -608,6 +616,7 @@ mod tests {
             &chord,
             four_four(),
             reading_of(&bass()),
+            &[],
         )
         .unwrap_err();
         assert_eq!(error.line_number, 21);
@@ -637,6 +646,7 @@ mod tests {
             &parts,
             four_four(),
             reading_of(&bass()),
+            &[],
         )
         .unwrap();
         assert_eq!(line.bar_count(), 2);
@@ -651,6 +661,7 @@ mod tests {
             &[],
             four_four(),
             reading_of(&bass()),
+            &[],
         )
         .unwrap_err();
         assert_eq!(error.line_number, 7);
@@ -666,6 +677,7 @@ mod tests {
             &one("| Iq / / / |"),
             four_four(),
             reading_of(&keys()),
+            &[],
         )
         .unwrap_err()
         .message;
@@ -682,6 +694,7 @@ mod tests {
             &one("| ii7h. V7:q |"),
             four_four(),
             reading_of(&keys()),
+            &[],
         )
         .unwrap_err()
         .message;
@@ -707,6 +720,7 @@ mod tests {
             &parts,
             four_four(),
             reading_of(&bass()),
+            &[],
         )
         .unwrap();
         assert_eq!(
@@ -726,6 +740,7 @@ mod tests {
             &one("| r:h A4:h |"),
             four_four(),
             reading_of(&keys()),
+            &[],
         )
         .unwrap();
         assert_eq!(line.role(), second);
@@ -736,6 +751,7 @@ mod tests {
             &one("| C2:w |"),
             four_four(),
             reading_of(&bass()),
+            &[],
         )
         .unwrap_err()
         .message;

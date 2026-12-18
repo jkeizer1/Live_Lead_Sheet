@@ -261,7 +261,7 @@ fn role_of(written: &LineSource, track: &Track) -> Result<LineRole, String> {
         LineRole::SampleSource(layer)
     } else if written.dynamics {
         LineRole::Dynamics
-    } else if matches!(track.kind(), TrackKind::CueControl { .. }) {
+    } else if matches!(track.kind(), TrackKind::CueControl) {
         LineRole::CuePlacement
     } else {
         LineRole::VoiceLayer(layer)

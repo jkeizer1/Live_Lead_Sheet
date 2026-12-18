@@ -10,6 +10,7 @@ use std::fmt;
 
 use vocabulary::bar_meters::BarMeters;
 use vocabulary::control_track::ControlTrack;
+use vocabulary::cue::{CueSend, PlacedCue};
 use vocabulary::key::Key;
 use vocabulary::midi_values::NoteNumber;
 use vocabulary::midi_values::Velocity;
@@ -22,8 +23,7 @@ use vocabulary::rhythm_pattern::ElementKind;
 use vocabulary::score_length::ScoreLength;
 use vocabulary::score_position::ScorePosition;
 use vocabulary::song::{
-    ChordPlace, CueDefinition, CueDestination, CueMessage, ElementContents, Line, LineElement,
-    LineRole, Section, Song, Track, TrackKind,
+    ChordPlace, ElementContents, Line, LineElement, LineRole, Section, Song, Track, TrackKind,
 };
 use vocabulary::tempo::Tempo;
 use vocabulary::tempo_mark::TempoMarkKind;
@@ -129,8 +129,8 @@ pub fn plan_song(song: &Song, studio: &StudioConfiguration) -> Result<SongPlan, 
                     &passes,
                 )?);
             }
-            TrackKind::CueControl { cues } => {
-                control_tracks.push(cue_track(track, cues, song, studio, &passes)?);
+            TrackKind::CueControl => {
+                control_tracks.push(cue_track(track, studio, &passes)?);
             }
             TrackKind::ClockAndTransport => {
                 let port: OutputPortName = port_of(studio, track)?;
@@ -628,13 +628,15 @@ fn note_numbers(
         .collect()
 }
 
+/// A cue control track's cues, every pass written out, on the port and
+/// channel the studio gives the track.
 fn cue_track(
     track: &Track,
-    definitions: &[CueDefinition],
-    song: &Song,
     studio: &StudioConfiguration,
     passes: &[Pass],
 ) -> Result<ControlTrack, PlanError> {
+    let output: &TrackOutput = output_of(studio, track)?;
+    let port: OutputPortName = OutputPortName::new(&output.port_name).map_err(PlanError::Cue)?;
     let mut cues: Vec<PhraseCue> = Vec::new();
     for pass in passes {
         for line in pass.section.lines() {
@@ -642,22 +644,18 @@ fn cue_track(
                 continue;
             }
             for line_element in line.elements() {
-                let Some(ElementContents::Cue(name)) = line_element.contents() else {
+                let Some(ElementContents::Cue(placed)) = line_element.contents() else {
                     continue;
-                };
-                let Some(definition) = definitions.iter().find(|d| d.name() == name) else {
-                    continue; // Line::new already refused an undefined cue
                 };
                 let position: ScorePosition = ScorePosition::from_ticks(
                     pass.start_ticks + line_element.element().start().ticks(),
                 );
-                let length: ScoreLength = line_element.element().length();
                 cues.push(
                     PhraseCue::new(
-                        name,
+                        &placed.label(),
                         position,
-                        port_for(definition.destination(), song, studio)?,
-                        cue_message(definition, song, studio, length)?,
+                        port.clone(),
+                        cue_message(track, placed, output)?,
                     )
                     .map_err(PlanError::Cue)?,
                 );
@@ -667,74 +665,31 @@ fn cue_track(
     ControlTrack::new(track.name(), cues).map_err(|e| PlanError::ControlTrack(e.to_string()))
 }
 
-/// The port and channel a cue destination resolves to.
-fn destination_output(
-    destination: &CueDestination,
-    song: &Song,
-    studio: &StudioConfiguration,
-) -> Result<(String, Option<vocabulary::midi_values::MidiChannel>), PlanError> {
-    match destination {
-        CueDestination::Named(name) => studio
-            .destination(name)
-            .map(|d| (d.port_name.clone(), d.channel))
-            .ok_or_else(|| PlanError::StudioDoesNotCover {
-                unmet: vec![UnmetNeed::NoDestination {
-                    destination_name: name.clone(),
-                    cue_track_name: String::new(),
-                }],
-            }),
-        CueDestination::VoiceTrack(name) => {
-            let track: &Track = song
-                .tracks()
-                .iter()
-                .find(|track| track.name() == name)
-                .ok_or_else(|| PlanError::StudioDoesNotCover {
-                    unmet: vec![UnmetNeed::CueToUnknownVoice {
-                        track_name: name.clone(),
-                        cue_track_name: String::new(),
-                    }],
-                })?;
-            let output: &TrackOutput = output_of(studio, track)?;
-            Ok((output.port_name.clone(), output.channel))
-        }
-    }
-}
-
-fn port_for(
-    destination: &CueDestination,
-    song: &Song,
-    studio: &StudioConfiguration,
-) -> Result<OutputPortName, PlanError> {
-    let (port_name, _channel) = destination_output(destination, song, studio)?;
-    OutputPortName::new(&port_name).map_err(PlanError::Cue)
-}
-
+/// What a placed cue sends, on the track's channel when it takes one.
 fn cue_message(
-    definition: &CueDefinition,
-    song: &Song,
-    studio: &StudioConfiguration,
-    length: ScoreLength,
+    track: &Track,
+    placed: &PlacedCue,
+    output: &TrackOutput,
 ) -> Result<ControlCueMessage, PlanError> {
-    let (_port, channel) = destination_output(definition.destination(), song, studio)?;
     let with_channel = |message: ChannelMessage| -> Result<ControlCueMessage, PlanError> {
-        let channel = channel.ok_or_else(|| PlanError::CueNeedsChannel {
-            cue_name: definition.name().to_string(),
-        })?;
+        // The studio check refuses a cue track that needs a channel and has
+        // none; this is reported, not guessed, if it is ever reached.
+        let channel = output
+            .channel
+            .ok_or_else(|| PlanError::StudioDoesNotCover {
+                unmet: vec![UnmetNeed::CueTrackNeedsChannel {
+                    track_name: track.name().to_string(),
+                    cue_label: placed.label(),
+                }],
+            })?;
         Ok(ControlCueMessage::Channel { channel, message })
     };
-    match definition.message() {
-        CueMessage::Start => Ok(ControlCueMessage::Transport(TransportMessage::Start)),
-        CueMessage::Stop => Ok(ControlCueMessage::Transport(TransportMessage::Stop)),
-        CueMessage::Continue => Ok(ControlCueMessage::Transport(TransportMessage::Continue)),
-        CueMessage::Note { note, velocity } => with_channel(ChannelMessage::Note {
-            note,
-            velocity,
-            length,
-        }),
-        CueMessage::ControlChange { controller, value } => {
+    match placed.send() {
+        CueSend::Transport(transport) => Ok(ControlCueMessage::Transport(transport)),
+        CueSend::ControlChange { controller, value } => {
             with_channel(ChannelMessage::ControlChange { controller, value })
         }
-        CueMessage::ProgramChange { program } => {
+        CueSend::ProgramChange { program } => {
             with_channel(ChannelMessage::ProgramChange { program })
         }
     }
@@ -773,9 +728,6 @@ pub enum PlanError {
         track_name: String,
         note: u8,
         shifted: i16,
-    },
-    CueNeedsChannel {
-        cue_name: String,
     },
     Voicing(VoicingError),
     Pitch(String),
@@ -835,11 +787,6 @@ impl fmt::Display for PlanError {
                 "track \"{track_name}\": MIDI note {note} shifted by the studio's octave_offset \
                  and the song's octave annotation is {shifted}, outside 0 to 127. Change the \
                  octave_offset, or the +8va or -8va"
-            ),
-            PlanError::CueNeedsChannel { cue_name } => write!(
-                f,
-                "cue \"{cue_name}\" sends a channel message but its destination has no channel. \
-                 Add a channel to the destination in the studio"
             ),
             PlanError::Voicing(error) => write!(f, "{error}"),
             PlanError::Pitch(message) | PlanError::ControlTrack(message) => {

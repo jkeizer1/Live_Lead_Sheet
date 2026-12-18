@@ -1,0 +1,37 @@
+# Canonical test song (valid): crates/song_text/tests/cue_plan.rs, every test.
+# Cues of the second design on two cue tracks: defined cues with and without values, plain messages, and a cue sent on the first repeat only. Bar 3 is played twice.
+song "Cue plan"
+chord_numeral_standard key_dependent
+
+cue_definitions
+  cue "Start"     start
+  cue "Organ"     program 3
+  cue "Patch"     program
+  cue "LPF"       cc 74
+  cue "LPF open"  cc 74 value 100
+
+track "Clock"
+  type clock_and_transport
+
+track "Keys"
+  type poly_voice
+  notes pitched
+  clef treble
+  lead
+
+track "Transport cues"
+  type cue_control
+
+track "SQ-1 cues"
+  type cue_control
+
+section "Verse"
+  key C major  meter 4/4  tempo 120 beats/min
+  line "Keys"            | I:w | V:w |% I:w %| I:w |
+  line "Transport cues"  | "Start":q r:h. | r:w |% r:w %| "stop":w |
+  line "SQ-1 cues"       | "Organ":q "Patch" 5:q "LPF" 64:q "LPF open":q | "LPF open" 30:h "program 7":q "cc 74" 20:q |% "LPF"("1st repeat only") 90:h "cc" 1 2:h %| r:w |
+
+song_composition
+  key C major  meter 4/4  tempo 120 beats/min
+  "Verse"
+song_composition_close

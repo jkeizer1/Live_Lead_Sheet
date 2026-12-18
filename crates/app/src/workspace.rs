@@ -12,9 +12,7 @@ use composer::settings_view::{SettingsCommand, SettingsSnapshot};
 use composer::song_settings::{
     StudioChange, TrackType, all_type_options, apply, set_title, studio_after,
 };
-use composer::studio_settings::{
-    StudioEdit, StudioNeeds, apply_studio_edit, needs_of, used_destinations,
-};
+use composer::studio_settings::{StudioEdit, StudioNeeds, apply_studio_edit, needs_of};
 use composer::timeline::EntryView;
 use player::schedule::{ScheduledEvent, schedule};
 use player::song_plan::{SongPlan, plan_song};
@@ -232,8 +230,7 @@ impl Workspace {
             );
             return;
         };
-        let used: Vec<String> = used_destinations(self.session.document().song());
-        match apply_studio_edit(studio, edit, &used) {
+        match apply_studio_edit(studio, edit) {
             Ok(changed) => {
                 let ports_changed: bool = changed.port_names() != studio.port_names();
                 self.studio = Some(changed);
@@ -261,7 +258,7 @@ impl Workspace {
             return;
         }
         let name: String = self.session.document().song().name().to_string();
-        match StudioConfiguration::new(&name, Vec::new(), Vec::new(), Vec::new()) {
+        match StudioConfiguration::new(&name, Vec::new(), Vec::new()) {
             Ok(studio) => {
                 self.studio = Some(studio);
                 self.studio_path = Some(studio_path_beside(&self.song_file.path));

@@ -23,10 +23,11 @@ use song_text::length_words::{describe_length, describe_place_in_bars};
 use song_text::parse_error::ParseError;
 use song_text::song_file::parse_song;
 use song_text::studio_file::parse_studio;
+use vocabulary::cue::CueMessage;
 use vocabulary::rhythm_pattern::{AccentLevel, ElementKind};
 use vocabulary::song::{
-    Clef, CueDestination, CueMessage, ElementContents, Line, LineElement, LineRole, Section, Song,
-    Track, TrackKind, VoiceKind, VoiceLayerName, VoiceLayerNumber,
+    Clef, ElementContents, Line, LineElement, LineRole, Section, Song, Track, TrackKind, VoiceKind,
+    VoiceLayerName, VoiceLayerNumber,
 };
 
 const DEFAULT_SONG_FILE: &str = "songs/Demo.song";
@@ -186,11 +187,10 @@ fn load_studio(studio_file: &str) -> Option<StudioConfiguration> {
     match parse_studio(short_name(studio_file), &text) {
         Ok(studio) => {
             println!(
-                "\nStudio \"{}\": {} ports, {} track entries, {} destinations.",
+                "\nStudio \"{}\": {} ports, {} track entries.",
                 studio.name(),
                 studio.port_names().len(),
-                studio.tracks().len(),
-                studio.destinations().len()
+                studio.tracks().len()
             );
             Some(studio)
         }
@@ -206,7 +206,7 @@ fn check_coverage(song: &Song, studio: &StudioConfiguration, studio_file: &str) 
     let unmet: Vec<UnmetNeed> = studio.unmet_needs(song);
     if unmet.is_empty() {
         println!(
-            "The studio covers every track of \"{}\" and every cue destination it uses.",
+            "The studio covers every track of \"{}\", cue tracks included.",
             song.name()
         );
         return true;
@@ -224,6 +224,16 @@ fn check_coverage(song: &Song, studio: &StudioConfiguration, studio_file: &str) 
 
 fn print_song(song: &Song) {
     println!("Song \"{}\"", song.name());
+    if !song.cue_definitions().is_empty() {
+        println!("\nCue definitions:");
+        for cue in song.cue_definitions() {
+            println!(
+                "  cue \"{}\": {}",
+                cue.name(),
+                describe_message(cue.message())
+            );
+        }
+    }
     println!("\nTracks, in the order they are shown:");
     for track in song.tracks() {
         println!("  {:<8} {}", track.name(), describe_track(track));
@@ -268,22 +278,7 @@ fn describe_track(track: &Track) -> String {
             )
         }
         TrackKind::ClockAndTransport => String::from("clock and transport"),
-        TrackKind::CueControl { cues } => {
-            let mut text: String = String::from("cue control");
-            for cue in cues {
-                let destination: String = match cue.destination() {
-                    CueDestination::Named(name) => format!("destination \"{name}\""),
-                    CueDestination::VoiceTrack(name) => format!("voice track \"{name}\""),
-                };
-                let _ = write!(
-                    text,
-                    "\n           cue \"{}\" → {destination}: {}",
-                    cue.name(),
-                    describe_message(cue.message())
-                );
-            }
-            text
-        }
+        TrackKind::CueControl => String::from("cue control (the studio gives its port)"),
     }
 }
 
@@ -303,13 +298,14 @@ fn describe_message(message: CueMessage) -> String {
         CueMessage::Start => String::from("Start"),
         CueMessage::Stop => String::from("Stop"),
         CueMessage::Continue => String::from("Continue"),
-        CueMessage::Note { note, velocity } => {
-            format!("note {} at velocity {}", note.value(), velocity.value())
-        }
-        CueMessage::ControlChange { controller, value } => {
-            format!("controller {} = {}", controller.value(), value.value())
-        }
-        CueMessage::ProgramChange { program } => format!("program {}", program.value()),
+        CueMessage::ControlChange { controller, value } => match value {
+            Some(value) => format!("controller {} = {}", controller.value(), value.value()),
+            None => format!("controller {}, value at each use", controller.value()),
+        },
+        CueMessage::ProgramChange { program } => match program {
+            Some(program) => format!("program {}", program.value()),
+            None => String::from("program, number at each use"),
+        },
     }
 }
 
@@ -489,7 +485,18 @@ fn describe_contents(contents: Option<&ElementContents>) -> String {
         Some(ElementContents::ChordWithNotes { chord, notes }) => {
             format!(" — chord {chord} voiced {}", join_pitches(notes))
         }
-        Some(ElementContents::Cue(name)) => format!(" — cue \"{name}\""),
+        Some(ElementContents::Cue(placed)) => {
+            let first_repeat: &str = if placed.first_repeat_only() {
+                ", first repeat only"
+            } else {
+                ""
+            };
+            format!(
+                " — cue \"{}\": sends {}{first_repeat}",
+                placed.label(),
+                placed.send()
+            )
+        }
         Some(ElementContents::Dynamic(mark)) => format!(" — dynamic {mark}"),
     }
 }

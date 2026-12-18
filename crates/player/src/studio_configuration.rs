@@ -11,7 +11,7 @@ use std::fmt;
 use vocabulary::duration::Duration;
 use vocabulary::midi_values::{MidiChannel, Velocity};
 use vocabulary::rhythm_pattern::AccentLevel;
-use vocabulary::song::{CueDestination, CueMessage, Song, Track, TrackKind};
+use vocabulary::song::{ElementContents, Line, LineElement, Section, Song, Track, TrackKind};
 use vocabulary::velocity_range::VelocityRange;
 
 use crate::dynamics_timeline::VelocityInForce;
@@ -270,34 +270,22 @@ pub struct TrackOutput {
     pub delay_trigger: Duration,
 }
 
-/// Where a named cue destination goes.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DestinationOutput {
-    pub destination_name: String,
-    pub port_name: String,
-    /// Absent for a destination that only receives Start, Stop and Continue.
-    pub channel: Option<MidiChannel>,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StudioConfiguration {
     name: String,
     port_names: Vec<String>,
     tracks: Vec<TrackOutput>,
-    destinations: Vec<DestinationOutput>,
 }
 
 impl StudioConfiguration {
     /// # Errors
     ///
-    /// When a port name repeats; a track or destination names a port the
-    /// configuration does not declare; or a track or destination is
-    /// written twice.
+    /// When a port name repeats; a track names a port the configuration
+    /// does not declare; or a track is written twice.
     pub fn new(
         name: &str,
         port_names: Vec<String>,
         tracks: Vec<TrackOutput>,
-        destinations: Vec<DestinationOutput>,
     ) -> Result<StudioConfiguration, StudioError> {
         for (index, port_name) in port_names.iter().enumerate() {
             if port_names[..index].contains(port_name) {
@@ -323,28 +311,10 @@ impl StudioConfiguration {
                 });
             }
         }
-        for (index, destination) in destinations.iter().enumerate() {
-            if !port_names.contains(&destination.port_name) {
-                return Err(StudioError::UndeclaredPort {
-                    user: format!("destination \"{}\"", destination.destination_name),
-                    port_name: destination.port_name.clone(),
-                });
-            }
-            if destinations[..index]
-                .iter()
-                .any(|earlier| earlier.destination_name == destination.destination_name)
-            {
-                return Err(StudioError::DuplicateName {
-                    what: "destination",
-                    name: destination.destination_name.clone(),
-                });
-            }
-        }
         Ok(StudioConfiguration {
             name: name.to_string(),
             port_names,
             tracks,
-            destinations,
         })
     }
 
@@ -364,22 +334,10 @@ impl StudioConfiguration {
     }
 
     #[must_use]
-    pub fn destinations(&self) -> &[DestinationOutput] {
-        &self.destinations
-    }
-
-    #[must_use]
     pub fn output_of(&self, track_name: &str) -> Option<&TrackOutput> {
         self.tracks
             .iter()
             .find(|output| output.track_name == track_name)
-    }
-
-    #[must_use]
-    pub fn destination(&self, destination_name: &str) -> Option<&DestinationOutput> {
-        self.destinations
-            .iter()
-            .find(|destination| destination.destination_name == destination_name)
     }
 
     /// Everything the song needs that this configuration does not give, so
@@ -398,66 +356,49 @@ impl StudioConfiguration {
 
     fn check_track(&self, song: &Song, track: &Track, unmet: &mut Vec<UnmetNeed>) {
         let track_name: &str = track.name();
-        if let TrackKind::CueControl { cues } = track.kind() {
-            // A cue track has no output of its own: its cues go to
-            // destinations, which are checked here.
-            for cue in cues {
-                self.check_cue(song, track_name, cue.destination(), cue.message(), unmet);
-            }
-            return;
-        }
         let Some(output) = self.output_of(track_name) else {
             unmet.push(UnmetNeed::NoTrackBlock {
                 track_name: track_name.to_string(),
             });
             return;
         };
-        let needs_channel: bool = !matches!(track.kind(), TrackKind::ClockAndTransport);
-        if needs_channel && output.channel.is_none() {
-            unmet.push(UnmetNeed::NoChannel {
-                track_name: track_name.to_string(),
-            });
+        if output.channel.is_some() {
+            return;
         }
-    }
-
-    fn check_cue(
-        &self,
-        song: &Song,
-        cue_track_name: &str,
-        destination: &CueDestination,
-        message: CueMessage,
-        unmet: &mut Vec<UnmetNeed>,
-    ) {
-        let needs_channel: bool = !matches!(
-            message,
-            CueMessage::Start | CueMessage::Stop | CueMessage::Continue
-        );
-        match destination {
-            CueDestination::Named(name) => match self.destination(name) {
-                None => unmet.push(UnmetNeed::NoDestination {
-                    destination_name: name.clone(),
-                    cue_track_name: cue_track_name.to_string(),
-                }),
-                Some(found) if needs_channel && found.channel.is_none() => {
-                    unmet.push(UnmetNeed::NoDestinationChannel {
-                        destination_name: name.clone(),
-                    });
-                }
-                Some(_) => {}
-            },
-            CueDestination::VoiceTrack(name) => {
-                let is_voice: bool = song.tracks().iter().any(|track| {
-                    track.name() == name && matches!(track.kind(), TrackKind::Voice { .. })
-                });
-                if !is_voice {
-                    unmet.push(UnmetNeed::CueToUnknownVoice {
-                        track_name: name.clone(),
-                        cue_track_name: cue_track_name.to_string(),
+        match track.kind() {
+            TrackKind::Voice { .. } => unmet.push(UnmetNeed::NoChannel {
+                track_name: track_name.to_string(),
+            }),
+            // A cue track needs a channel only when its line places a
+            // program or controller change; Start, Stop and Continue have
+            // none.
+            TrackKind::CueControl => {
+                if let Some(cue_label) = first_cue_needing_channel(song, track_name) {
+                    unmet.push(UnmetNeed::CueTrackNeedsChannel {
+                        track_name: track_name.to_string(),
+                        cue_label,
                     });
                 }
             }
+            TrackKind::ClockAndTransport => {}
         }
     }
+}
+
+/// The first cue on the lines of `track_name` that sends on a channel, by
+/// its label, if any.
+fn first_cue_needing_channel(song: &Song, track_name: &str) -> Option<String> {
+    song.composed_sections()
+        .iter()
+        .flat_map(Section::lines)
+        .filter(|line: &&Line| line.track_name() == track_name)
+        .flat_map(Line::elements)
+        .find_map(|line_element: &LineElement| match line_element.contents() {
+            Some(ElementContents::Cue(placed)) if placed.send().needs_channel() => {
+                Some(placed.label())
+            }
+            _ => None,
+        })
 }
 
 /// What a song needs that a studio configuration does not give.
@@ -469,16 +410,12 @@ pub enum UnmetNeed {
     NoChannel {
         track_name: String,
     },
-    NoDestination {
-        destination_name: String,
-        cue_track_name: String,
-    },
-    NoDestinationChannel {
-        destination_name: String,
-    },
-    CueToUnknownVoice {
+    /// A cue track whose line places a program or controller change, and
+    /// whose studio entry gives no channel.
+    CueTrackNeedsChannel {
         track_name: String,
-        cue_track_name: String,
+        /// The first such cue, as named on screen.
+        cue_label: String,
     },
 }
 
@@ -495,26 +432,13 @@ impl fmt::Display for UnmetNeed {
                 "the studio gives track \"{track_name}\" no channel. Add channel 1 (or 1 to 16) \
                  after its port"
             ),
-            UnmetNeed::NoDestination {
-                destination_name,
-                cue_track_name,
-            } => write!(
-                f,
-                "cue track \"{cue_track_name}\" sends to \"{destination_name}\", which the studio \
-                 does not list. Add destination \"{destination_name}\" with a port"
-            ),
-            UnmetNeed::NoDestinationChannel { destination_name } => write!(
-                f,
-                "destination \"{destination_name}\" receives notes, controllers or programs, so it \
-                 needs a channel. Add channel 1 (or 1 to 16)"
-            ),
-            UnmetNeed::CueToUnknownVoice {
+            UnmetNeed::CueTrackNeedsChannel {
                 track_name,
-                cue_track_name,
+                cue_label,
             } => write!(
                 f,
-                "cue track \"{cue_track_name}\" sends to the voice track \"{track_name}\", which \
-                 the song does not have. Fix the name"
+                "cue track \"{track_name}\" places \"{cue_label}\", which goes on a channel, and \
+                 the studio gives the track none. Add channel 1 (or 1 to 16) after its port"
             ),
         }
     }
@@ -590,7 +514,6 @@ mod tests {
             "S",
             vec!["Harmony".to_string()],
             vec![output("Keys", "Nowhere", Some(1))],
-            vec![],
         );
         assert!(matches!(result, Err(StudioError::UndeclaredPort { .. })));
     }
@@ -598,7 +521,7 @@ mod tests {
     #[test]
     fn a_repeated_port_or_track_is_refused() {
         assert!(matches!(
-            StudioConfiguration::new("S", vec!["A".into(), "A".into()], vec![], vec![]),
+            StudioConfiguration::new("S", vec!["A".into(), "A".into()], vec![]),
             Err(StudioError::DuplicatePort { .. })
         ));
         assert!(matches!(
@@ -606,7 +529,6 @@ mod tests {
                 "S",
                 vec!["A".into()],
                 vec![output("Keys", "A", Some(1)), output("Keys", "A", Some(2))],
-                vec![]
             ),
             Err(StudioError::DuplicateName { .. })
         ));

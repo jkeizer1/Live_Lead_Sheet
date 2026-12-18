@@ -9,7 +9,7 @@
 //! back as the same configuration.
 
 use player::studio_configuration::{
-    DestinationOutput, MarkVelocities, StudioConfiguration, TrackOutput, VelocityLevels,
+    MarkVelocities, StudioConfiguration, TrackOutput, VelocityLevels,
 };
 use vocabulary::midi_values::{MidiChannel, Velocity};
 use vocabulary::velocity_range::VelocityRange;
@@ -22,7 +22,7 @@ use vocabulary::velocity_range::VelocityRange;
 /// a double quote or a line break in it (a name sits between double quotes,
 /// with no way to escape one); or a timing is not a whole number of
 /// milliseconds, the only form the reader takes. The message names the
-/// track, destination or port.
+/// track or port.
 pub fn write_studio(
     studio: &StudioConfiguration,
     leading_comments: &str,
@@ -39,9 +39,6 @@ pub fn write_studio(
     }
     for track in studio.tracks() {
         sections.push(track_block(track)?);
-    }
-    for destination in studio.destinations() {
-        sections.push(destination_block(destination)?);
     }
     let mut text: String = String::from(leading_comments);
     if !text.is_empty() && !text.ends_with('\n') {
@@ -90,19 +87,6 @@ fn track_block(track: &TrackOutput) -> Result<String, String> {
         }
     }
     Ok(lines.join("\n"))
-}
-
-fn destination_block(destination: &DestinationOutput) -> Result<String, String> {
-    check_name("destination", &destination.destination_name)?;
-    check_name("port", &destination.port_name)?;
-    Ok(format!(
-        "destination \"{}\"\n{}",
-        destination.destination_name,
-        port_line(
-            &destination.port_name,
-            destination.channel.map(MidiChannel::number)
-        )
-    ))
 }
 
 fn port_line(port_name: &str, channel_number: Option<u8>) -> String {
@@ -185,13 +169,7 @@ mod tests {
 
     /// A one-track studio, for the refusals.
     fn studio_with(track: TrackOutput, studio_name: &str) -> StudioConfiguration {
-        StudioConfiguration::new(
-            studio_name,
-            vec![String::from("P")],
-            vec![track],
-            Vec::new(),
-        )
-        .unwrap()
+        StudioConfiguration::new(studio_name, vec![String::from("P")], vec![track]).unwrap()
     }
 
     fn track(name: &str) -> TrackOutput {
@@ -281,7 +259,7 @@ mod tests {
     fn a_studio_with_no_ports_or_tracks_reads_back() {
         // What the settings dialog starts for a song that has no studio.
         let studio: StudioConfiguration =
-            StudioConfiguration::new("New", Vec::new(), Vec::new(), Vec::new()).unwrap();
+            StudioConfiguration::new("New", Vec::new(), Vec::new()).unwrap();
         let written: String = write_studio(&studio, "").unwrap();
         assert_eq!(written, "studio \"New\"\n");
         assert_eq!(read("new.studio", &written), studio);

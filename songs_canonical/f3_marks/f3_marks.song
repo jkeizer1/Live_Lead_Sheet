@@ -3,6 +3,10 @@
 song "F3 marks"
 chord_numeral_standard key_dependent
 
+cue_definitions
+  cue "Go"   start
+  cue "LPF"  cc 74
+
 track "Clock"
   type clock_and_transport
 
@@ -19,8 +23,6 @@ track "Bass"
 
 track "Cues"
   type cue_control
-  cue "Go"        destination "SQ-1"  start
-  cue "Keys hit"  destination track "Keys"  note 36 velocity 100
 
 # Bars: 1 accent, 2 marcato, 3 softer, 4 still softer, 5 staccato, 6 legato, 7 marks together.
 section "Articulations"
@@ -57,11 +59,12 @@ section "Dynamics ramps"
   line "Keys"  | I:q /:q /:q /:q | I:q /:q /:q /:q | I:q /:q /:q /:q | I:q /:q /:q /:q | I:q /:q /:q /:q | I:q /:q /:q /:q | I:q /:q /:q /:q | I:q /:q /:q /:q | I:w |
   line "Keys"  dynamics  | p:w | <:w | f:w | >:w | p:w | pp < ff | ff > pp | mf:h <:h | ff:w |
 
-# Bars: 1 a cue to a device, 2 none, 3 a cue to a device and a cue to the Keys track (drawn above the Keys staff), 4 none.
+# Bars: 1 a defined cue, 2 none, 3 a defined cue with its value and a plain message, 4 and 5 inside |% %| with a cue sent on the first repeat only.
 section "Cues"
   key C major  meter 4/4  tempo 100 beats/min
-  line "Keys"  | I:w | IV:w | V:w | I:w |
-  line "Cues"  | "Go":w | r:w | "Go":h "Keys hit":h | r:w |
+  line "Keys"  | I:w | IV:w | V:w |% I:w | V:w %|
+  line "Bass"  | C2:w | F2:w | G2:w |% C2:w | G2:w %|
+  line "Cues"  | "Go":w | r:w | "LPF" 64:h "program 3":h |% "LPF"("1st repeat only") 30:w | r:w %|
 
 # Bars: 1 plain, 2 a tempo change, 3 holds it, 4 a ramp over two bars, 5 inside the ramp, 6 holds its end.
 section "Tempo marks"

@@ -387,8 +387,9 @@ which have no channel). A cue aimed at a voice track goes to that track's
 own port and channel. For a note cue, the written duration of its element
 is the note's length.
 
-**EFS-4.4 Passes.** A cue in a repeated section can be limited to chosen
-passes, written as in standard notation ("1st time only").
+**EFS-4.4 Passes.** A cue in a repeated section can be limited to only the 
+first pass in a repeated bar in a section, 
+written as in standard notation ("1st repeat only").
 
 **EFS-4.5 Playing from a section.** When playing starts at a section
 (EFS-2.1, EFS-2.8), the program first sends the state in effect there:

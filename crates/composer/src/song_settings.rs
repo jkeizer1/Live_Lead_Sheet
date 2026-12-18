@@ -72,7 +72,7 @@ impl TrackType {
                 ..
             } => TrackType::MonoVoice,
             TrackKind::ClockAndTransport => TrackType::ClockAndTransport,
-            TrackKind::CueControl { .. } => TrackType::CueControl,
+            TrackKind::CueControl => TrackType::CueControl,
         }
     }
 }
@@ -184,8 +184,7 @@ pub fn set_numeral_standard(
     Ok(lines.joined())
 }
 
-/// Renames a track in its block, in every section's line for it, and in
-/// cues that send to it (`destination track "Name"`).
+/// Renames a track in its block and in every section's line for it.
 ///
 /// # Errors
 ///
@@ -216,13 +215,6 @@ pub fn rename_track(
     for index in section_line_starts {
         if let Some(line) = lines.lines.get_mut(index) {
             *line = line.replacen(&old_quoted, &new_quoted, 1);
-        }
-    }
-    let to_old: String = format!("destination track {old_quoted}");
-    let to_new: String = format!("destination track {new_quoted}");
-    for line in &mut lines.lines {
-        if line.trim_start().starts_with("cue ") && line.contains(&to_old) {
-            *line = line.replace(&to_old, &to_new);
         }
     }
     Ok(lines.joined())
@@ -484,23 +476,17 @@ pub fn studio_after(
             .cloned()
             .collect(),
     };
-    StudioConfiguration::new(
-        studio.name(),
-        studio.port_names().to_vec(),
-        tracks,
-        studio.destinations().to_vec(),
-    )
-    .map_err(|error| error.to_string())
+    StudioConfiguration::new(studio.name(), studio.port_names().to_vec(), tracks)
+        .map_err(|error| error.to_string())
 }
 
 /// Whether the song uses a track: a line for it in some section that holds
-/// a note, chord, cue or rhythm element, or a cue that sends to it. Changing
-/// the track's type or deleting it would have to decide what becomes of
-/// that music, which this dialog does not do. A line of only rests is not a
-/// use: every voice track has one in each section where it is silent.
+/// a note, chord, cue or rhythm element. Changing the track's type or
+/// deleting it would have to decide what becomes of that music, which this
+/// dialog does not do. A line of only rests is not a use: every voice track
+/// has one in each section where it is silent.
 #[must_use]
-pub fn track_in_use(song: &vocabulary::song::Song, text: &str, track_name: &str) -> bool {
-    let sent_to: String = format!("destination track \"{track_name}\"");
+pub fn track_in_use(song: &vocabulary::song::Song, track_name: &str) -> bool {
     song.sections().iter().any(|section| {
         section.lines().iter().any(|line| {
             line.track_name() == track_name
@@ -508,9 +494,7 @@ pub fn track_in_use(song: &vocabulary::song::Song, text: &str, track_name: &str)
                     element.element().kind() == vocabulary::rhythm_pattern::ElementKind::Sounding
                 })
         })
-    }) || text
-        .lines()
-        .any(|line| line.trim_start().starts_with("cue ") && line.contains(&sent_to))
+    })
 }
 
 /// The one reason a track in use cannot be changed or removed.
@@ -530,7 +514,7 @@ pub fn type_options(session: &Session, track_index: usize) -> Vec<(TrackType, Re
     };
     let name: &str = track.name();
     let current: TrackType = TrackType::of(track);
-    let in_use: bool = track_in_use(document.song(), document.text(), name);
+    let in_use: bool = track_in_use(document.song(), name);
     TrackType::ALL
         .iter()
         .map(|candidate: &TrackType| {
@@ -785,7 +769,7 @@ fn change_lead(session: &mut Session, track_index: usize) -> Option<()> {
 fn change_notes(session: &mut Session, track_index: usize, notes: TrackNotes) -> Option<()> {
     let name: String = track_name_at(session, track_index)?;
     let document = session.document();
-    if track_in_use(document.song(), document.text(), &name) {
+    if track_in_use(document.song(), &name) {
         session.say(
             crate::session::MessageKind::Problem,
             in_use_reason(&name, "the change of notes"),
@@ -847,7 +831,7 @@ fn delete_refusal(session: &Session, track_index: usize) -> Option<String> {
     let document = session.document();
     let tracks: &[Track] = document.song().tracks();
     let track: &Track = tracks.get(track_index)?;
-    if track_in_use(document.song(), document.text(), track.name()) {
+    if track_in_use(document.song(), track.name()) {
         return Some(in_use_reason(track.name(), "the delete"));
     }
     match track.kind() {
@@ -942,12 +926,11 @@ mod tests {
     }
 
     #[test]
-    fn renaming_a_track_follows_its_lines_and_the_cues_that_send_to_it() {
+    fn renaming_a_track_follows_its_lines() {
         let text: String = rename_track(BASE, &source(), "Keys", "Piano").unwrap();
         let song: Song = reads(&text);
         assert!(song.tracks().iter().any(|t| t.name() == "Piano"));
         assert!(!text.contains("\"Keys\""), "{text}");
-        assert!(text.contains("destination track \"Piano\""));
         assert!(
             song.sections()
                 .iter()

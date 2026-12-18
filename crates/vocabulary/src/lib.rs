@@ -4,6 +4,7 @@
 pub mod bar_meters;
 pub mod beat_grouping;
 pub mod control_track;
+pub mod cue;
 pub mod duration;
 pub mod dynamics;
 pub mod instant;

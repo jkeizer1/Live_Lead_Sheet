@@ -163,6 +163,12 @@ pub fn draw_screen(
         screen_form::draw_dynamics_dialog(&mut canvas, layout.main, layout.unit_pixels, session)?;
         screen_form::draw_line_menu(&mut canvas, layout.main, layout.unit_pixels, session)?;
         screen_form::draw_meter_dialog(&mut canvas, layout.main, layout.unit_pixels, session)?;
+        crate::screen_cue_dialog::draw_cue_dialog(
+            &mut canvas,
+            layout.main,
+            layout.unit_pixels,
+            session,
+        )?;
     }
     let session: Option<&Session> = match content {
         Content::Song(session) => Some(session),

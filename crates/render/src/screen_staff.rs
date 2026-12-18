@@ -1053,6 +1053,21 @@ pub fn draw(
         .collect();
     for (place, (line, bars)) in control_rows.iter().enumerate() {
         let selected: bool = session.selection.line == SelectedLine::Cue(place);
+        if selected {
+            // Raised as a selected voice track is, the section's bars
+            // tinted the same.
+            let height: f32 = CONTROL_ROW_UNITS * unit - 0.3 * unit;
+            canvas.fill(
+                rect(
+                    area.left_x_pixels,
+                    track_top,
+                    area.right_x_pixels - area.left_x_pixels,
+                    height,
+                ),
+                colors::panel_raised(),
+            );
+            tint_section_bars(canvas, track_top, height, colors::section_fill_raised());
+        }
         draw_control_row(
             canvas,
             (line, bars),
@@ -2478,7 +2493,7 @@ struct ControlRowPlace {
 /// A cue line's row in the Section Editor (EFS-5.14): its track's name and
 /// "cues" in the header, and over the first note of each bar in view the
 /// line's bar written for that bar as played. Where the line's bars cannot
-/// be read, the reason in its place. The selected row is raised.
+/// be read, the reason in its place. The caller raises the selected row.
 fn draw_control_row(
     canvas: &mut Canvas<'_>,
     (line, bars): (&CueLine, &Result<Vec<String>, String>),
@@ -2488,18 +2503,6 @@ fn draw_control_row(
     selected: bool,
 ) -> Result<(), RenderError> {
     let unit: f32 = place.unit;
-    let height: f32 = CONTROL_ROW_UNITS * unit;
-    if selected {
-        canvas.fill(
-            rect(
-                place.left_x,
-                place.top_y,
-                place.right_x - place.left_x,
-                height - 0.3 * unit,
-            ),
-            colors::panel_raised(),
-        );
-    }
     let name_color: [f32; 4] = if selected {
         colors::text()
     } else {

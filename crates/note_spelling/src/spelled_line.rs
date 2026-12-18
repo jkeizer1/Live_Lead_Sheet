@@ -20,7 +20,7 @@ pub enum Sound {
     Rest,
     /// One note, or the notes of a chord, lowest first as written.
     Pitches(Vec<Pitch>),
-    /// A cue's name, on a cue control track.
+    /// A cue's name, or its plain message, on a cue control track.
     Cue(String),
 }
 
@@ -199,7 +199,7 @@ fn sound_of(
         Some(ElementContents::ChordWithNotes { chord, notes }) => {
             Ok((Sound::Pitches(notes.clone()), Some(*chord)))
         }
-        Some(ElementContents::Cue(name)) => Ok((Sound::Cue(name.clone()), None)),
+        Some(ElementContents::Cue(placed)) => Ok((Sound::Cue(placed.label()), None)),
         Some(ElementContents::Chord(voiced)) => {
             let place: ChordPlace = place.ok_or(SpellingProblem::ChordWithoutPlace)?;
             let pitches: Vec<Pitch> = sounding_chord(*voiced, place, numeral_standard)

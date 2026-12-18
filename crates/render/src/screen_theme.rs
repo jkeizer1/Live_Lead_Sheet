@@ -66,19 +66,20 @@ pub fn selection_edge() -> [f32; 4] {
     srgb(104, 148, 204)
 }
 
-/// The bars of the selected section, under the music: a dark pale yellow
-/// near the panel's own lightness (panel 32, 35, 41), apart from the blues
-/// of what is selected. Written as the finished colour, not a see-through
-/// wash: a faint pale yellow blended over this blue-grey comes out grey.
+/// The bars of the selected section, under the music: a soft steel blue
+/// exactly the colour of the selected section's block on the form strip
+/// (`selection_fill`), so the two read as one; a yellow over the screen's
+/// blue-greys comes out mustard whatever its shade.
 #[must_use]
 pub fn section_fill() -> [f32; 4] {
-    srgb(46, 43, 27)
+    selection_fill()
 }
 
-/// The same, on the selected track's raised background (40, 44, 52).
+/// The same hue (215.5°) and saturation (33.3 %) a step lighter
+/// (lightness 30 % against 25.9 %), on the selected track or cue line.
 #[must_use]
 pub fn section_fill_raised() -> [f32; 4] {
-    srgb(56, 52, 33)
+    srgb(51, 72, 102)
 }
 
 /// A note derived from a sample source, not composed: the notes' grey

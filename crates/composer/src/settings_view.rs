@@ -187,8 +187,8 @@ pub enum Typing {
     VoiceLayer {
         track_index: usize,
     },
-    /// A studio row's value: the studio's name, a port, a track output
-    /// setting, or a destination.
+    /// A studio row's value: the studio's name, a port, or a track output
+    /// setting.
     Studio(StudioRow),
 }
 
@@ -833,17 +833,10 @@ impl SettingsView {
             StudioRow::Create => SettingsOutcome::Command(SettingsCommand::CreateStudio),
             // The port's name is the row's label; the others show theirs as the value.
             StudioRow::Port(_) => start_typing(self, &view.label),
-            StudioRow::Name | StudioRow::DestinationName(_) => start_typing(self, &view.value),
-            StudioRow::AddPort | StudioRow::AddDestination => start_typing(self, ""),
-            StudioRow::DestinationChannel(_) | StudioRow::Field(_)
-                if matches!(view.row, StudioRow::Field(OutputField::Port)) =>
-            {
-                self.step_port(view.row, track_name)
-            }
-            StudioRow::DestinationChannel(_) | StudioRow::Field(_) => {
-                start_typing(self, &typing_start(&view))
-            }
-            StudioRow::DestinationPort(_) => self.step_port(view.row, track_name),
+            StudioRow::Name => start_typing(self, &view.value),
+            StudioRow::AddPort => start_typing(self, ""),
+            StudioRow::Field(OutputField::Port) => self.step_port(view.row, track_name),
+            StudioRow::Field(_) => start_typing(self, &typing_start(&view)),
             StudioRow::AddOutput => match track_name {
                 Some(track_name) => {
                     SettingsOutcome::Command(SettingsCommand::Studio(StudioEdit::AddOutput {
@@ -855,7 +848,7 @@ impl SettingsView {
         }
     }
 
-    /// Steps a track's or a destination's port to the next port.
+    /// Steps a track's port to the next port.
     fn step_port(&self, row: StudioRow, track_name: Option<String>) -> SettingsOutcome {
         let Some(studio) = &self.studio else {
             return SettingsOutcome::Nothing;
@@ -871,14 +864,6 @@ impl SettingsView {
                 .and_then(|output| next_after(&output.port_name))
                 .map(|port_index| StudioEdit::SetTrackPort {
                     track_name,
-                    port_index,
-                }),
-            (StudioRow::DestinationPort(destination_index), _) => studio
-                .destinations()
-                .get(destination_index)
-                .and_then(|destination| next_after(&destination.port_name))
-                .map(|port_index| StudioEdit::SetDestinationPort {
-                    destination_index,
                     port_index,
                 }),
             _ => None,
@@ -900,28 +885,10 @@ impl SettingsView {
                 port_index,
                 new_name: typed,
             }),
-            StudioRow::AddDestination => Ok(StudioEdit::AddDestination { name: typed }),
-            StudioRow::DestinationName(destination_index) => Ok(StudioEdit::RenameDestination {
-                destination_index,
-                new_name: typed,
-            }),
-            StudioRow::DestinationChannel(destination_index) => if typed.is_empty() {
-                Ok(None)
-            } else {
-                typed
-                    .parse::<u8>()
-                    .map(Some)
-                    .map_err(|_| String::from("A channel is 1 to 16."))
-            }
-            .map(|channel_number| StudioEdit::SetDestinationChannel {
-                destination_index,
-                channel_number,
-            }),
             StudioRow::Field(field) => edit_for_field(&track_name, field, &typed),
             StudioRow::Heading
             | StudioRow::Note
             | StudioRow::Warning
-            | StudioRow::DestinationPort(_)
             | StudioRow::AddOutput
             | StudioRow::Create => Err(String::from("That row is not typed.")),
         };
@@ -938,11 +905,6 @@ impl SettingsView {
     fn studio_removal(&self, row: StudioRow) -> SettingsOutcome {
         let edit: Option<StudioEdit> = match row {
             StudioRow::Port(port_index) => Some(StudioEdit::DeletePort { port_index }),
-            StudioRow::DestinationName(destination_index)
-            | StudioRow::DestinationPort(destination_index)
-            | StudioRow::DestinationChannel(destination_index) => {
-                Some(StudioEdit::DeleteDestination { destination_index })
-            }
             StudioRow::Field(_) => {
                 self.output_track_name()
                     .map(|track_name| StudioEdit::RemoveOutput {
@@ -1034,11 +996,7 @@ impl SettingsView {
 /// Whether a studio row can be removed, and which.
 fn removable(row: StudioRow) -> Option<StudioRow> {
     match row {
-        StudioRow::Port(_)
-        | StudioRow::DestinationName(_)
-        | StudioRow::DestinationPort(_)
-        | StudioRow::DestinationChannel(_)
-        | StudioRow::Field(_) => Some(row),
+        StudioRow::Port(_) | StudioRow::Field(_) => Some(row),
         _ => None,
     }
 }

@@ -1,13 +1,13 @@
-//! The studio file: `studio "Name"`, its `port` declarations, a `track`
-//! block for each song track it serves and a `destination` block for each
-//! cue destination (Song Notation, section 6).
+//! The studio file: `studio "Name"`, its `port` declarations, and a
+//! `track` block for each song track it serves, cue control tracks
+//! included (Song Notation, section 6).
 //!
 //! A file with any mistake does not load, not even partly (EFS-6.3). That
 //! the studio covers a particular song is a separate check
 //! (`StudioConfiguration::unmet_needs`), made when both are loaded.
 
 use player::studio_configuration::{
-    DestinationOutput, MarkVelocities, StudioConfiguration, TrackOutput, VelocityLevels,
+    MarkVelocities, StudioConfiguration, TrackOutput, VelocityLevels,
 };
 use vocabulary::duration::Duration;
 use vocabulary::midi_values::{MidiChannel, Velocity};
@@ -16,15 +16,8 @@ use vocabulary::velocity_range::VelocityRange;
 use crate::parse_error::ParseError;
 use crate::text_line::{Word, keyword_rest, quoted_prefix, without_comment, words};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum BlockKind {
-    Track,
-    Destination,
-}
-
-/// A track or destination block while it is being read.
+/// A track block while it is being read.
 struct OpenBlock {
-    kind: BlockKind,
     name: String,
     line_number: usize,
     port_name: Option<String>,
@@ -48,7 +41,6 @@ struct StudioReader<'a> {
     studio_name: Option<(String, usize)>,
     port_names: Vec<String>,
     tracks: Vec<TrackOutput>,
-    destinations: Vec<DestinationOutput>,
     block: Option<OpenBlock>,
 }
 
@@ -64,7 +56,6 @@ pub fn parse_studio(file_name: &str, text: &str) -> Result<StudioConfiguration, 
         studio_name: None,
         port_names: Vec::new(),
         tracks: Vec::new(),
-        destinations: Vec::new(),
         block: None,
     };
     for (index, raw_line) in text.lines().enumerate() {
@@ -86,17 +77,23 @@ impl StudioReader<'_> {
         let result: Result<(), String> = if let Some(rest) = keyword_rest(line, "studio") {
             self.start_studio(line_number, rest)
         } else if let Some(rest) = keyword_rest(line, "track") {
-            self.start_block(BlockKind::Track, line_number, rest)
-        } else if let Some(rest) = keyword_rest(line, "destination") {
-            self.start_block(BlockKind::Destination, line_number, rest)
+            self.start_block(line_number, rest)
+        } else if keyword_rest(line, "destination").is_some() {
+            // A refused block's own lines are reported as outside a block
+            // until the next one starts; the first message says why.
+            self.finish_block();
+            Err(String::from(
+                "destination blocks are gone. Give each cue track its own block instead: \
+                 track \"Cues\" with its port, and a channel if its cues send program or cc",
+            ))
         } else if let Some(block) = self.block.as_mut() {
             read_settings(block, line)
         } else if let Some(rest) = keyword_rest(line, "port") {
             self.declare_port(rest)
         } else {
             Err(format!(
-                "\"{line}\" is outside a block. Start one with studio \"Name\", port \"Name\", \
-                 track \"Name\" or destination \"Name\""
+                "\"{line}\" is outside a block. Start one with studio \"Name\", port \"Name\" \
+                 or track \"Name\""
             ))
         };
         if let Err(message) = result {
@@ -133,20 +130,14 @@ impl StudioReader<'_> {
         }
     }
 
-    fn start_block(
-        &mut self,
-        kind: BlockKind,
-        line_number: usize,
-        rest: &str,
-    ) -> Result<(), String> {
+    fn start_block(&mut self, line_number: usize, rest: &str) -> Result<(), String> {
         self.finish_block();
         let Some((name, "")) = quoted_prefix(rest) else {
             return Err(String::from(
-                "write the name in quotes, e.g. track \"Keys\" or destination \"SQ-1\"",
+                "write the name in quotes, e.g. track \"Keys\"",
             ));
         };
         self.block = Some(OpenBlock {
-            kind,
             name: name.to_string(),
             line_number,
             port_name: None,
@@ -184,22 +175,9 @@ impl StudioReader<'_> {
             );
             return;
         };
-        match block.kind {
-            BlockKind::Destination => {
-                if let Err(message) = destination_takes_only_port_and_channel(&block) {
-                    self.report(block.line_number, message);
-                    return;
-                }
-                self.destinations.push(DestinationOutput {
-                    destination_name: block.name,
-                    port_name,
-                    channel: block.channel,
-                });
-            }
-            BlockKind::Track => match build_track_output(&block, port_name) {
-                Ok(output) => self.tracks.push(output),
-                Err(message) => self.report(block.line_number, message),
-            },
+        match build_track_output(&block, port_name) {
+            Ok(output) => self.tracks.push(output),
+            Err(message) => self.report(block.line_number, message),
         }
     }
 
@@ -215,7 +193,7 @@ impl StudioReader<'_> {
         if !self.errors.is_empty() {
             return Err(self.errors);
         }
-        match StudioConfiguration::new(&name, self.port_names, self.tracks, self.destinations) {
+        match StudioConfiguration::new(&name, self.port_names, self.tracks) {
             Ok(studio) => Ok(studio),
             Err(error) => {
                 self.errors.push(ParseError::new(
@@ -227,26 +205,6 @@ impl StudioReader<'_> {
             }
         }
     }
-}
-
-fn destination_takes_only_port_and_channel(block: &OpenBlock) -> Result<(), String> {
-    if block.minimum.is_some()
-        || block.still_softer.is_some()
-        || block.softer.is_some()
-        || block.mezzo_forte.is_some()
-        || block.accent.is_some()
-        || block.marcato.is_some()
-        || block.maximum.is_some()
-        || block.octave_offset_octaves.is_some()
-        || block.retrigger_gap.is_some()
-        || block.delay_trigger.is_some()
-    {
-        return Err(format!(
-            "destination \"{}\" takes only a port and a channel",
-            block.name
-        ));
-    }
-    Ok(())
 }
 
 /// The track's output, or what to change in its `velocity` line, naming the
@@ -478,12 +436,7 @@ mod tests {
         assert_eq!(bass.velocity.for_level(AccentLevel::Accent).value(), 115);
         assert!(studio.output_of("Clock").unwrap().channel.is_none());
         assert_eq!(
-            studio
-                .destination("SQ-1")
-                .unwrap()
-                .channel
-                .unwrap()
-                .number(),
+            studio.output_of("Cues").unwrap().channel.unwrap().number(),
             1
         );
     }
@@ -500,6 +453,23 @@ mod tests {
         assert_eq!(errors.len(), 1);
         assert!(errors[0].starts_with("test.studio line 4:"));
         assert!(errors[0].contains("has no port"));
+    }
+
+    #[test]
+    fn a_destination_block_is_refused_with_what_replaced_it() {
+        let errors: Vec<String> = errors_of(include_str!(
+            "../../../songs_canonical/studio_file/destination_block.studio"
+        ));
+        assert!(
+            errors[0].starts_with("test.studio line 7:"),
+            "{}",
+            errors[0]
+        );
+        assert!(
+            errors[0].contains("destination blocks are gone"),
+            "{}",
+            errors[0]
+        );
     }
 
     #[test]

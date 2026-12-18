@@ -95,6 +95,8 @@ impl Session {
     pub fn has_text_field(&self) -> bool {
         self.tempo_mark.is_some()
             || self.section_tempo.is_some()
+            // The cue dialog takes a name, numbers, `.` and E.
+            || self.cue_dialog.is_some()
             || self
                 .entry
                 .as_ref()
@@ -264,7 +266,6 @@ impl Session {
                     set_cue_bar(
                         self.document.text(),
                         self.document.source(),
-                        self.document.song(),
                         (&name, &line, played_bar),
                         &typed,
                     )

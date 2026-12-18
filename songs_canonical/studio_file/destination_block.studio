@@ -1,0 +1,8 @@
+# Canonical test studio (deliberately wrong): crates/song_text/src/studio_file.rs, test `a_destination_block_is_refused_with_what_replaced_it`.
+# A destination block, as the first cue design wrote it. The loader must refuse it: a cue track has its own track block with a port and a channel.
+studio "S"
+
+port "To SQ-1"
+
+destination "SQ-1"
+  port "To SQ-1"  channel 1

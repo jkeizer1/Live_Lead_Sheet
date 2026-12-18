@@ -795,7 +795,7 @@ impl Speller {
                 chord_symbol(*chord, key, self.numeral_standard),
             ),
             (ElementContents::Notes(notes), _) => (notes.clone(), names(notes)),
-            (ElementContents::Cue(name), _) => (Vec::new(), name.clone()),
+            (ElementContents::Cue(placed), _) => (Vec::new(), placed.label()),
             // Chords without a key, levels: no notes, so the spelling is not used.
             (other, _) => (
                 Vec::new(),

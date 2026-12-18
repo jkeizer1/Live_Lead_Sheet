@@ -612,6 +612,9 @@ impl Session {
         if self.line_menu.is_some() {
             return self.line_menu_takes(command);
         }
+        if self.cue_dialog.is_some() {
+            return self.cue_dialog_takes(command);
+        }
         if self.entry.is_some() {
             return self.entry_takes(command);
         }

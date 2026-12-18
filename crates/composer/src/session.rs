@@ -41,6 +41,9 @@ use crate::song_source::{EntryKeyChoice, SongSource};
 use crate::timeline::{EntryView, Timeline};
 
 mod bar_editing;
+mod cue_dialog;
+#[cfg(test)]
+mod cue_dialog_tests;
 mod dynamics_dialog;
 #[cfg(test)]
 mod dynamics_tests;
@@ -62,6 +65,10 @@ mod tempo_mark_tests;
 mod text_entry;
 
 pub use bar_editing::Clip;
+pub use cue_dialog::{
+    CueDialog, CueField, CueFocus, CueMenuItem, CueMessageKind, CueTarget, DEFINITION_ROWS,
+    DefinitionEdit, DefinitionRow, LENGTH_BASES,
+};
 pub use dynamics_dialog::{
     DynamicsDialog, DynamicsRow, DynamicsTarget, MOST_BARS_OVER, level_choices,
 };
@@ -336,6 +343,9 @@ pub enum Command {
     OpenMeter,
     /// A click on a button of the meter dialog.
     MeterClick(MeterRow),
+    /// A click on a menu row, choice, check box or button of the cue
+    /// dialog.
+    CueClick(CueTarget),
     /// The menu of lines the section can take (Ins in F3).
     OpenLineMenu,
     /// The selected line removed from the section, asking first (Delete in
@@ -493,6 +503,8 @@ pub struct Session {
     /// The line Delete asked about, so the next Delete removes it; any
     /// other command forgets it.
     line_delete_asked: Option<CueLine>,
+    /// The cue dialog (Enter on a cue line's bar), while it is open.
+    cue_dialog: Option<CueDialog>,
 }
 
 /// A key in the Section Editor that names what the next key acts on, as
@@ -625,6 +637,7 @@ impl Session {
             dynamics: None,
             meter: None,
             line_menu: None,
+            cue_dialog: None,
             line_delete_asked: None,
         };
         session.cursors[0] = session.first_item_row(LibraryTab::Progressions);
@@ -1084,17 +1097,7 @@ impl Session {
         match command {
             Command::SetMode(mode) => self.set_mode(mode),
             Command::StaffBarWidth(steps) => self.change_staff_bar_width(steps),
-            Command::SwitchPane => {
-                self.pane = match self.pane {
-                    Pane::Main => Pane::Library,
-                    Pane::Library => Pane::Main,
-                };
-                if self.pane == Pane::Library {
-                    self.refresh_preview();
-                } else {
-                    self.drop_preview();
-                }
-            }
+            Command::SwitchPane => self.switch_pane(),
             Command::SetTab(tab) => {
                 self.tab = tab;
                 self.refresh_preview_if_browsing();
@@ -1160,8 +1163,24 @@ impl Session {
             Command::SelectCompositionEntry(entry) => self.show_entry(entry),
             // Only an open field or dynamics dialog takes these; it is asked
             // before this.
-            Command::EntryKey(_) | Command::DynamicsClick(_) | Command::MeterClick(_) => {}
+            Command::EntryKey(_)
+            | Command::DynamicsClick(_)
+            | Command::MeterClick(_)
+            | Command::CueClick(_) => {}
             musical => self.musical(musical),
+        }
+    }
+
+    /// Tab: the keys go to the library pane, or back to the main one.
+    fn switch_pane(&mut self) {
+        self.pane = match self.pane {
+            Pane::Main => Pane::Library,
+            Pane::Library => Pane::Main,
+        };
+        if self.pane == Pane::Library {
+            self.refresh_preview();
+        } else {
+            self.drop_preview();
         }
     }
 
@@ -1351,6 +1370,7 @@ impl Session {
     pub fn type_text(&mut self, typed: &str) {
         if self.type_into_tempo_mark(typed)
             || self.type_into_section_tempo(typed)
+            || self.type_into_cue_dialog(typed)
             || self.type_into_entry(typed)
         {
             return;

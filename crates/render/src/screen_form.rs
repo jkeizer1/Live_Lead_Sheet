@@ -1593,7 +1593,7 @@ fn draw_tempo_mark_buttons(
 /// An F3 dialog's keys hint and, below it, its buttons in a row, the
 /// first the main one, the one with the cursor framed. They are worked by
 /// keys only, so they take no clicks.
-fn draw_hint_and_buttons(
+pub(crate) fn draw_hint_and_buttons(
     canvas: &mut Canvas<'_>,
     hint: &str,
     buttons: &[(&str, bool)],
@@ -1635,7 +1635,19 @@ fn draw_f3_panel(
     title: &str,
     height_units: f32,
 ) -> Result<(ScreenRect, f32, f32), RenderError> {
-    let width: f32 = (64.0 * unit).min(area.right_x_pixels - area.left_x_pixels - 2.0 * unit);
+    draw_f3_panel_of_width(canvas, area, unit, title, (64.0, height_units))
+}
+
+/// An F3 dialog's raised panel, `width_units` wide where the area has room.
+pub(crate) fn draw_f3_panel_of_width(
+    canvas: &mut Canvas<'_>,
+    area: ScreenRect,
+    unit: f32,
+    title: &str,
+    (width_units, height_units): (f32, f32),
+) -> Result<(ScreenRect, f32, f32), RenderError> {
+    let width: f32 =
+        (width_units * unit).min(area.right_x_pixels - area.left_x_pixels - 2.0 * unit);
     let panel: ScreenRect = rect(
         f32::midpoint(area.left_x_pixels, area.right_x_pixels) - width / 2.0,
         area.top_y_pixels + 3.0 * unit,
@@ -2173,7 +2185,7 @@ fn draw_choice_row(
 const TEMPO_MARK_DIALOG_HEIGHT_UNITS: f32 = 23.0;
 
 /// A text field, with its cursor when it has the keyboard.
-fn draw_field(
+pub(crate) fn draw_field(
     canvas: &mut Canvas<'_>,
     box_area: ScreenRect,
     unit: f32,

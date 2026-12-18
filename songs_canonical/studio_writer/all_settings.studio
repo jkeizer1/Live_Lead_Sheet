@@ -1,5 +1,5 @@
 # Canonical test studio (valid): crates/song_text/src/studio_writer.rs, tests `a_file_in_the_writers_form_is_written_back_byte_for_byte` and `what_is_written_reads_back_as_the_same_studio`.
-# Every setting the writer writes, in the writer's own form, so writing it gives the same bytes: a clock track, voice tracks with every setting, a destination.
+# Every setting the writer writes, in the writer's own form, so writing it gives the same bytes: a clock track, voice tracks with every setting, a cue track.
 studio "Jim's studio"
 
 port "Clock"
@@ -21,5 +21,5 @@ track "Bass"
   retrigger_gap 2 ms
   delay_trigger 20 ms
 
-destination "SQ-1"
+track "Cues"
   port "To SQ-1"  channel 1

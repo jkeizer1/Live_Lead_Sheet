@@ -67,7 +67,7 @@ pub fn put_typed_elements(
         FIRST_LAYER,
         typed,
         work.bar_meters[bar_index],
-        note_reading(target),
+        (note_reading(target), target.song.cue_definitions()),
         octave_shift_octaves,
     )?
     .iter()

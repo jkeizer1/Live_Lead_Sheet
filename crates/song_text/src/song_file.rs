@@ -6,16 +6,14 @@
 //! result is the song or all the mistakes found, in line order.
 
 use vocabulary::bar_meters::BarMeters;
+use vocabulary::cue::CueDefinition;
 use vocabulary::key::Key;
-use vocabulary::midi_values::{
-    ControllerNumber, ControllerValue, NoteNumber, ProgramNumber, Velocity,
-};
 use vocabulary::modifier::{Modifier, Modifiers};
 use vocabulary::numeral_standard::NumeralStandard;
 use vocabulary::score_length::ScoreLength;
 use vocabulary::song::{
-    ChordPlace, Clef, CueDefinition, CueDestination, CueMessage, Line, LineRole, Section, Song,
-    SongError, Track, TrackKind, TrackNotes, VoiceKind, VoiceLayerName, VoiceLayerNumber,
+    ChordPlace, Clef, Line, LineRole, Section, Song, SongError, Track, TrackKind, TrackNotes,
+    VoiceKind, VoiceLayerName, VoiceLayerNumber,
 };
 use vocabulary::tempo::{Tempo, TempoError};
 use vocabulary::ticks::TICKS_PER_QUARTER_NOTE;
@@ -23,6 +21,7 @@ use vocabulary::time_signature::{MeterSign, TimeSignature};
 use vocabulary::transposition::Transposition;
 
 use crate::contents_text::{NoteReading, parse_key};
+use crate::cue_text::parse_cue_definition;
 use crate::meter_mark_text::lead_bar_meters;
 use crate::parse_error::ParseError;
 use crate::song_line::{BarsText, build_line};
@@ -40,7 +39,6 @@ struct OpenTrack {
     notes: Option<TrackNotes>,
     clef: Option<Clef>,
     lead: bool,
-    cues: Vec<CueDefinition>,
     voice_layer_names: Vec<VoiceLayerName>,
     /// How many mistakes were reported when the block began; more by its
     /// end means it was reported on and is not checked again.
@@ -346,6 +344,13 @@ struct SongReader<'a> {
     /// also reported.
     failed_track_names: Vec<String>,
     track: Option<OpenTrack>,
+    /// The `cue_definitions` block's cues, in the order written.
+    cue_definitions: Vec<CueDefinition>,
+    /// The line of the `cue_definitions` block, once written; a song has
+    /// one.
+    cue_definitions_line: Option<usize>,
+    /// True while the lines of the `cue_definitions` block are read.
+    in_cue_definitions: bool,
     /// The sections that play, in play order: built from the definitions
     /// when the file has been read, as the composition names them.
     sections: Vec<Section>,
@@ -381,6 +386,9 @@ pub fn parse_song(file_name: &str, text: &str) -> Result<Song, Vec<ParseError>> 
         tracks: Vec::new(),
         failed_track_names: Vec::new(),
         track: None,
+        cue_definitions: Vec::new(),
+        cue_definitions_line: None,
+        in_cue_definitions: false,
         sections: Vec::new(),
         composed_sections: Vec::new(),
         definitions: Vec::new(),
@@ -425,6 +433,8 @@ impl SongReader<'_> {
             self.start_song(line_number, rest)
         } else if let Some(rest) = keyword_rest(line, "chord_numeral_standard") {
             self.read_numeral_standard(rest)
+        } else if let Some(rest) = keyword_rest(line, "cue_definitions") {
+            self.start_cue_definitions(line_number, rest)
         } else if let Some(rest) = keyword_rest(line, "track") {
             self.start_track(line_number, rest)
         } else if let Some(rest) = keyword_rest(line, "section") {
@@ -433,10 +443,12 @@ impl SongReader<'_> {
             self.read_section_line(line_number, line)
         } else if self.track.is_some() {
             self.read_track_line(line_number, line)
+        } else if self.in_cue_definitions {
+            self.read_cue_definition(line)
         } else {
             Err(format!(
-                "\"{line}\" is outside a block. Start one with song \"Name\", track \"Name\" \
-                 or section \"Name\""
+                "\"{line}\" is outside a block. Start one with song \"Name\", cue_definitions, \
+                 track \"Name\" or section \"Name\""
             ))
         };
         if let Err(message) = result {
@@ -482,7 +494,58 @@ impl SongReader<'_> {
         }
     }
 
+    /// `cue_definitions`: the song's cues follow, one `cue` line each, until
+    /// the next block. Written once, before the sections.
+    fn start_cue_definitions(&mut self, line_number: usize, rest: &str) -> Result<(), String> {
+        self.finish_track();
+        self.finish_section();
+        if !rest.is_empty() {
+            return Err(String::from(
+                "write cue_definitions alone on its line, and each cue on a line below it, e.g. \
+                 cue \"LPF\" cc 74",
+            ));
+        }
+        if !self.definitions.is_empty() || self.composition.is_some() {
+            return Err(String::from(
+                "cue_definitions after the first section. Write it before the sections",
+            ));
+        }
+        if let Some(first_line) = self.cue_definitions_line {
+            return Err(format!(
+                "a second cue_definitions block; the first is on line {first_line}. A song has \
+                 one: move these cues into it"
+            ));
+        }
+        self.cue_definitions_line = Some(line_number);
+        self.in_cue_definitions = true;
+        Ok(())
+    }
+
+    /// A line of the `cue_definitions` block: `cue "LPF"  cc 74`.
+    fn read_cue_definition(&mut self, line: &str) -> Result<(), String> {
+        let Some(rest) = keyword_rest(line, "cue") else {
+            return Err(format!(
+                "\"{line}\" is not a cue. In cue_definitions each line is a cue, e.g. \
+                 cue \"LPF\" cc 74"
+            ));
+        };
+        let cue: CueDefinition = parse_cue_definition(rest)?;
+        if self
+            .cue_definitions
+            .iter()
+            .any(|earlier: &CueDefinition| earlier.name() == cue.name())
+        {
+            return Err(format!(
+                "the cue \"{}\" is already defined. Give each cue its own name",
+                cue.name()
+            ));
+        }
+        self.cue_definitions.push(cue);
+        Ok(())
+    }
+
     fn start_track(&mut self, line_number: usize, rest: &str) -> Result<(), String> {
+        self.in_cue_definitions = false;
         self.finish_track();
         self.finish_section();
         if !self.definitions.is_empty() || self.composition.is_some() {
@@ -502,7 +565,6 @@ impl SongReader<'_> {
             notes: None,
             clef: None,
             lead: false,
-            cues: Vec::new(),
             voice_layer_names: Vec::new(),
             errors_at_start: self.errors.len(),
         });
@@ -536,26 +598,19 @@ impl SongReader<'_> {
                 "home_octave no longer exists: the clef sets the octave. Move a passage with +8va \
                  or -8va at the start of a bar, and return with loco",
             ));
-        } else if let Some(rest) = keyword_rest(line, "cue") {
-            let cue: CueDefinition = parse_cue(rest)?;
-            if track
-                .cues
-                .iter()
-                .any(|earlier| earlier.name() == cue.name())
-            {
-                return Err(format!(
-                    "the cue \"{}\" is already defined on this track. Give each cue its own name",
-                    cue.name()
-                ));
-            }
-            track.cues.push(cue);
+        } else if keyword_rest(line, "cue").is_some() {
+            return Err(String::from(
+                "cues are no longer defined in a track. Move this line under cue_definitions, \
+                 before the tracks, and drop its destination: the studio gives the cue track \
+                 its port and channel",
+            ));
         } else if let Some(rest) = keyword_rest(line, "voice_layer") {
             track.voice_layer_names.push(parse_voice_layer_name(rest)?);
         } else {
             let _ = line_number;
             return Err(format!(
-                "\"{line}\" is not understood in a track. Expected type, notes, clef, lead, \
-                 voice_layer or cue"
+                "\"{line}\" is not understood in a track. Expected type, notes, clef, lead or \
+                 voice_layer"
             ));
         }
         Ok(())
@@ -596,6 +651,7 @@ impl SongReader<'_> {
     }
 
     fn start_section(&mut self, line_number: usize, rest: &str) -> Result<(), String> {
+        self.in_cue_definitions = false;
         self.finish_track();
         self.finish_section();
         let Some((name, settings)) = quoted_prefix(rest) else {
@@ -882,6 +938,7 @@ impl SongReader<'_> {
     /// `song_composition`, with the song's starting key, meter and tempo on
     /// the line or the lines below it.
     fn start_composition(&mut self, line_number: usize, rest: &str) -> Result<(), String> {
+        self.in_cue_definitions = false;
         self.finish_track();
         self.finish_section();
         if self.composition.is_some() {
@@ -1353,7 +1410,7 @@ impl SongReader<'_> {
                     LineRole::SampleSource(number.unwrap_or(VoiceLayerNumber::FIRST))
                 }
                 (Some(number), _) => LineRole::VoiceLayer(number),
-                (None, TrackKind::CueControl { .. }) => LineRole::CuePlacement,
+                (None, TrackKind::CueControl) => LineRole::CuePlacement,
                 (None, TrackKind::Voice { .. } | TrackKind::ClockAndTransport) => {
                     LineRole::VoiceLayer(VoiceLayerNumber::FIRST)
                 }
@@ -1367,6 +1424,7 @@ impl SongReader<'_> {
                 &parts,
                 bar_meters.clone(),
                 reading,
+                &self.cue_definitions,
             ) {
                 Ok(line) => lines.push(line.with_chord_place(chord_place)),
                 Err(error) => {
@@ -1418,6 +1476,7 @@ impl SongReader<'_> {
             &name,
             numeral_standard,
             self.tracks,
+            self.cue_definitions,
             (self.sections, self.composed_sections),
         ) {
             Ok(song) => Ok(song),
@@ -1494,9 +1553,7 @@ fn build_track(open: &OpenTrack) -> Result<Track, String> {
         _ if !open.voice_layer_names.is_empty() => return Err(voice_only("voice_layer")),
         _ if open.lead => return Err(voice_only("lead")),
         "clock_and_transport" => TrackKind::ClockAndTransport,
-        "cue_control" => TrackKind::CueControl {
-            cues: open.cues.clone(),
-        },
+        "cue_control" => TrackKind::CueControl,
         "meter_control" => {
             return Err(format!(
                 "track \"{}\": meter_control no longer exists. Write a meter mark at the start of \
@@ -1525,12 +1582,6 @@ fn build_track(open: &OpenTrack) -> Result<Track, String> {
             ));
         }
     };
-    if !open.cues.is_empty() && type_name != "cue_control" {
-        return Err(format!(
-            "track \"{}\" defines cues but is {type_name}. Cues belong on a cue_control track",
-            open.name
-        ));
-    }
     Track::new(&open.name, kind).map_err(|error| error.to_string())
 }
 
@@ -1611,72 +1662,6 @@ fn parse_voice_layer_name(rest: &str) -> Result<VoiceLayerName, String> {
     match quoted_prefix(after_number) {
         Some((name, "")) => VoiceLayerName::new(number, name).map_err(|error| error.to_string()),
         _ => Err(usage()),
-    }
-}
-
-/// `"Start SQ-1"  destination "SQ-1"  start` and the other cue forms.
-fn parse_cue(rest: &str) -> Result<CueDefinition, String> {
-    let all: Vec<Word> = words(rest)?;
-    let usage = || {
-        String::from(
-            "write a cue as: cue \"Name\" destination \"Device\" start, or note 36 velocity 100, \
-             or cc 74 value 64, or program 3 (destination track \"Keys\" sends to a voice track)",
-        )
-    };
-    let [name, keyword, tail @ ..] = all.as_slice() else {
-        return Err(usage());
-    };
-    if !name.quoted || keyword.quoted || keyword.text != "destination" {
-        return Err(usage());
-    }
-    let (destination, message_words): (CueDestination, &[Word]) = match tail {
-        [device, rest @ ..] if device.quoted => (CueDestination::Named(device.text.clone()), rest),
-        [track, voice, rest @ ..] if !track.quoted && track.text == "track" && voice.quoted => {
-            (CueDestination::VoiceTrack(voice.text.clone()), rest)
-        }
-        _ => return Err(usage()),
-    };
-    let message: CueMessage = parse_cue_message(message_words).ok_or_else(usage)??;
-    CueDefinition::new(&name.text, destination, message).map_err(|error| error.to_string())
-}
-
-/// `None` when the words are not a cue message at all; `Some(Err)` when they
-/// are one with a value out of range.
-fn parse_cue_message(message_words: &[Word]) -> Option<Result<CueMessage, String>> {
-    let texts: Vec<&str> = message_words
-        .iter()
-        .map(|word| word.text.as_str())
-        .collect();
-    let number = |text: &str| text.parse::<u8>().ok();
-    match texts.as_slice() {
-        ["start"] => Some(Ok(CueMessage::Start)),
-        ["stop"] => Some(Ok(CueMessage::Stop)),
-        ["continue"] => Some(Ok(CueMessage::Continue)),
-        ["program", program] => Some(
-            number(program)
-                .ok_or_else(|| format!("\"{program}\" is not a program number (0 to 127)"))
-                .and_then(|value| ProgramNumber::new(value).map_err(|e| e.to_string()))
-                .map(|program| CueMessage::ProgramChange { program }),
-        ),
-        ["note", note, "velocity", velocity] => Some(match (number(note), number(velocity)) {
-            (Some(note), Some(velocity)) => NoteNumber::new(note)
-                .and_then(|note| Velocity::new(velocity).map(|velocity| (note, velocity)))
-                .map(|(note, velocity)| CueMessage::Note { note, velocity })
-                .map_err(|e| e.to_string()),
-            _ => Err(String::from(
-                "a note cue is: note 36 velocity 100 (whole numbers)",
-            )),
-        }),
-        ["cc", controller, "value", value] => Some(match (number(controller), number(value)) {
-            (Some(controller), Some(value)) => ControllerNumber::new(controller)
-                .and_then(|controller| ControllerValue::new(value).map(|value| (controller, value)))
-                .map(|(controller, value)| CueMessage::ControlChange { controller, value })
-                .map_err(|e| e.to_string()),
-            _ => Err(String::from(
-                "a controller cue is: cc 74 value 64 (whole numbers)",
-            )),
-        }),
-        _ => None,
     }
 }
 
@@ -2071,6 +2056,106 @@ mod tests {
             "../../../songs_canonical/song_file/cue_not_defined.song"
         ));
         assert!(errors[0].contains("no cue named \"Stop\""), "{}", errors[0]);
+    }
+
+    /// The one message of a song that must not load, checked to name its
+    /// line and say why.
+    fn one_cue_error(text: &str, line: usize, why: &str) {
+        let errors: Vec<String> = errors_of(text);
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        assert!(
+            errors[0].contains(&format!("test.song line {line}:")),
+            "{}",
+            errors[0]
+        );
+        assert!(errors[0].contains(why), "{}", errors[0]);
+    }
+
+    #[test]
+    fn a_cue_whose_definition_gives_no_value_needs_one_at_its_use() {
+        one_cue_error(
+            include_str!("../../../songs_canonical/song_file/cue_value_missing.song"),
+            13,
+            "defined as cc 74 with no value, so the use gives it",
+        );
+    }
+
+    #[test]
+    fn start_stop_and_continue_take_no_value() {
+        one_cue_error(
+            include_str!("../../../songs_canonical/song_file/cue_value_on_transport.song"),
+            13,
+            "\"Start\" sends start, which takes no value here",
+        );
+    }
+
+    #[test]
+    fn a_cue_value_out_of_range_is_refused() {
+        one_cue_error(
+            include_str!("../../../songs_canonical/song_file/cue_value_out_of_range.song"),
+            13,
+            "controller value 130 is out of range",
+        );
+    }
+
+    #[test]
+    fn a_program_given_in_the_definition_takes_no_value_at_its_use() {
+        one_cue_error(
+            include_str!("../../../songs_canonical/song_file/cue_program_given_twice.song"),
+            13,
+            "gives its program in its definition (program 3)",
+        );
+    }
+
+    #[test]
+    fn a_plain_message_without_its_value_is_refused() {
+        one_cue_error(
+            include_str!("../../../songs_canonical/song_file/cue_plain_incomplete.song"),
+            11,
+            "\"cc 74\" is not complete",
+        );
+    }
+
+    #[test]
+    fn a_cue_may_not_take_a_message_as_its_name() {
+        // The plain message on the line reads, so the definition is the one
+        // mistake.
+        one_cue_error(
+            include_str!("../../../songs_canonical/song_file/cue_named_as_message.song"),
+            6,
+            "\"start\" is a message, not a name",
+        );
+    }
+
+    #[test]
+    fn a_cue_name_defined_twice_is_refused() {
+        one_cue_error(
+            include_str!("../../../songs_canonical/song_file/cue_defined_twice.song"),
+            7,
+            "the cue \"LPF\" is already defined",
+        );
+    }
+
+    #[test]
+    fn a_cue_defined_in_a_track_block_is_refused() {
+        let errors: Vec<String> = errors_of(include_str!(
+            "../../../songs_canonical/song_file/cue_in_track_block.song"
+        ));
+        assert!(errors[0].contains("test.song line 9:"), "{}", errors[0]);
+        assert!(
+            errors[0].contains("Move this line under cue_definitions"),
+            "{}",
+            errors[0]
+        );
+    }
+
+    #[test]
+    fn first_repeat_only_belongs_inside_repeat_signs() {
+        one_cue_error(
+            include_str!("../../../songs_canonical/song_file/cue_first_repeat_outside_repeat.song"),
+            13,
+            "is written in a bar outside repeat signs",
+        );
     }
 
     /// (name, repeat count, tempo in milli-quarters/min) of each section that plays.

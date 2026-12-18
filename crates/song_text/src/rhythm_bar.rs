@@ -1741,7 +1741,15 @@ fn parse_song_contents(cursor: &mut Cursor, element_text: &str) -> Result<Writte
             cursor.next();
             Ok(WrittenContents::Same)
         }
-        Some('"') => Ok(WrittenContents::Text(take_quoted(cursor)?)),
+        Some('"') => {
+            // A cue's name, then what may follow it before the colon:
+            // `("1st repeat only")` and its values (`"LPF" 30:q`).
+            let mut text: String = take_quoted(cursor)?;
+            let tail_end: usize = cursor.cue_tail_end(cursor.position);
+            text.extend(&cursor.characters[cursor.position..tail_end]);
+            cursor.position = tail_end;
+            Ok(WrittenContents::Text(text))
+        }
         Some('[') => Ok(WrittenContents::Text(take_bracketed(cursor)?)),
         Some(letter) if "ABCDEFG".contains(letter) => {
             let mut text: String = String::new();
@@ -2045,14 +2053,63 @@ impl Cursor {
         self.characters.get(self.position + 1).copied()
     }
 
+    /// Where what follows a cue's name ends, from `from` just after its
+    /// closing quote: `("1st repeat only")` written right after the name,
+    /// then each value after a space (`"cc" 74 64`). `from` itself when
+    /// nothing follows.
+    fn cue_tail_end(&self, from: usize) -> usize {
+        let mut end: usize = from;
+        if self.characters.get(end) == Some(&'(') {
+            let mut inside_quotes: bool = false;
+            let closing: Option<usize> =
+                (end + 1..self.characters.len()).find(|&at: &usize| match self.characters[at] {
+                    '"' => {
+                        inside_quotes = !inside_quotes;
+                        false
+                    }
+                    ')' => !inside_quotes,
+                    _ => false,
+                });
+            match closing {
+                Some(at) => end = at + 1,
+                // Left for the element to refuse at the `(`.
+                None => return end,
+            }
+        }
+        loop {
+            let mut next: usize = end;
+            while self
+                .characters
+                .get(next)
+                .is_some_and(|c: &char| c.is_whitespace())
+            {
+                next += 1;
+            }
+            if next == end || !self.characters.get(next).is_some_and(char::is_ascii_digit) {
+                return end;
+            }
+            end = next;
+            while self.characters.get(end).is_some_and(char::is_ascii_digit) {
+                end += 1;
+            }
+        }
+    }
+
     /// The element starting here, as written, for messages: up to the next
-    /// space or `)`, keeping quoted names and brackets whole. Nothing is
-    /// consumed.
+    /// space or `)`, keeping quoted names and brackets whole, and a cue's
+    /// name with what follows it. Nothing is consumed.
     fn element_text(&self) -> String {
-        let mut text: String = String::new();
+        let mut start: usize = self.position;
+        if self.characters.get(start) == Some(&'"')
+            && let Some(closing) =
+                (start + 1..self.characters.len()).find(|&at: &usize| self.characters[at] == '"')
+        {
+            start = self.cue_tail_end(closing + 1);
+        }
+        let mut text: String = self.characters[self.position..start].iter().collect();
         let mut inside_quotes: bool = false;
         let mut inside_brackets: bool = false;
-        for character in &self.characters[self.position..] {
+        for character in &self.characters[start..] {
             match character {
                 '"' => inside_quotes = !inside_quotes,
                 '[' if !inside_quotes => inside_brackets = true,

@@ -14,6 +14,7 @@ pub mod chord_moves;
 pub mod chord_symbol;
 pub mod composed_bars;
 pub mod composition_edits;
+pub mod cue_edit;
 pub mod differing_repeat_signs;
 pub mod dynamics_edit;
 pub mod edits;

@@ -188,7 +188,7 @@ fn r_and_e_edit_a_bar_of_the_cue_line() {
     });
     session.handle(Command::Up);
     assert_eq!(session.selection.line, SelectedLine::Cue(0));
-    // R: the rest becomes the track's first cue, and back.
+    // R: the rest becomes the song's first defined cue, and back.
     session.handle(Command::ToggleRest);
     assert!(
         text(&session).contains("line \"Cues\"  | \"Start SQ-1\":w | \"Start SQ-1\":w |"),
@@ -198,8 +198,8 @@ fn r_and_e_edit_a_bar_of_the_cue_line() {
     );
     session.handle(Command::ToggleRest);
     assert!(text(&session).contains("line \"Cues\"  | \"Start SQ-1\":w | r:w |"));
-    // E: the bar typed, a controller cue named by its message, which is
-    // declared on the track with the destination of its first cue.
+    // E: the bar typed, a plain controller message, which needs no
+    // definition.
     session.handle(Command::EditAsText);
     for _ in 0.."r:w".len() {
         session.handle(Command::EntryKey(EntryKey::Backspace));
@@ -213,7 +213,9 @@ fn r_and_e_edit_a_bar_of_the_cue_line() {
         text(&session)
     );
     assert!(
-        text(&session).contains("  cue \"cc 74 value 64\"  destination \"SQ-1\"  cc 74 value 64\n")
+        !text(&session).contains("cue \"cc 74"),
+        "{}",
+        text(&session)
     );
     assert!(session.text_entry().is_none());
     // A name that is neither declared nor a message is refused; the field

@@ -12,7 +12,7 @@ use crate::strip_layout::{ScreenRect, TEXT_CAP_HEIGHT_EMS};
 use composer::arrange_editor::ArrangeTarget;
 use composer::library::LibraryTab;
 use composer::repair::RepairTarget;
-use composer::session::{DynamicsTarget, MeterRow, Mode};
+use composer::session::{CueTarget, DynamicsTarget, MeterRow, Mode};
 use composer::shell::ShellTarget;
 
 /// What a click on a region asks for. The app turns it into a command.
@@ -47,6 +47,8 @@ pub enum HitTarget {
     Dynamics(DynamicsTarget),
     /// A button of F3's meter dialog (B M).
     Meter(MeterRow),
+    /// A menu row, choice, check box or button of F3's cue dialog.
+    Cue(CueTarget),
     /// The menu bar, a menu's items, or a dialog.
     Shell(ShellTarget),
     /// The repair screen's list and buttons.

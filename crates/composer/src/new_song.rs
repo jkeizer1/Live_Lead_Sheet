@@ -74,13 +74,9 @@ pub fn new_song_files(name: &str) -> Result<NewSongFiles, String> {
          \x20 key C major  meter 4/4  tempo 120 beats/min\n\
          \x20 line \"Keys\"  | r:w |\n"
     );
-    let studio: StudioConfiguration = StudioConfiguration::new(
-        &format!("{name} studio"),
-        Vec::new(),
-        Vec::new(),
-        Vec::new(),
-    )
-    .map_err(|problem| format!("Cannot start the studio: {problem}"))?;
+    let studio: StudioConfiguration =
+        StudioConfiguration::new(&format!("{name} studio"), Vec::new(), Vec::new())
+            .map_err(|problem| format!("Cannot start the studio: {problem}"))?;
     let studio_text: String = write_studio(
         &studio,
         &format!(

@@ -412,6 +412,14 @@ fn run() -> Result<(), String> {
                 }
                 None
             }
+            other if other.starts_with("up=") => {
+                for _ in 0..number(other, "up=")? {
+                    session.handle(Command::Up);
+                }
+                None
+            }
+            // Ins: in F3 the line menu; in the cue dialog's menu, a new cue.
+            "ins" => Some(Command::OpenLineMenu),
             other if other.starts_with("right=") => {
                 for _ in 0..number(other, "right=")? {
                     session.handle(Command::Right);

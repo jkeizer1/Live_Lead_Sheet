@@ -11,6 +11,7 @@ pub mod line_instance;
 pub mod line_pipeline;
 pub mod renderer;
 pub mod screen;
+pub mod screen_cue_dialog;
 pub mod screen_form;
 pub mod screen_harmony;
 pub mod screen_library;

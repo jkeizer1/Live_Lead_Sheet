@@ -35,7 +35,7 @@ impl Session {
     }
 
     /// The name of the section the Section Editor shows.
-    fn shown_section_name(&self) -> Option<String> {
+    pub(super) fn shown_section_name(&self) -> Option<String> {
         self.selected_section()
             .map(|section| section.name().to_string())
     }
@@ -136,6 +136,13 @@ impl Session {
         match command {
             Command::OpenLineMenu => self.open_line_menu(),
             Command::DeleteLine => self.delete_line(),
+            // Enter on a cue line's bar: the cue dialog.
+            Command::Commit
+                if self.mode == Mode::SectionEditor && self.selected_cue_line().is_some() =>
+            {
+                self.line_delete_asked = None;
+                self.open_cue_dialog();
+            }
             _ => {
                 self.line_delete_asked = None;
                 return false;
@@ -173,7 +180,7 @@ impl Session {
                 .song()
                 .tracks()
                 .iter()
-                .any(|track| matches!(track.kind(), TrackKind::CueControl { .. }));
+                .any(|track| matches!(track.kind(), TrackKind::CueControl));
             let why: String = if has_cue_track {
                 format!("\"{section_name}\" has every line it can take. Nothing to insert.")
             } else {
