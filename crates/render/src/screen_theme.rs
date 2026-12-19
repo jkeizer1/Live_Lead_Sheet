@@ -55,7 +55,10 @@ pub fn text_faint() -> [f32; 4] {
     srgb(102, 108, 120)
 }
 
-/// The selection: a soft blue fill and a brighter edge.
+/// The selection on a small item (a list row, a chip, a note, the
+/// section's block on the form strip): a soft blue fill, with a brighter
+/// edge (`selection_edge`). A large area takes the darker `section_fill`
+/// instead, so it does not pull the eye away from the music.
 #[must_use]
 pub fn selection_fill() -> [f32; 4] {
     srgb(44, 62, 88)
@@ -66,20 +69,23 @@ pub fn selection_edge() -> [f32; 4] {
     srgb(104, 148, 204)
 }
 
-/// The bars of the selected section, under the music: a soft steel blue
-/// exactly the colour of the selected section's block on the form strip
-/// (`selection_fill`), so the two read as one; a yellow over the screen's
-/// blue-greys comes out mustard whatever its shade.
+/// The bars of the selected section, under the music on the tracks that
+/// are not selected: a dark warm grey (relative luminance about 0.015),
+/// darker than the panels (about 0.025), so the large tinted area stays
+/// quiet. Not `selection_fill`: a fill bright enough to mark a small item
+/// distracts when it covers a whole section.
 #[must_use]
 pub fn section_fill() -> [f32; 4] {
-    selection_fill()
+    srgb(34, 32, 28)
 }
 
-/// The same hue (215.5°) and saturation (33.3 %) a step lighter
-/// (lightness 30 % against 25.9 %), on the selected track or cue line.
+/// The bars of the selected section on the selected track or cue line:
+/// a dark navy (relative luminance about 0.019), a little brighter than
+/// `section_fill` and blue against its warm grey, so the selected track
+/// stands out within the section.
 #[must_use]
 pub fn section_fill_raised() -> [f32; 4] {
-    srgb(51, 72, 102)
+    srgb(29, 37, 59)
 }
 
 /// A note derived from a sample source, not composed: the notes' grey
