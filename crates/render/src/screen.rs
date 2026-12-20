@@ -754,13 +754,13 @@ pub fn help_lines(session: &Session) -> (String, String) {
     } else {
         match session.mode {
             Mode::ArrangeSongSections => {
-                "F1:  Up/Down row   Left/Right cell   Enter edit   K key   T tempo   S settings   + - plays, tempo   Del clear   Alt+Up/Down move   N new section   E add entry   \" copy   M leave out"
+                "F1:  Up/Down row   Left/Right cell   Enter edit   K key   T tempo   S settings   + - plays, tempo   Del clear   Shift+Del delete   Alt+Up/Down move   N new section   E add entry   \" copy"
             }
             Mode::ComposeSections => {
                 "F2:  Left/Right bar   Up/Down line   K key by semitone   F key by fifth   T tempo   (Shift: down)   C coupled/sampled"
             }
             Mode::SectionEditor => {
-                "F3:  Left/Right note   Ctrl+Left/Right bar   Shift select   1 2 4 8 6 3 length   . dots   D delete   R rest   > < ' _ ~ marks   E text   B bars   S section   K key   T tempo   Shift/Ctrl/Alt+Up/Down pitch"
+                "F3:  Left/Right note   Ctrl+Left/Right bar   Shift select   1 2 4 8 6 3 length   . dots   D delete   R rest   > < ' _ ~ marks   E text   B bars   S section   K key   T tempo   M mute   Home/End line   Shift/Ctrl/Alt+Up/Down pitch"
             }
             Mode::SongHarmony => {
                 "F4:  Left/Right bar   Up/Down entry   Shift+Left/Right range   Ctrl+Up/Down chords by step   Shift+Up/Down by semitone   Tab progressions"

@@ -1,0 +1,201 @@
+# VolcasDec19: a new song. Song settings (F6) manages its tracks and its studio.
+song "VolcasDec19"
+chord_numeral_standard key_dependent
+
+cue_definitions
+  cue "LVL"  cc 7
+  cue "SPD"  cc 43
+  cue "VolcFMCC"  cc 41 value 32
+
+track "Clock"
+  type clock_and_transport
+
+track "VS_CC_Track_1"
+  type cue_control
+
+track "VS_CC_Track_7"
+  type cue_control
+
+track "VolcaFM"
+  type poly_voice
+  notes pitched
+  clef treble
+  lead
+
+track "VolcaFM_CC"
+  type cue_control
+
+track "VSample_Track1"
+  type mono_voice
+  notes midi_note
+  clef percussion
+
+track "VSample_Track2"
+  type mono_voice
+  notes midi_note
+  clef percussion
+
+track "VSample_Track3"
+  type mono_voice
+  notes midi_note
+  clef percussion
+
+track "VSample_Track4"
+  type mono_voice
+  notes midi_note
+  clef percussion
+
+track "VSample_Track5"
+  type mono_voice
+  notes midi_note
+  clef percussion
+
+track "VSample_Track6"
+  type mono_voice
+  notes midi_note
+  clef percussion
+
+track "VSample_Track7"
+  type mono_voice
+  notes midi_note
+  clef percussion
+
+track "VSample_Track8"
+  type mono_voice
+  notes midi_note
+  clef percussion
+
+track "VSample_Track9"
+  type mono_voice
+  notes midi_note
+  clef percussion
+
+track "VSample_Track10"
+  type mono_voice
+  notes midi_note
+  clef percussion
+
+song_composition
+  key C major  meter 4/4  tempo 200 beats/min
+  "Intro"
+  "S1"
+  tempo 190 beats/min
+  "Transition 3/8"  repeat 2
+  "S4"  key G major
+  "S5"  repeat 0  key G major
+  "S6"  repeat 2
+  "S3"  repeat 2
+  "S4"
+  "Transition 3/8"  repeat 2
+  "S5"
+  "Transition 3/8"  repeat 2
+  "S6"
+  "Intro"
+song_composition_close
+
+section "Intro"
+  key C major  meter 4/4  tempo 200 beats/min
+  line "VolcaFM"  | r:w | r:w | r:w |
+  line "VSample_Track1"  | B4:q> r:q B4:h> | B4:q B4:q B4:h | r:q r:q r:q r:q |
+  line "VSample_Track1"  dynamics  | r:w | p:w | r:w |
+  line "VSample_Track2"  | r:q B4:q r:h | r:q r:q B4:q B4:q | B4:sx B4:sx B4:sx B4:sx r:q r:h |
+  line "VSample_Track3"  | r:q r:q B4:q r:q | r:w | r:w |
+  line "VSample_Track4"  | r:q r:q r:q B4:q | r:h B4:q r:e B4:e | B4:q r:q r:h |
+  line "VSample_Track5"  | r:w | B4:q r:q r:h | B4:q r:q B4:q r:q |
+  line "VSample_Track6"  | B4:q r:q r:q r:q | B4:q r:q r:q r:q | B4:q r:q r:e B4:e r:e r:e |
+  line "VSample_Track7"  | r:w | r:q r:q B4:q r:q | r:w |
+  line "VSample_Track8"  | r:w | r:q r:q r:q B4:q | r:w |
+  line "VSample_Track9"  | r:w | r:w | B4:q r:q r:q B4:q |
+  line "VSample_Track10"  | B4:q B4:q B4:q B4:q | B4:q B4:q B4:q B4:q | B4:q B4:q B4:q B4:q |
+
+section "S1"
+  meter 4/4  key C major
+  line "VolcaFM"  | r:w |
+  line "VSample_Track1"  | r:w |
+  line "VSample_Track1"  dynamics  | pp:w |
+  line "VSample_Track2"  | r:w |
+  line "VSample_Track3"  | r:w |
+  line "VSample_Track4"  | r:w |
+  line "VSample_Track5"  | r:w |
+  line "VSample_Track6"  | r:w |
+  line "VSample_Track7"  | r:w |
+  line "VSample_Track8"  | r:w |
+  line "VSample_Track9"  | B4:w |
+  line "VSample_Track10"  | r:w |
+
+section "S3"
+  meter 4/4  key C major  tempo 120 beats/min
+  line "VolcaFM"  | r:w | r:w |
+  line "VSample_Track1"  | B4:q B4:q B4:q B4:q | % |
+  line "VSample_Track2"  | r:w | r:w |
+  line "VSample_Track3"  | r:w | r:w |
+  line "VSample_Track4"  | r:w | r:w |
+  line "VSample_Track5"  | r:w | r:w |
+  line "VSample_Track6"  | r:w | r:w |
+  line "VSample_Track7"  | r:w | r:w |
+  line "VSample_Track8"  | r:w | r:w |
+  line "VSample_Track9"  | r:w | r:w |
+  line "VSample_Track10"  | r:w | r:w |
+  line "VS_CC_Track_1"  | "LVL" 127:q "LVL"  64:q "LVL" 50:q "LVL" 75:q | r:e "LVL" 127:q r:e "LVL" 40:q r:q |
+
+section "S4"
+  meter 3/4  key G major  tempo 140 beats/min
+  line "VolcaFM"  | loco I[1stInversion -P8]:h. | V:h. | I[drop2 -P8]:h. | iii7[2ndInversion]:q vi7[2ndInversion]:q iii:q | IV[drop2]:h. | V[1stInversion]:h r:q | vi:h. |
+  line "VolcaFM"  dynamics  | r:h. | r:h. | r:h. | r:h. | r:h. | r:h. | r:h. |
+  line "VSample_Track1"  | r:q trp(B4:e B4:e B4:e) r:e r:e | % | % | % | % | % | % |
+  line "VSample_Track2"  | r:q r:q B4:q | % | % | % | % | % | % |
+  line "VSample_Track3"  | r:q r:q B4:q | % | % | % | % | r:h. | r:q r:q B4:q |
+  line "VSample_Track4"  | r:e r:e r:e r:e r:e r:e | % | % | % | % | % | r:h. |
+  line "VSample_Track5"  | B4:q B4:q B4:q | B4:q B4:q B4:q | B4:q B4:q B4:q | B4:q B4:q B4:q | B4:q B4:q B4:q | B4:q B4:q B4:q | % |
+  line "VSample_Track6"  | r:e B4:e r:q r:e B4:e | % | % | % | % | B4:e B4:e B4:q r:e B4:e | r:h. |
+  line "VSample_Track7"  | r:h. | r:h. | B4:h. | r:h. | r:h. | B4:h. | B4:h. |
+  line "VSample_Track8"  | r:h. | r:h. | r:h. | r:h. | r:h. | r:h. | r:h. |
+  line "VSample_Track9"  | r:h. | r:h. | r:h. | r:h. | r:h. | r:h. | r:h. |
+  line "VSample_Track10"  | B4:q B4:q r:q | r:q B4:q r:q | r:q r:q r:e B4:e | r:h. | r:h. | r:h. | B4:q r:q B4:q |
+  line "VS_CC_Track_1"  | "SPD" 100:q r:q r:q | "SPD" 75:q r:q r:q | "SPD" 45:q r:q r:q | "LVL" 64:q r:q r:q | r:h. | "SPD" 65:q r:q r:q | r:h. |
+  line "VolcaFM_CC"  | "VolcFMCC" 90:q r:q r:q | "VolcFMCC" 64:q r:q r:q | "VolcFMCC" 64:q r:q r:q | "VolcFMCC" 80:q r:q r:q | "VolcFMCC" 90:q r:q r:q | "VolcFMCC" 100:q r:q r:q | r:h. |
+  line "VS_CC_Track_7"  | "LVL" 120:q r:q r:q | r:h. | "SPD" 70:q r:q r:q | r:h. | r:h. | "SPD" 75:q r:q r:q | "SPD" 55:q r:q r:q |
+
+section "S5"
+  meter 3/4  tempo 120 beats/min
+  key G major
+  line "VolcaFM"  | -8va I:h -8va I[2ndInversion]:e vii°[2ndInversion]:e loco | loco V:h. | V:e r:e r:q -8va iii[2ndInversion]:e vii°[2ndInversion]:e loco | loco I:h. |
+  line "VSample_Track1"  | B4:q. r:e B4:q | B4:e B4:q B4:e B4:e B4:e | B4:q. r:e B4:q | B4:e B4:q r:e B4:e r:e |
+  line "VSample_Track2"  | B4:h. | r:h. | r:h. | r:h. |
+  line "VSample_Track3"  | B4:q B4:q r:q | B4:q B4:q r:q | B4:q B4:q B4:q | B4:q r:q r:q |
+  line "VSample_Track4"  | r:h. | r:h. | r:h. | r:h. |
+  line "VSample_Track5"  | r:h. | r:h. | r:h. | r:h. |
+  line "VSample_Track6"  | r:h. | r:h. | r:h. | r:h. |
+  line "VSample_Track7"  | r:h. | r:h. | r:h. | B4:h. |
+  line "VSample_Track8"  | r:h. | r:h. | r:h. | r:h. |
+  line "VSample_Track9"  | r:h. | r:h. | r:h. | r:h. |
+  line "VSample_Track10"  | r:h. | r:h. | r:h. | r:h. |
+  line "VS_CC_Track_7"  | r:h. | r:h. | r:h. | "SPD" 45:q r:q r:q |
+
+section "S6"
+  meter 3/4  key G major  tempo 120 beats/min
+  line "VolcaFM"  | -8va I:h. |
+  line "VSample_Track1"  | B4:h. |
+  line "VSample_Track2"  | r:h. |
+  line "VSample_Track3"  | r:h. |
+  line "VSample_Track4"  | r:h. |
+  line "VSample_Track5"  | r:h. |
+  line "VSample_Track6"  | B4:e B4:e B4:e r:e B4:e B4:e |
+  line "VSample_Track7"  | r:h. |
+  line "VSample_Track8"  | r:h. |
+  line "VSample_Track9"  | r:h. |
+  line "VSample_Track10"  | r:h. |
+
+section "Transition 3/8"
+  meter 3/4  key G major
+  line "VolcaFM"  | r:h. |
+  line "VSample_Track1"  | r:h. |
+  line "VSample_Track2"  | r:h. |
+  line "VSample_Track3"  | r:h. |
+  line "VSample_Track4"  | r:h. |
+  line "VSample_Track5"  | r:h. |
+  line "VSample_Track6"  | r:h. |
+  line "VSample_Track7"  | r:h. |
+  line "VSample_Track8"  | r:h. |
+  line "VSample_Track9"  | r:h. |
+  line "VSample_Track10"  | B4:q B4:q r:q |

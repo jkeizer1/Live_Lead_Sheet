@@ -4,6 +4,7 @@
 //! ALSA, so a test is exact and runs at once.
 
 use std::cell::{Cell, RefCell};
+use std::collections::BTreeSet;
 use std::sync::mpsc::Sender;
 
 use alsa_output::sequencer_output::{FlushOutcome, TOUCHING_NOTE_OFF_LEAD};
@@ -11,7 +12,7 @@ use vocabulary::duration::Duration;
 use vocabulary::instant::Instant;
 
 use crate::event_output::EventOutput;
-use crate::play_request::{PlayRequest, Request};
+use crate::play_request::{ChangedEvents, PlayRequest, Request};
 
 /// How far the simulated clock moves each time the loop waits (the real
 /// output sleeps 5 ms).
@@ -89,6 +90,8 @@ pub(crate) enum SentNow {
 pub(crate) enum ScriptedCommand {
     Stop,
     Play(Box<PlayRequest>),
+    SetMuted(BTreeSet<String>),
+    ReplaceEvents(Box<ChangedEvents>),
 }
 
 pub(crate) struct RecordingOutput {
@@ -210,6 +213,8 @@ impl EventOutput for RecordingOutput {
                 let request: Request = match command {
                     ScriptedCommand::Stop => Request::Stop,
                     ScriptedCommand::Play(play) => Request::Play(play),
+                    ScriptedCommand::SetMuted(track_names) => Request::SetMuted(track_names),
+                    ScriptedCommand::ReplaceEvents(changed) => Request::ReplaceEvents(changed),
                 };
                 // The loop's own receiver is alive while it waits.
                 let _ = self.commands.send(request);

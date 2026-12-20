@@ -205,8 +205,11 @@ fn repair_line_words(problem: &Problem) -> String {
 }
 
 /// The key as the shell reads it, while a menu or dialog is open.
-fn shell_key(code: KeyCode, control: bool) -> Option<ShellKey> {
+fn shell_key(code: KeyCode, control: bool, shift: bool) -> Option<ShellKey> {
     match code {
+        // Shift+Delete deletes an object, as everywhere; Delete alone edits
+        // text.
+        KeyCode::Delete if shift => Some(ShellKey::DeleteObject),
         // Ctrl+Up and Ctrl+Down move a track in the song settings.
         KeyCode::ArrowUp if control => Some(ShellKey::MoveUp),
         KeyCode::ArrowDown if control => Some(ShellKey::MoveDown),
@@ -339,8 +342,9 @@ impl OpenWindow {
                 | KeyCode::ArrowRight
                 | KeyCode::Home
                 | KeyCode::End => {
+                    // In a text field Shift+Delete edits the text too.
                     let request: Option<ShellRequest> =
-                        shell_key(code, self.modifiers.control_key())
+                        shell_key(code, self.modifiers.control_key(), false)
                             .and_then(|key| self.shell.handle_key(key));
                     self.carry_out(request)
                 }
@@ -356,7 +360,11 @@ impl OpenWindow {
         }
         if self.shell.wants_keys() {
             // A menu or dialog is open: it takes every key.
-            return match shell_key(code, self.modifiers.control_key()) {
+            return match shell_key(
+                code,
+                self.modifiers.control_key(),
+                self.modifiers.shift_key(),
+            ) {
                 Some(key) => {
                     let request: Option<ShellRequest> = self.shell.handle_key(key);
                     self.carry_out(request)
@@ -784,7 +792,9 @@ impl OpenWindow {
             }
             KeyCode::KeyI if !control => repair.begin_insert(),
             KeyCode::KeyT if control => self.ask_to_toss_all(),
-            KeyCode::KeyT | KeyCode::Delete => repair.toss_selected(),
+            // Shift+Delete deletes an object, as everywhere: here the line.
+            KeyCode::Delete if self.modifiers.shift_key() => repair.toss_selected(),
+            KeyCode::KeyT => repair.toss_selected(),
             KeyCode::KeyZ if control => repair.undo(),
             KeyCode::KeyS if control => self.save_repair(),
             _ => {
@@ -1172,6 +1182,13 @@ impl OpenWindow {
         self.renderer
             .draw_frame(&frame)
             .map_err(|e| e.to_string())?;
+        // The staff view settles its scroll as it draws; the next frame
+        // scrolls from there.
+        if let (Some(first_scrolled_track), Some(workspace)) =
+            (frame.staff_first_scrolled_track, self.workspace.as_mut())
+        {
+            workspace.session.staff_first_scrolled_track = first_scrolled_track;
+        }
         self.last_frame_hits = Some(frame);
         Ok(())
     }

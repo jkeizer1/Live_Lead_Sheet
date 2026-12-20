@@ -91,6 +91,10 @@ pub struct Frame {
     pub top_glyphs: Vec<GlyphInstance>,
     /// Later regions lie on top of earlier ones.
     pub hits: Vec<Hit>,
+    /// The staff view's first track in view, as this frame
+    /// settled it; `None` when no staff was drawn. The window writes it
+    /// back to the session, so the next frame scrolls from there.
+    pub staff_first_scrolled_track: Option<usize>,
 }
 
 /// Which layer drawing lands on: each is drawn whole, lines then glyphs,
@@ -126,6 +130,7 @@ pub struct Canvas<'a> {
     /// The layer drawing now goes to.
     layer: Layer,
     pub hits: Vec<Hit>,
+    pub staff_first_scrolled_track: Option<usize>,
 }
 
 #[must_use]
@@ -164,6 +169,7 @@ impl<'a> Canvas<'a> {
             top_glyphs: Vec::new(),
             layer: Layer::Base,
             hits: Vec::new(),
+            staff_first_scrolled_track: None,
         }
     }
 
@@ -205,6 +211,7 @@ impl<'a> Canvas<'a> {
             top_lines: self.top_lines,
             top_glyphs: self.top_glyphs,
             hits: self.hits,
+            staff_first_scrolled_track: self.staff_first_scrolled_track,
         }
     }
 

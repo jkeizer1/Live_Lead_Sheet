@@ -68,14 +68,15 @@ pub fn action_for(code: KeyCode, modifiers: ModifiersState, session: &Session) -
     if session.section_editor_dialog_open() {
         return tempo_mark_key(code).map(Action::Session);
     }
-    // A held bar is being left: X cuts, U undoes the changes to the bar,
+    // While a bar is held over full, X cuts the notes past its end at any
+    // time. When the bar is being left, U undoes the changes to it too, and
     // Esc keeps editing.
-    if session.leave_question_open() {
-        match code {
-            KeyCode::KeyX => return command(Command::HeldCut),
-            KeyCode::KeyU => return command(Command::HeldUndo),
-            _ => {}
+    match code {
+        KeyCode::KeyX if session.held().is_some() && !control && !alt => {
+            return command(Command::HeldCut);
         }
+        KeyCode::KeyU if session.leave_question_open() => return command(Command::HeldUndo),
+        _ => {}
     }
     // A key (B, S, `"`, B I) waits for the key that says what to do; any
     // other key ends the wait and is not acted on.
@@ -153,7 +154,6 @@ pub fn action_for(code: KeyCode, modifiers: ModifiersState, session: &Session) -
         KeyCode::ArrowRight => command(Command::Right),
         KeyCode::BracketLeft => command(Command::Repeat(-1)),
         KeyCode::BracketRight => command(Command::Repeat(1)),
-        KeyCode::KeyM => command(Command::ToggleMute),
         // `"` copies, as it does in F1 and F3.
         KeyCode::Quote if shift => command(Command::DuplicateEntry),
         // Removing an entry is F1's (Delete on its name). Shift+Delete asks,
@@ -309,6 +309,9 @@ fn section_editor_key(code: KeyCode, shift: bool, control: bool, alt: bool) -> O
             // Shift+K its key.
             KeyCode::KeyT => Some(Command::OpenSectionTempo),
             KeyCode::KeyK => Some(Command::AskSectionKey),
+            // Shift+Delete deletes a whole object, as elsewhere: here the
+            // selected line.
+            KeyCode::Delete => Some(Command::DeleteLine),
             _ => None,
         };
     }
@@ -326,22 +329,18 @@ fn section_editor_key(code: KeyCode, shift: bool, control: bool, alt: bool) -> O
         // The next key acts on the selected bars, or the section.
         KeyCode::KeyB => Some(Command::StartOperator(Operator::Bars)),
         KeyCode::KeyS => Some(Command::StartOperator(Operator::Section)),
-        KeyCode::KeyD => Some(Command::DeleteNotes { backspace: false }),
+        KeyCode::KeyD | KeyCode::Delete => Some(Command::DeleteNotes { backspace: false }),
         KeyCode::Backspace => Some(Command::DeleteNotes { backspace: true }),
-        KeyCode::Home => Some(Command::NoteEdge {
-            end: false,
-            section: false,
-        }),
-        KeyCode::End => Some(Command::NoteEdge {
-            end: true,
-            section: false,
-        }),
+        // The top track (the lead line) or the last track.
+        KeyCode::Home => Some(Command::TrackEdge { end: false }),
+        KeyCode::End => Some(Command::TrackEdge { end: true }),
         KeyCode::KeyO => Some(Command::OctaveAnnotation),
+        // Mute the selected line's track for playback; not composed.
+        KeyCode::KeyM => Some(Command::ToggleLineMute),
         KeyCode::KeyE => Some(Command::EditAsText),
-        // The section's lines: a menu of the lines it can take, and the
-        // selected line removed.
+        // The section's lines: a menu of the lines it can take (Shift+Delete
+        // removes the selected line).
         KeyCode::Insert => Some(Command::OpenLineMenu),
-        KeyCode::Delete => Some(Command::DeleteLine),
         KeyCode::KeyT => Some(Command::OpenSectionTempo),
         KeyCode::KeyK => Some(Command::AskSectionKey),
         _ => None,
@@ -439,9 +438,10 @@ fn arrange_key(code: KeyCode, shift: bool, alt: bool, dialog: bool) -> Option<Ar
         KeyCode::KeyE => Some(ArrangeKey::AddEntry),
         // `"` copies the entry after itself.
         KeyCode::Quote if shift => Some(ArrangeKey::Duplicate),
-        KeyCode::KeyM => Some(ArrangeKey::ToggleMute),
         KeyCode::KeyS => Some(ArrangeKey::SectionSettings),
-        KeyCode::Delete if shift => Some(ArrangeKey::DeleteSection),
+        // Shift+Delete deletes the selected row's object: the entry, the
+        // change line, or the section on a sections list row.
+        KeyCode::Delete if shift => Some(ArrangeKey::DeleteObject),
         // Tab still switches to the library; Esc still drops a preview.
         KeyCode::Tab | KeyCode::Escape => None,
         _ if shift => None,
@@ -634,9 +634,14 @@ mod tests {
             command_for(&f3, KeyCode::KeyD, NONE),
             Some(Command::DeleteNotes { backspace: false })
         );
-        // Ins and Delete insert and delete lines; I no longer copies a note.
+        // Delete acts as D; Ins and Shift+Delete insert and delete lines;
+        // I no longer copies a note.
         assert_eq!(
             command_for(&f3, KeyCode::Delete, NONE),
+            Some(Command::DeleteNotes { backspace: false })
+        );
+        assert_eq!(
+            command_for(&f3, KeyCode::Delete, SHIFT),
             Some(Command::DeleteLine)
         );
         assert_eq!(
@@ -644,6 +649,24 @@ mod tests {
             Some(Command::OpenLineMenu)
         );
         assert_eq!(command_for(&f3, KeyCode::KeyI, NONE), None);
+    }
+
+    #[test]
+    fn shift_delete_deletes_the_selected_object_in_f1_and_asks_about_the_section_elsewhere() {
+        let f1: Session = session_in(Mode::ArrangeSongSections);
+        assert_eq!(
+            command_for(&f1, KeyCode::Delete, SHIFT),
+            Some(Command::Arrange(ArrangeKey::DeleteObject))
+        );
+        assert_eq!(
+            command_for(&f1, KeyCode::Delete, NONE),
+            Some(Command::Arrange(ArrangeKey::Delete))
+        );
+        let f2: Session = session_in(Mode::ComposeSections);
+        assert_eq!(
+            command_for(&f2, KeyCode::Delete, SHIFT),
+            Some(Command::AskDeleteSection)
+        );
     }
 
     #[test]

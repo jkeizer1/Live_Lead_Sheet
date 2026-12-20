@@ -15,15 +15,19 @@ use composer::song_settings::{
 use composer::studio_settings::{StudioEdit, StudioNeeds, apply_studio_edit, needs_of};
 use composer::timeline::EntryView;
 use player::schedule::{ScheduledEvent, schedule};
-use player::song_plan::{SongPlan, plan_song};
+use player::song_plan::{SongPlan, TempoChange, plan_song};
 use player::studio_configuration::StudioConfiguration;
 use render::screen::PlayView;
-use sender::play_request::PlayRequest;
+use sender::play_request::{ChangedEvents, PlayRequest};
 use sender::player::Player;
 use song_text::studio_file::parse_studio;
 use song_text::studio_writer::write_studio;
 use song_text::text_line::leading_comments;
-use vocabulary::song::TrackKind;
+use vocabulary::midi_values::MidiChannel;
+use vocabulary::phrase_cue::OutputPortName;
+use vocabulary::score_length::ScoreLength;
+use vocabulary::song::{Song, TrackKind};
+use vocabulary::tempo::Tempo;
 
 use crate::song_files::{LoadedSong, SongFile, short_name, studio_path_beside};
 
@@ -48,6 +52,9 @@ pub struct Workspace {
     /// Ticks from the song's start to where the last play started; `None`
     /// before the first play.
     play_start_ticks: Option<u64>,
+    /// When each position of the song now playing falls: an edit that
+    /// keeps it is handed to the player at once (`play_edit_live`).
+    playing_time_map: Option<TimeMap>,
     /// About the MIDI output, for the header.
     output_status: String,
     last_file_check: Instant,
@@ -106,6 +113,7 @@ impl Workspace {
             studio_dirty: false,
             player,
             play_start_ticks: None,
+            playing_time_map: None,
             output_status,
             last_file_check: Instant::now(),
             last_logged_message_number: 0,
@@ -394,7 +402,21 @@ impl Workspace {
     }
 
     pub fn handle(&mut self, command: Command) {
+        let song_before: String = self.playing_song_text();
         self.session.handle(command);
+        // An edit while the song plays is heard at once when it keeps the
+        // song's length and tempo.
+        if self.playing_song_text() != song_before {
+            self.play_edit_live();
+        }
+        // M in F3 while the song plays mutes or unmutes the track at once.
+        if command == Command::ToggleLineMute
+            && let Some(player) = &self.player
+            && player.playing()
+            && let Err(problem) = player.set_muted(self.session.muted_tracks().clone())
+        {
+            self.session.say(MessageKind::Problem, problem);
+        }
         // Copied notes go to the system clipboard as song text too.
         if let Some(text) = self.session.take_clipboard_text()
             && let Err(problem) = crate::clipboard::copy(&text)
@@ -537,7 +559,7 @@ impl Workspace {
             self.session.say(
                 MessageKind::Problem,
                 String::from(
-                    "This entry is muted (repeat 0); press M to restore it, or pick another.",
+                    "This entry plays 0 times. In F1, press + on Plays, or pick another entry.",
                 ),
             );
             return;
@@ -571,38 +593,79 @@ impl Workspace {
             end_ticks.map_or_else(String::new, |end| format!(" to tick {end}")),
             if looping { ", looping" } else { "" },
         );
-        let song = self.session.playing_song();
-        let request: Result<PlayRequest, String> = plan_song(song, studio)
-            .map_err(|error| format!("Cannot play: {error}"))
-            .and_then(|plan: SongPlan| {
-                let events: Vec<ScheduledEvent> = schedule(
-                    &plan.clock_port,
-                    &plan.note_tracks,
-                    &plan.control_tracks,
-                    plan.stretch_length,
-                )
-                .map_err(|error| format!("Cannot play: {error}"))?;
-                Ok(PlayRequest {
-                    events,
-                    tempo: plan.tempo,
-                    tempo_changes: plan.tempo_changes.clone(),
-                    start_ticks,
-                    end_ticks,
-                    looping,
-                    clock_port: plan.clock_port.clone(),
-                    note_outputs: plan
-                        .note_tracks
-                        .iter()
-                        .map(|track| (track.port().clone(), track.channel()))
-                        .collect(),
-                })
+        let scheduled: Result<ScheduledSong, String> =
+            scheduled_song(self.session.playing_song(), studio);
+        let time_map: Option<TimeMap> = scheduled
+            .as_ref()
+            .ok()
+            .map(|scheduled: &ScheduledSong| scheduled.time_map.clone());
+        let request: Result<PlayRequest, String> =
+            scheduled.map(|scheduled: ScheduledSong| PlayRequest {
+                events: scheduled.events,
+                tempo: scheduled.time_map.tempo,
+                tempo_changes: scheduled.time_map.tempo_changes,
+                start_ticks,
+                end_ticks,
+                looping,
+                clock_port: scheduled.clock_port,
+                note_outputs: scheduled.note_outputs,
+                // Tracks muted in F3 (M); M while playing changes the set
+                // at once (`handle`).
+                muted_tracks: self.session.muted_tracks().clone(),
             });
         match request.and_then(|request| player.play(request)) {
             Ok(()) => {
                 self.play_start_ticks = Some(start_ticks);
+                self.playing_time_map = time_map;
                 self.session.say(MessageKind::Done, what);
             }
             Err(problem) => self.session.say(MessageKind::Problem, problem),
+        }
+    }
+
+    /// The text of the song Play plays: the preview's, while one is shown,
+    /// else the song's. A change in it while playing is an edit to hear.
+    fn playing_song_text(&self) -> String {
+        self.session.preview().map_or_else(
+            || self.session.document().text().to_string(),
+            |preview| preview.text.clone(),
+        )
+    }
+
+    /// Hands the player the song as just edited, while it plays, when the
+    /// edit kept the song's length and tempo: changed notes and chords are
+    /// heard from their next start. An edit that moves bars or changes the
+    /// tempo is heard from the next Play, and the message says so.
+    fn play_edit_live(&mut self) {
+        let (Some(player), Some(studio), Some(playing_map)) =
+            (&self.player, &self.studio, &self.playing_time_map)
+        else {
+            return;
+        };
+        if !player.playing() {
+            return;
+        }
+        let scheduled: ScheduledSong = match scheduled_song(self.session.playing_song(), studio) {
+            Ok(scheduled) => scheduled,
+            Err(problem) => {
+                self.session.say(MessageKind::Problem, problem);
+                return;
+            }
+        };
+        if scheduled.time_map != *playing_map {
+            self.session.say(
+                MessageKind::Done,
+                String::from(
+                    "Heard from the next Play: this edit moves bars or changes the tempo.",
+                ),
+            );
+            return;
+        }
+        if let Err(problem) = player.replace_events(ChangedEvents {
+            events: scheduled.events,
+            note_outputs: scheduled.note_outputs,
+        }) {
+            self.session.say(MessageKind::Problem, problem);
         }
     }
 
@@ -611,6 +674,57 @@ impl Workspace {
     pub fn song_path(&self) -> &PathBuf {
         &self.song_file.path
     }
+}
+
+/// When each position of a song falls once it plays: its starting tempo,
+/// its tempo changes and its length. Two songs with the same time map play
+/// each tick at the same instant, so the player can swap one for the other
+/// while it plays.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct TimeMap {
+    tempo: Tempo,
+    tempo_changes: Vec<TempoChange>,
+    stretch_length: ScoreLength,
+}
+
+/// A song planned against the studio and scheduled for the player.
+struct ScheduledSong {
+    events: Vec<ScheduledEvent>,
+    clock_port: OutputPortName,
+    /// Each note track's port and channel, silenced when playing stops.
+    note_outputs: Vec<(OutputPortName, MidiChannel)>,
+    time_map: TimeMap,
+}
+
+/// Plans `song` against `studio` and schedules every event.
+///
+/// # Errors
+///
+/// When the song cannot be planned or scheduled, said for the musician.
+fn scheduled_song(song: &Song, studio: &StudioConfiguration) -> Result<ScheduledSong, String> {
+    let plan: SongPlan =
+        plan_song(song, studio).map_err(|error| format!("Cannot play: {error}"))?;
+    let events: Vec<ScheduledEvent> = schedule(
+        &plan.clock_port,
+        &plan.note_tracks,
+        &plan.control_tracks,
+        plan.stretch_length,
+    )
+    .map_err(|error| format!("Cannot play: {error}"))?;
+    Ok(ScheduledSong {
+        events,
+        note_outputs: plan
+            .note_tracks
+            .iter()
+            .map(|track| (track.port().clone(), track.channel()))
+            .collect(),
+        time_map: TimeMap {
+            tempo: plan.tempo,
+            tempo_changes: plan.tempo_changes,
+            stretch_length: plan.stretch_length,
+        },
+        clock_port: plan.clock_port,
+    })
 }
 
 /// What the message line says when playing starts.

@@ -1,4 +1,10 @@
 # Live Lead Sheet — Editor Keys
+Revision 54 — 20 Dec 2026 (M mutes a line in F3, for playback, at once while playing; M no longer leaves an entry out)
+
+Revision 53 — 20 Dec 2026 (Shift+Delete deletes the selected object, stated once under Every mode; F1 entries and change lines, F6 tracks and studio rows, and the repair view's lines move from Delete to Shift+Delete)
+
+Revision 52 — 20 Dec 2026 (F3: Delete deletes notes as D does, Shift+Delete deletes the line, a cue line too; Home or End the top or last line; X cuts a bar over full at any time; R on a MIDI note track)
+
 Revision 51 — 16 Dec 2026 (F3: Changed S key; E now edits the Section (was enter); and ESC or enter or ESC returns 
 
 Revision 50 — 16 Dec 2026 (R and E on a cue line's bar)
@@ -82,7 +88,7 @@ Revision 22 — 7 Dec 2026 (a new key in the section settings form (S) moves the
 | Switch between the music and the library | Tab | |
 | Drop a preview, or go back to one selected bar or note | Esc | |
 | More or fewer bars across the staff | Ctrl+− or Ctrl+= | |
-| Delete the selected entry's section | Shift+Delete | Goes to F1 and asks first |
+| Delete the selected object | Shift+Delete | F1: the entry, the change line, or the section on a sections list row, with every entry that plays it. F2, F4, F5: the entry's section, in F1. F3: the line. F6: the track or studio row. Repair view: the line. A section, track, studio row or F3 line is asked about first |
 | Undo or redo | Ctrl+Z; Ctrl+Y or Ctrl+Shift+Z | |
 | Save or save as | Ctrl+S or Ctrl+Shift+S | Save as: the song takes the new file's name as its title |
 | Open a song or new song | Ctrl+O or Ctrl+N | |
@@ -99,14 +105,11 @@ Revision 22 — 7 Dec 2026 (a new key in the section settings form (S) moves the
 | Add a new section | N or Ins | Opens the new-section form; adds the section with an entry after the selected row (from the sections list, at the end of the song) |
 | Change a section's name, meter, key, tempo or count-in | S, or Enter on a cell of a section row, or K or T there | Opens the section settings form on that field. A new key moves the section's notes and chord numerals with it, in either mode, as the key dialog does |
 | Rename a section | Enter on an entry's name | Renames the section and every entry that plays it |
-| Delete a section | Shift+Delete (on an entry or a section row) | Asks first; deletes the section and every entry that plays it. Delete alone on a section row deletes nothing |
 | **Entries** | | |
 | Add an entry to the song: a section, or a key or tempo change | E | "Add an Entry to the Song": Key or Tempo change first, then the sections; ↑ ↓, then Enter. It goes after the selected row |
 | Copy an entry after itself | `"` | Composes the entry again after itself. On a section row: asks a name, then writes a copy of the section after it (no entry plays it yet) |
 | Play an entry more or fewer times | + or − on Plays | At 0 the entry is left out |
-| Leave an entry out, or put it back | M | |
 | Move a row up or down | Alt+↑ or Alt+↓ | On a section row: moves the section among the sections |
-| Remove an entry | Delete on the name | The section is kept |
 | **Key** | | |
 | Edit keys | K (or Enter or a click on Key) | On an entry: the entry key dialog, below. On the start or a change line: the key picker |
 | Entry's own key up or down a semitone | Shift+↑ or Shift+↓ | |
@@ -282,18 +285,18 @@ Either may be left empty, not both. Nothing is written until Accept.
 | **Move** | | |
 | Previous or next note | ← or → | Round the section |
 | First note of the previous or next bar | Ctrl+← or Ctrl+→ | |
-| First or last note of the bar | Home or End | |
 | First or last note of the section | Ctrl+Home or Ctrl+End | |
-| Previous or next line | ↑ or ↓ | |
+| Previous or next line | ↑ or ↓ | The lines scroll one at a time when the selection leaves the view, the lead line too. ↕ in the lower corners: lines are out of view |
+| Top line or last line | Home or End | In the selected bar. End scrolls the last line to the bottom of the view |
 | **Select** | | |
 | Widen or narrow the selection note by note | Shift+← or Shift+→ | |
 | Widen or narrow the selection bar by bar | Ctrl+Shift+← or Ctrl+Shift+→ | |
 | Back to one selected note | Esc | |
 | **Enter notes** | | |
-| Make a rest a note, or a note a rest | R | Same length; the lead's chord root there, placed by the clef (the chord on a chord track), or the section's tonic, placed the same way, where the lead has no chord. On a bar drawn as `%`, R first renders its notes and drops the sign; other note keys there are refused until then |
+| Make a rest a note, or a note a rest | R | Same length; the lead's chord root there, placed by the clef (the chord on a chord track), or the section's tonic, placed the same way, where the lead has no chord. On a MIDI note track, the note on the clef's middle line. On a bar drawn as `%`, R first renders its notes and drops the sign; other note keys there are refused until then |
 | Insert a copy of the selected note before it | `"` ← | Pitch, length, marks and tie. `"` waits for the arrow, as B does; Esc or any other key ends it. On a bar's first note, the copy goes at the end of the bar before, which must exist |
 | Insert a copy of the selected note after it | `"` → | Pitch, length, marks and tie. On a bar's last note, the copy goes at the start of the next bar, which must exist |
-| Delete | D | The notes after move earlier; a whole function goes. On rests after the last note, the rest of the bar is written again on the beat |
+| Delete | D or Delete | The notes after move earlier; a whole function goes. On rests after the last note, the rest of the bar is written again on the beat |
 | Delete, then select the note before | Backspace | |
 | **Lengths** | | |
 | Whole, half, quarter, eighth, sixteenth, thirty-second note | 1 2 4 8 6 3 | `.` adds a dot |
@@ -334,6 +337,7 @@ Either may be left empty, not both. Nothing is written until Accept.
 | Copy, cut or paste | Ctrl+C, Ctrl+X or Ctrl+V | Cut removes; paste goes in after the selected note |
 | **The line and the section** | | |
 | A line coupled or sampled | C, then C again | The first press asks |
+| Mute the selected line, or unmute it | M | For playback only, the whole song; at once, also while playing. `muted` shows under its name |
 | The selected bars of a mono voice play the lead's chord roots | B R | |
 | Section key | K | F1's key grid, on the section's key: ← → a fifth, ↑ ↓ major or minor; Enter or a click writes it, the notes and chord numerals moving with it; Esc drops it. F3 comes back when it closes |
 | Section key a fifth up | F | Shift: down |
@@ -343,13 +347,12 @@ Either may be left empty, not both. Nothing is written until Accept.
 | See the section as composed | A click on `Section Key: …` | Its own key, its notes as written, marked `(as composed)` |
 | See an entry that plays the section in another key | A click on a `Transposition: …` line | Shows the first entry that plays the section in that key |
 | Edit where the entry plays the section in the other mode (a `Transposition:` line) | Any edit or copy key | Refused: that view is for looking and listening. To edit, click `Section Key`, or select the section in F1's sections list |
-| **A bar over full, when leaving it** | | |
-| Cut the notes past the bar's end | X | |
-| Undo the changes to the bar | U | |
-| Keep editing | Esc | |
+| **A bar over full** | | |
+| Cut the notes past the bar's end | X | At any time while the bar is over full |
+| Undo the changes to the bar | U | When leaving the bar |
+| Keep editing | Esc | When leaving the bar |
 | **Lines** | | |
 | Insert a cue line in the section | Ins | |
-| Delete the selected cue line | Delete | |
 | Select a cue line | ↑ from the top voice track | |
 | Change a cue bar's first rest to a cue, or its cue to a rest | R on the cue line | The cue is the track's first |
 | Type a cue bar | E on the cue line | e.g. `"cc 74 value 64":q r:h.`; a cue named by its message is declared on the track |
@@ -493,7 +496,7 @@ Accept replaces it.
 | Track type, clef or notes (pitched or midi_note) | T, C or P | |
 | Make the track the lead | L | |
 | Name a voice layer | V | |
-| Add a track or delete it | N or Delete | Delete asks first |
+| Add a track | N | |
 | Move a track up or down | Ctrl+↑ or Ctrl+↓ | |
 | Between the song and the studio | Tab | |
 | Close | Esc | |
@@ -505,7 +508,7 @@ Accept replaces it.
 | Move through the mistakes | ↑ ↓, Page Up or Page Down, Home or End | |
 | Edit the line | Enter or E | |
 | Insert a line after it | I | |
-| Toss the line | T or Delete | |
+| Toss the line | T | |
 | Toss every line with a mistake | Ctrl+T | |
 | Undo | Ctrl+Z | |
 | Save | Ctrl+S | |

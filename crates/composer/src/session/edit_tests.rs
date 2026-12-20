@@ -126,6 +126,29 @@ fn leaving_a_held_bar_asks_and_x_cuts_the_notes_past_its_end() {
     assert_eq!(session.selection.entry, RESTS);
 }
 
+#[test]
+fn x_while_a_bar_is_held_cuts_the_notes_past_its_end_at_once() {
+    let mut session: Session = session();
+    select(&mut session, LENGTHS, 0, BASS, 0);
+    session.handle(Command::InsertNote { before: false });
+    assert!(session.held().is_some());
+    let said = session.take_said();
+    let last = said.last().unwrap();
+    assert_eq!(last.text, "Bar is over full; X deletes extra notes.");
+    assert!(
+        last.hints
+            .iter()
+            .any(|hint| hint.starts_with("Bar 1 is over by a quarter note")),
+        "{:?}",
+        last.hints
+    );
+    // No question first: X cuts, and the bar is written.
+    session.handle(Command::HeldCut);
+    assert!(session.held().is_none());
+    assert!(!session.leave_question_open());
+    expect_text(&session, "| C2:q C2:q G2:q E2:q | C2:w |");
+}
+
 /// E on element `element` of the LENGTHS bass, the field emptied and
 /// `typed` typed, then Enter.
 fn type_element(session: &mut Session, element: usize, typed: &str) {

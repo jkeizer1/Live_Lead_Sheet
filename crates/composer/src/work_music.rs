@@ -143,7 +143,21 @@ pub fn toggle_rests(
         .sound
         != WrittenSound::Rest;
     let sampled: bool = crate::session_music::is_sampled(target.section, target.track.name());
-    let harmony: Vec<BarHarmony> = lead_harmony(target.song, target.section);
+    // A MIDI note track's notes are note numbers the receiver uses, not
+    // music: the lead's chord means nothing there, so a rest always becomes
+    // the note on the clef's middle line.
+    let midi_notes: bool = matches!(
+        target.track.kind(),
+        TrackKind::Voice {
+            notes: TrackNotes::MidiNote,
+            ..
+        }
+    );
+    let harmony: Vec<BarHarmony> = if midi_notes {
+        Vec::new()
+    } else {
+        lead_harmony(target.song, target.section)
+    };
     for index in range.first..=range.last {
         let Some((bar_index, offset_ticks)) = offset_in_bar(work, index) else {
             continue;

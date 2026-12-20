@@ -148,7 +148,11 @@ pub enum ShellKey {
     OpenMenu,
     Left,
     Right,
+    /// Delete: edits text in a field.
     Delete,
+    /// Shift+Delete: deletes the chosen object (in the song settings, a
+    /// track or a studio row), asking first.
+    DeleteObject,
     /// The letters the song settings dialog reads as commands (T, C, P, L,
     /// N).
     Type,
@@ -588,6 +592,7 @@ impl Shell {
                     | ShellKey::Left
                     | ShellKey::Right
                     | ShellKey::Delete
+                    | ShellKey::DeleteObject
                     | ShellKey::Type
                     | ShellKey::Notes
                     | ShellKey::Lead
@@ -607,32 +612,8 @@ impl Shell {
             }
             Some(Modal::NewFolder(_)) => return self.new_folder_key(key),
             Some(Modal::Settings(view)) => {
-                let key: Option<SettingsKey> = match key {
-                    ShellKey::Up => Some(SettingsKey::Up),
-                    ShellKey::Down => Some(SettingsKey::Down),
-                    ShellKey::PageUp => Some(SettingsKey::PageUp),
-                    ShellKey::PageDown => Some(SettingsKey::PageDown),
-                    ShellKey::Home => Some(SettingsKey::First),
-                    ShellKey::End => Some(SettingsKey::Last),
-                    ShellKey::Enter => Some(SettingsKey::Enter),
-                    ShellKey::Escape => Some(SettingsKey::Escape),
-                    ShellKey::Left => Some(SettingsKey::Left),
-                    ShellKey::Right => Some(SettingsKey::Right),
-                    ShellKey::Backspace => Some(SettingsKey::Backspace),
-                    ShellKey::Delete => Some(SettingsKey::Delete),
-                    ShellKey::Type => Some(SettingsKey::Type),
-                    ShellKey::Clef => Some(SettingsKey::Clef),
-                    ShellKey::Notes => Some(SettingsKey::Notes),
-                    ShellKey::Lead => Some(SettingsKey::Lead),
-                    ShellKey::New => Some(SettingsKey::New),
-                    ShellKey::Tab => Some(SettingsKey::Tab),
-                    ShellKey::MoveUp => Some(SettingsKey::MoveUp),
-                    ShellKey::MoveDown => Some(SettingsKey::MoveDown),
-                    ShellKey::Layer => Some(SettingsKey::Layer),
-                    ShellKey::OpenMenu | ShellKey::Use => None,
-                };
                 let outcome: SettingsOutcome =
-                    key.map_or(SettingsOutcome::Nothing, |key| view.key(key));
+                    settings_key(key).map_or(SettingsOutcome::Nothing, |key| view.key(key));
                 return self.settings_outcome(outcome);
             }
             None => {}
@@ -776,6 +757,7 @@ impl Shell {
             | ShellKey::Left
             | ShellKey::Right
             | ShellKey::Delete
+            | ShellKey::DeleteObject
             | ShellKey::Type
             | ShellKey::Clef
             | ShellKey::Notes
@@ -871,6 +853,36 @@ impl Shell {
                 None
             }
         }
+    }
+}
+
+/// What a key means to the song settings dialog; `None` for a key it does
+/// not read.
+fn settings_key(key: ShellKey) -> Option<SettingsKey> {
+    match key {
+        ShellKey::Up => Some(SettingsKey::Up),
+        ShellKey::Down => Some(SettingsKey::Down),
+        ShellKey::PageUp => Some(SettingsKey::PageUp),
+        ShellKey::PageDown => Some(SettingsKey::PageDown),
+        ShellKey::Home => Some(SettingsKey::First),
+        ShellKey::End => Some(SettingsKey::Last),
+        ShellKey::Enter => Some(SettingsKey::Enter),
+        ShellKey::Escape => Some(SettingsKey::Escape),
+        ShellKey::Left => Some(SettingsKey::Left),
+        ShellKey::Right => Some(SettingsKey::Right),
+        ShellKey::Backspace => Some(SettingsKey::Backspace),
+        ShellKey::Delete => Some(SettingsKey::Delete),
+        ShellKey::DeleteObject => Some(SettingsKey::DeleteObject),
+        ShellKey::Type => Some(SettingsKey::Type),
+        ShellKey::Clef => Some(SettingsKey::Clef),
+        ShellKey::Notes => Some(SettingsKey::Notes),
+        ShellKey::Lead => Some(SettingsKey::Lead),
+        ShellKey::New => Some(SettingsKey::New),
+        ShellKey::Tab => Some(SettingsKey::Tab),
+        ShellKey::MoveUp => Some(SettingsKey::MoveUp),
+        ShellKey::MoveDown => Some(SettingsKey::MoveDown),
+        ShellKey::Layer => Some(SettingsKey::Layer),
+        ShellKey::OpenMenu | ShellKey::Use => None,
     }
 }
 

@@ -1,4 +1,4 @@
-//! Ins and Delete in the Section Editor (EFS-5.14): adding a cue line to
+//! Ins and Shift+Delete in the Section Editor (EFS-5.14): adding a cue line to
 //! the section from a short menu, and removing the selected one after
 //! asking. ↑ and ↓ select the lines: the section's cue lines, then each
 //! voice track's notes.
@@ -130,8 +130,9 @@ impl Session {
         true
     }
 
-    /// Ins and Delete: carried out, and true. Any other command forgets the
-    /// line Delete asked about, and is left to the caller (false).
+    /// Ins and Shift+Delete: carried out, and true. Any other command
+    /// forgets the line Shift+Delete asked about, and is left to the caller
+    /// (false).
     pub(super) fn line_command(&mut self, command: Command) -> bool {
         match command {
             Command::OpenLineMenu => self.open_line_menu(),
@@ -258,7 +259,7 @@ impl Session {
         }
     }
 
-    /// Delete: the selected cue line removed, the first press asking. A
+    /// Shift+Delete: the selected cue line removed, the first press asking. A
     /// voice track's notes are not removed.
     fn delete_line(&mut self) {
         if self.mode != Mode::SectionEditor {
@@ -286,7 +287,8 @@ impl Session {
             self.say(
                 MessageKind::Done,
                 format!(
-                    "Delete the {}? Press Delete again to delete it; any other key keeps it.",
+                    "Delete the {}? Press Shift+Delete again to delete it; any other key keeps \
+                     it.",
                     line.label()
                 ),
             );
@@ -321,7 +323,7 @@ impl Session {
         }
     }
 
-    /// Delete on a voice track's notes: its only line is kept; its further
+    /// Shift+Delete on a voice track's notes: its only line is kept; its further
     /// voice layers are not edited yet.
     fn refuse_deleting_notes(&mut self, section_name: &str) {
         let track_name: Option<String> = self

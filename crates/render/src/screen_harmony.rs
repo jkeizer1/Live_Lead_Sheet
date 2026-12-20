@@ -88,7 +88,10 @@ pub fn draw(
                 canvas.fill(row, colors::selection_fill());
                 canvas.frame(row, 1.0, colors::selection_edge());
             }
-            let label: String = format!("{}   muted (repeat 0): M restores it", entry.section_name);
+            let label: String = format!(
+                "{}   left out (plays 0 times): + on Plays in F1 restores it",
+                entry.section_name
+            );
             canvas.text_fitted(
                 &label,
                 row.left_x_pixels + 0.6 * unit,

@@ -4,23 +4,25 @@
 //! text player's loop (`song_text/examples/support/event_player.rs`),
 //! given Stop, a start place and looping.
 
+use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::time::Duration as StdDuration;
 
 use alsa_output::sequencer_output::{FlushOutcome, TOUCHING_NOTE_OFF_LEAD};
 use player::anchor::Anchor;
-use player::schedule::{OutputAction, ScheduledEvent};
+use player::schedule::{EventSource, OutputAction, ScheduledEvent};
 use player::song_plan::TempoChange;
 use vocabulary::duration::Duration;
 use vocabulary::instant::Instant;
+use vocabulary::midi_values::{MidiChannel, NoteNumber};
 use vocabulary::phrase_cue::TransportMessage;
 use vocabulary::score_position::ScorePosition;
 use vocabulary::tempo::Tempo;
 
 use crate::event_output::EventOutput;
 use crate::play_report::PlayReport;
-use crate::play_request::{PlayRequest, Request};
+use crate::play_request::{ChangedEvents, PlayRequest, Request};
 use crate::sounding_notes::{SoundingNote, SoundingNotes};
 
 /// The player's lead window (D-8).
@@ -60,15 +62,17 @@ pub(crate) fn serve<O: EventOutput>(
         };
         match request {
             Request::Quit => return,
-            Request::Stop => {}
-            Request::Play(play) => {
+            // Nothing plays: the next Play brings its own muted tracks and
+            // events.
+            Request::Stop | Request::SetMuted(_) | Request::ReplaceEvents(_) => {}
+            Request::Play(mut play) => {
                 shared.playing.store(true, Ordering::Relaxed);
                 shared.looping.store(play.looping, Ordering::Relaxed);
                 let mut report: PlayReport = PlayReport::default();
                 let mut sounding: SoundingNotes = SoundingNotes::default();
                 let outcome: Result<Option<Request>, String> = play_until_interrupted(
                     output,
-                    &play,
+                    &mut play,
                     requests,
                     shared,
                     &mut report,
@@ -161,11 +165,19 @@ fn ends_a_note(action: OutputAction) -> bool {
     )
 }
 
+/// Whether `event` lies past the end of the stretch played, if it has one:
+/// a note-off at the end still belongs to it.
+fn past_end(event: &ScheduledEvent, end: Option<ScorePosition>) -> bool {
+    end.is_some_and(|end| {
+        event.position > end || (event.position == end && !ends_a_note(event.action))
+    })
+}
+
 /// Plays until the end (or forever, looping), or until a request comes;
 /// returns that request, so a Play while playing starts the new song.
 fn play_until_interrupted<O: EventOutput>(
     output: &O,
-    play: &PlayRequest,
+    play: &mut PlayRequest,
     requests: &Receiver<Request>,
     shared: &Shared,
     report: &mut PlayReport,
@@ -176,6 +188,11 @@ fn play_until_interrupted<O: EventOutput>(
     let first_event: usize = play
         .events
         .partition_point(|event: &ScheduledEvent| event.position < start);
+    let mut place: Place = Place {
+        first_event,
+        next: first_event,
+        last_handed: None,
+    };
     let first_instant: Instant = output
         .now()?
         .checked_add(START_DELAY)
@@ -184,7 +201,6 @@ fn play_until_interrupted<O: EventOutput>(
     let mut next_change: usize = play
         .tempo_changes
         .partition_point(|change: &TempoChange| change.position <= start);
-    let mut next: usize = first_event;
     let mut pool_full: bool = false;
     // The latest instant anything handed over is due, delays included: the
     // play is not over before it, or the last delayed events would be
@@ -197,12 +213,12 @@ fn play_until_interrupted<O: EventOutput>(
     if play.start_ticks > 0 {
         output.start(play.clock_port.as_str(), first_instant)?;
     }
+    let mut muted: BTreeSet<String> = play.muted_tracks.clone();
     loop {
-        match requests.try_recv() {
-            Ok(Request::Stop) => return Ok(None),
-            Ok(request) => return Ok(Some(request)),
-            Err(TryRecvError::Empty) => {}
-            Err(TryRecvError::Disconnected) => return Ok(Some(Request::Quit)),
+        if let WhilePlaying::End(interrupted_by) =
+            take_request(output, requests, (play, &mut place), sounding, &mut muted)?
+        {
+            return Ok(interrupted_by);
         }
         let now: Instant = output.now()?;
         if let Some(previous) = previous_look
@@ -214,14 +230,8 @@ fn play_until_interrupted<O: EventOutput>(
         sounding.forget_ended(now);
         publish_position(shared, &anchors, now);
         let horizon: Instant = now.checked_add(LEAD).map_err(|error| error.to_string())?;
-        while let Some(event) = play.events.get(next) {
-            if pool_full {
-                break;
-            }
-            let past_end: bool = end.is_some_and(|end| {
-                event.position > end || (event.position == end && !ends_a_note(event.action))
-            });
-            if past_end {
+        while let Some(event) = play.events.get(place.next) {
+            if pool_full || past_end(event, end) {
                 break;
             }
             while let Some(change) = play.tempo_changes.get(next_change) {
@@ -241,24 +251,27 @@ fn play_until_interrupted<O: EventOutput>(
             if at > horizon {
                 break;
             }
-            report.note_event(lateness(now, event, at, &anchors)?);
-            report.note_first(first_note_text(event, at, first_instant));
-            send(output, event, at, &anchors)?;
-            track_sounding(sounding, event, at, &anchors);
-            if at > last_due {
-                last_due = at;
+            // Decided as each event is handed over, so a mute or unmute
+            // counts from the next event due.
+            if !held_back(event, &muted) {
+                report.note_event(lateness(now, event, at, &anchors)?);
+                report.note_first(first_note_text(event, at, first_instant));
+                send(output, event, at, &anchors)?;
+                track_sounding(sounding, event, at, &anchors);
+                if at > last_due {
+                    last_due = at;
+                }
             }
-            next += 1;
+            place.passed(event.position);
         }
         match output.flush()? {
             FlushOutcome::AllHandedOver => pool_full = false,
             FlushOutcome::PoolFull => pool_full = true,
         }
-        let finished: bool = play.events.get(next).is_none_or(|event| {
-            end.is_some_and(|end| {
-                event.position > end || (event.position == end && !ends_a_note(event.action))
-            })
-        });
+        let finished: bool = play
+            .events
+            .get(place.next)
+            .is_none_or(|event| past_end(event, end));
         if finished && !pool_full {
             let end_position: ScorePosition =
                 end.unwrap_or_else(|| play.events.last().map_or(start, |event| event.position));
@@ -270,12 +283,136 @@ fn play_until_interrupted<O: EventOutput>(
                 next_change = play
                     .tempo_changes
                     .partition_point(|change: &TempoChange| change.position <= start);
-                next = first_event;
+                place.round_again();
             } else if now >= end_instant && now >= last_due {
                 return Ok(None);
             }
         }
         output.wait_a_little();
+    }
+}
+
+/// What a request that came while playing asks of the play.
+enum WhilePlaying {
+    GoOn,
+    /// The play ends; the request that ended it, if it asks for more than
+    /// stopping (another Play, or Quit).
+    End(Option<Request>),
+}
+
+/// Where the play is in its events.
+struct Place {
+    /// The first event of the stretch played: where a loop comes round to.
+    first_event: usize,
+    /// The next event to hand over (or hold back, muted).
+    next: usize,
+    /// The position of the last event passed in this time round, if any.
+    last_handed: Option<ScorePosition>,
+}
+
+impl Place {
+    /// The event at `position` was handed over or held back.
+    fn passed(&mut self, position: ScorePosition) {
+        self.last_handed = Some(position);
+        self.next += 1;
+    }
+
+    /// A loop comes round to the start of the stretch.
+    fn round_again(&mut self) {
+        self.next = self.first_event;
+        self.last_handed = None;
+    }
+}
+
+/// Takes a request waiting while playing, if any. A change of the muted
+/// tracks, or of the events after an edit, is carried out here and kept for
+/// the rest of the play, loops included; any other request ends the play.
+fn take_request<O: EventOutput>(
+    output: &O,
+    requests: &Receiver<Request>,
+    (play, place): (&mut PlayRequest, &mut Place),
+    sounding: &mut SoundingNotes,
+    muted: &mut BTreeSet<String>,
+) -> Result<WhilePlaying, String> {
+    match requests.try_recv() {
+        Ok(Request::Stop) => Ok(WhilePlaying::End(None)),
+        Ok(Request::SetMuted(now_muted)) => {
+            end_newly_muted(output, sounding, muted, &now_muted)?;
+            *muted = now_muted;
+            Ok(WhilePlaying::GoOn)
+        }
+        Ok(Request::ReplaceEvents(changed)) => {
+            replace_events(output, play, place, sounding, *changed)?;
+            Ok(WhilePlaying::GoOn)
+        }
+        Ok(request) => Ok(WhilePlaying::End(Some(request))),
+        Err(TryRecvError::Empty) => Ok(WhilePlaying::GoOn),
+        Err(TryRecvError::Disconnected) => Ok(WhilePlaying::End(Some(Request::Quit))),
+    }
+}
+
+/// The play goes on with `changed` in place of its events, from the same
+/// place: past every event at or before the last position passed, so
+/// nothing is handed over twice. A note still sounding whose Note Off the
+/// new events no longer hold (its pitch was changed) is ended at once, so
+/// it is not left sounding; the changed note sounds from its next start.
+fn replace_events<O: EventOutput>(
+    output: &O,
+    play: &mut PlayRequest,
+    place: &mut Place,
+    sounding: &mut SoundingNotes,
+    changed: ChangedEvents,
+) -> Result<(), String> {
+    play.events = changed.events;
+    play.note_outputs = changed.note_outputs;
+    let start: ScorePosition = ScorePosition::from_ticks(play.start_ticks);
+    place.first_event = play
+        .events
+        .partition_point(|event: &ScheduledEvent| event.position < start);
+    place.next = match place.last_handed {
+        Some(last) => play
+            .events
+            .partition_point(|event: &ScheduledEvent| event.position <= last),
+        None => place.first_event,
+    };
+    let now: Instant = output.now()?;
+    let ahead: &[ScheduledEvent] = &play.events[place.next..];
+    for note in sounding.awaiting_note_off() {
+        let still_ended: bool = ahead.iter().any(|event: &ScheduledEvent| {
+            event.port == note.port && ends_note(event.action, note.channel, note.note)
+        });
+        if still_ended {
+            continue;
+        }
+        output
+            .send_note_off_now(
+                note.port.as_str(),
+                note.channel.wire_value(),
+                note.note.value(),
+            )
+            .map_err(|error| format!("Ending changed note {}: {error}", note.note.value()))?;
+        sounding.ending(&note.port, note.channel, note.note, now);
+    }
+    Ok(())
+}
+
+/// Whether `action` is a Note Off of `note` on `channel`.
+fn ends_note(action: OutputAction, channel: MidiChannel, note: NoteNumber) -> bool {
+    match action {
+        OutputAction::NoteOff {
+            channel: off_channel,
+            note: off_note,
+        }
+        | OutputAction::LegatoNoteOff {
+            channel: off_channel,
+            note: off_note,
+        }
+        | OutputAction::TouchingNoteOff {
+            channel: off_channel,
+            note: off_note,
+            ..
+        } => off_channel == channel && off_note == note,
+        _ => false,
     }
 }
 
@@ -340,6 +477,58 @@ fn send_lead(event: &ScheduledEvent, anchors: &[Anchor]) -> Duration {
     }
 }
 
+/// The track that made `event`: its notes or its cues. `None` for the
+/// Timing Clock, which is never muted.
+fn track_of(event: &ScheduledEvent) -> Option<&str> {
+    match &event.source {
+        EventSource::Notes { track_name } | EventSource::Cue { track_name, .. } => {
+            Some(track_name.as_str())
+        }
+        EventSource::TimingClock => None,
+    }
+}
+
+/// Whether `event` is held back because its track is muted: a note-on, a
+/// control change or a program change. Note-offs still go, so a note
+/// started before the mute is let go; Start, Stop and the clock always go.
+fn held_back(event: &ScheduledEvent, muted: &BTreeSet<String>) -> bool {
+    let silenced_kind: bool = matches!(
+        event.action,
+        OutputAction::NoteOn { .. }
+            | OutputAction::ControlChange { .. }
+            | OutputAction::ProgramChange { .. }
+    );
+    silenced_kind && track_of(event).is_some_and(|track_name| muted.contains(track_name))
+}
+
+/// The tracks muted from now on are `now_muted`; those not in `was_muted`
+/// have their sounding notes ended at once, as Stop ends every note.
+fn end_newly_muted<O: EventOutput>(
+    output: &O,
+    sounding: &mut SoundingNotes,
+    was_muted: &BTreeSet<String>,
+    now_muted: &BTreeSet<String>,
+) -> Result<(), String> {
+    let now: Instant = output.now()?;
+    for track_name in now_muted.difference(was_muted) {
+        for note in sounding.sounding_on_track(track_name, now) {
+            output
+                .send_note_off_now(
+                    note.port.as_str(),
+                    note.channel.wire_value(),
+                    note.note.value(),
+                )
+                .map_err(|error| {
+                    format!(
+                        "Muting \"{track_name}\": ending note {}: {error}",
+                        note.note.value()
+                    )
+                })?;
+        }
+    }
+    Ok(())
+}
+
 /// Notes which notes `event`, just handed over for `at`, starts or ends.
 fn track_sounding(
     sounding: &mut SoundingNotes,
@@ -348,7 +537,12 @@ fn track_sounding(
     anchors: &[Anchor],
 ) {
     match event.action {
-        OutputAction::NoteOn { channel, note, .. } => sounding.started(&event.port, channel, note),
+        OutputAction::NoteOn { channel, note, .. } => {
+            // A note-on always comes from a track's notes. Were one to come
+            // without a track, no mute could end it early, which is
+            // harmless: Stop still ends it.
+            sounding.started(&event.port, channel, note, track_of(event).unwrap_or(""));
+        }
         OutputAction::NoteOff { channel, note } | OutputAction::LegatoNoteOff { channel, note } => {
             sounding.ending(&event.port, channel, note, at);
         }

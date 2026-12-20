@@ -38,6 +38,10 @@ pub struct HeldLine {
     history: Vec<WorkLine>,
 }
 
+/// The message while a bar is held over full, said often while editing:
+/// short, with the bar and how much it is over in the message list's hints.
+const HELD_WORDS: &str = "Bar is over full; X deletes extra notes.";
+
 /// What leaving a held bar waits for while it is asked about.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Leave {
@@ -445,12 +449,16 @@ impl Session {
             self.rebuild_timeline();
             self.select_notes(selected);
             let held: String = self.held_description().unwrap_or_default();
-            self.say(
+            self.say_with_hints(
                 MessageKind::Problem,
-                format!(
-                    "{what}. {held}: shorten or remove notes until it fits. It is not in the \
-                     song file until then."
-                ),
+                String::from(HELD_WORDS),
+                vec![
+                    format!("{what}."),
+                    format!(
+                        "{held}. It is not in the song file until it fits: shorten or remove \
+                         notes, or press X."
+                    ),
+                ],
             );
             return;
         }
@@ -585,12 +593,10 @@ impl Session {
     fn ask_leave(&mut self, leave: Leave) {
         self.leave = Some(leave);
         let held: String = self.held_description().unwrap_or_default();
-        self.say(
+        self.say_with_hints(
             MessageKind::Problem,
-            format!(
-                "{held}. X cuts the notes past its end, U undoes the changes to the bar, Esc \
-                 keeps editing."
-            ),
+            format!("{HELD_WORDS} U undoes the changes to the bar, Esc keeps editing."),
+            vec![format!("{held}.")],
         );
     }
 

@@ -1,5 +1,7 @@
 # Live Lead Sheet — Musical Time and Clock
 
+Revision 23 — 20 Dec 2026 (section 8: muting a track and edits heard while playing)
+
 Revision 22 — 16 Dec 2026 (meter marks on the lead line; the tempo counts the beat of the section's first meter in every bar)
 
 Revision 21 — 14 Dec 2026 (tempos are written in beats/min only)
@@ -589,6 +591,23 @@ change, the release takes effect at the first position not yet queued:
 2. Send a Note Off directly for each note the player knows is sounding.
 3. Send MIDI Stop.
 4. Send All Notes Off on every port in use, as a final safety net.
+
+**Changes while playing** (EFS-5.16, EFS-5.17) make no new anchor and
+remove nothing queued; each takes effect at the first event not yet
+queued, so up to 50 ms of events already queued still sound.
+
+- *A track muted or unmuted.* The muted track's Note Ons and cues are held
+  back as each event comes up to be queued; its Note Offs and the Timing
+  Clock still go. A newly muted track gets a Note Off sent directly for
+  each of its notes the player knows are sounding. Unmuted, it sounds from
+  its next Note On.
+- *An edit that keeps the time map* — the song's length, starting tempo
+  and tempo changes are unchanged, so every position still falls at the
+  same instant. The player takes the edited events in place of its own and
+  goes on past the last position it queued, so nothing is queued twice. A
+  note it knows is sounding whose Note Off is no longer among the events
+  ahead (its pitch changed) gets a Note Off sent directly. An edit that
+  changes the time map waits for the next Play.
 
 **Why one clock only.** If positions were converted using one clock and
 the MIDI output delivered events by another, any offset or rate

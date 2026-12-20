@@ -1,0 +1,48 @@
+# crates/sender, src/commanded_play_tests.rs: an_edit_while_playing_is_heard_from_the_next_event_and_a_changed_sounding_note_ends_at_once.
+# play_plain.song with every Bass note a tone higher (same rhythm, length and tempo): the edit handed to the player while it plays.
+song "Sender test"
+chord_numeral_standard key_dependent
+
+track "Clock"
+  type clock_and_transport
+
+track "Beat"
+  type mono_voice
+  notes midi_note
+  clef treble
+
+track "Keys"
+  type poly_voice
+  notes pitched
+  clef grand
+  lead
+
+track "Bass"
+  type mono_voice
+  notes pitched
+  clef bass
+
+song_composition
+  key C major  meter 4/4  tempo 120 beats/min
+  "Count-in"
+  "Verse"  repeat 2
+  "Close"
+song_composition_close
+
+section "Count-in"  count-in
+  meter 4/4  tempo 120 beats/min
+  line "Beat"  | C4:q> C4:q C4:q C4:q |
+
+section "Verse"
+  key C major  meter 4/4  tempo 120 beats/min
+  line "Keys"  sample_source  | I | V |
+  line "Keys"  | ?:w | ?:h ?:h |
+  line "Bass"  | A2:q> A2:q D2:q D2:q | F#2:q F#2:q F#2:h |
+  line "Beat"  | D4:q> D4:q D4:q> D4:q | D4:q D4:q D4:q D4:q |
+
+section "Close"
+  key C major  meter 4/4  tempo 120 beats/min
+  line "Keys"  sample_source  | I |
+  line "Keys"  | ?:w |
+  line "Bass"  | D2:q> D2:q D2:q> D2:e D2:e |
+  line "Beat"  | C4:q> C4:q C4:q> C4:q |

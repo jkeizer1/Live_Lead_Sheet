@@ -21,6 +21,11 @@ track "Beat"
   notes pitched
   clef bass
 
+track "Beat Snare"
+  type mono_voice
+  notes pitched
+  clef treble
+
 track "Clock"
   type clock_and_transport
 
@@ -35,6 +40,12 @@ song_composition
   "S1"  use_section_key_default  use_section_tempo_default
   "S2"  repeat 2  use_section_tempo_default
   "S3"  use_section_tempo_default
+  "S1"  key C major
+  "S1"  key G minor
+  "S3"
+  "Minor blues"  key C minor
+  "S1"  key Bb minor
+  "S1"  key G minor
 song_composition_close
 
 # C – G – Am – F
@@ -45,6 +56,7 @@ section "S1"
   line "Bass"  dynamics  | r:w |% pp < | r:h r:q ff:q %|% mp:w %| pp:w |
   line "Beat"  | C3:q>> C3:q F3:q> F3:q |% C3:q>> C3:q F3:q> F3:q | C3:q>> C3:q F3:q> F3:q %|% C3:q C3:q F3:q F3:q %| r:w |
   line "Beat"  dynamics  | r:w |% r:w | r:w %|% f > p %| r:w |
+  line "Beat Snare"      | C4:q>> C4:q C4:q> C4:q |% C4:q>> C4:q C4:q> C4:q | C4:q>> C4:q C4:q> C4:q %|% C4:q>> C4:q C4:q> C4:q %| r:w |
 
 # G – Am
 
@@ -56,6 +68,9 @@ section "S2"
                |% Bb2:q D2:q G2:q r:q | F2:q D2:q F2:q %|
   line "Beat"  | D3:e> C2:e C2:e |% C2:q> r:e %| C2:q> r:q C2:q r:q |% C2:q> r:q C2:q %|
                |% C2:q> r:q C2:q r:q | G2:h. %|
+  line "Beat Snare"   | C4:e> C4:e C4:e |% C4:e> C4:e C4:e %| C4:q> C4:q C4:q> C4:q |% C4:q> C4:q C4:q %|
+               |% C4:q> C4:q C4:q C4:q | C4:h. %|
+
 
 section "S3"
   meter 4/4 3/4 2/4  key C major  tempo 250 beats/min
@@ -74,10 +89,32 @@ section "S3"
                | D2:q D2:q | D2:q.> D2:q. D2:q | A2:h C4:q | D2:q D2:q |
                | D2:q.> D2:q. D2:q | A2:h C4:q | D2:q D2:q | D2:q> r:q D2:q D2:q |
                | A2:h C4:q | D2:q D2:q | D2:q> r:q D2:q D2:q | r:h. r:q | r:h. C4:q |
-
+  line "Beat Snare" | C4:q> C4:q C4:q C4:q | C4:q> C4:q C4:q | C4:q C4:q | C4:q> C4:q C4:q C4:q |
+               | C4:q> C4:q C4:q | C4:q C4:q | C4:q> C4:q C4:q C4:q | C4:q> C4:q C4:q |
+               | C4:q C4:q | C4:q> C4:q C4:q C4:q | C4:q> C4:q C4:q | C4:q C4:q |
+               | C4:q> C4:q C4:q C4:q | C4:q> C4:q C4:q | C4:q C4:q | C4:q> C4:q C4:q C4:q |
+               | C4:q> C4:q C4:q | C4:q C4:q | C4:q> C4:q C4:q C4:q | C4:q> C4:q C4:q C4:q | C4:q> C4:q C4:q C4:q |
+ 
 
 section "My Count In"  count-in
   meter 4/4
   line "Keys"  | r:w |
   line "Bass"  | C4:q F3:q C3:q C2:q |
   line "Beat"  | r:w |
+  line "Beat Snare"  | r:w |
+
+section "Minor blues"
+  meter 4/4
+  key C major
+  line "Keys"  | ii7:w | iii7:w | IM7:w | iii7:w |
+               | V7:w | V7:w | ii7:w | i7:w |
+               | VI7:w | V7:w | i7:w | V7:w |
+  line "Bass"  | C2:w | C2:w | C2:w | C2:w |
+               | F2:w | F2:w | C2:w | C2:w |
+               | A2:w | G2:w | C2:w | G2:w |
+  line "Beat"  | C2:w | C2:w | C2:w | C2:w |
+               | F2:w | F2:w | C2:w | C2:w |
+               | A2:w | G2:w | C2:w | G2:w |
+  line "Beat Snare"  | C4:q> C4:q C4:q C4:q | C4:q> C4:q C4:q C4:q | C4:q> C4:q C4:q C4:q | C4:q> C4:q C4:q C4:q |
+                     | C4:q> C4:q C4:q C4:q | C4:q> C4:q C4:q C4:q | C4:q> C4:q C4:q C4:q | C4:q> C4:q C4:q C4:q |
+                     | C4:q> C4:q C4:q C4:q | C4:q> C4:q C4:q C4:q | C4:q> C4:q C4:q C4:q | r:w |

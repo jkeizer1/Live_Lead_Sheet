@@ -4,6 +4,7 @@
 //! loop. The window reads where the song is from a shared counter of
 //! ticks, so drawing never touches the output.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -12,7 +13,7 @@ use std::thread::{self, JoinHandle};
 use alsa_output::sequencer_output::{OutputPort, SequencerOutput};
 
 use crate::play_report::PlayReport;
-use crate::play_request::{PlayRequest, Request};
+use crate::play_request::{ChangedEvents, PlayRequest, Request};
 use crate::send_loop::{NO_POSITION, Shared, serve};
 
 /// The ports the thread opened, described for the musician, or why it
@@ -107,6 +108,34 @@ impl Player {
     pub fn play(&self, request: PlayRequest) -> Result<(), String> {
         self.requests
             .send(Request::Play(Box::new(request)))
+            .map_err(|_| String::from("The sending thread has stopped; restart the program."))
+    }
+
+    /// Mutes `track_names` from now on, and unmutes every other track, while
+    /// a play goes on: a newly muted track's sounding notes end at once, and
+    /// an unmuted track sounds again from its next note.
+    ///
+    /// # Errors
+    ///
+    /// When the sending thread has stopped.
+    pub fn set_muted(&self, track_names: BTreeSet<String>) -> Result<(), String> {
+        self.requests
+            .send(Request::SetMuted(track_names))
+            .map_err(|_| String::from("The sending thread has stopped; restart the program."))
+    }
+
+    /// Plays `changed` from where the play is now, in place of the events
+    /// it was playing: an edit heard at once. Only for a song whose length
+    /// and tempo are unchanged, so each position still falls on the same
+    /// instant. A sounding note the new events no longer end is ended at
+    /// once; a changed note sounds from its next start.
+    ///
+    /// # Errors
+    ///
+    /// When the sending thread has stopped.
+    pub fn replace_events(&self, changed: ChangedEvents) -> Result<(), String> {
+        self.requests
+            .send(Request::ReplaceEvents(Box::new(changed)))
             .map_err(|_| String::from("The sending thread has stopped; restart the program."))
     }
 

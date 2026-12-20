@@ -1,4 +1,8 @@
 # Live Lead Sheet — Editor, first draft
+Revision 27 — 20 Dec 2026 (the sender takes muted tracks and edited events while playing)
+
+Revision 26 — 20 Dec 2026 (F3: Shift+Delete removes a line, cue lines included)
+
 Revision 25 — 17 Dec 2026 (Q7 closed: the page turn while playing)
 
 Revision 24 — 17 Dec 2026 (F3: Changed S key; E now edits the Section (was enter); and ESC or enter or ESC returns; unclear if there is content below in Claude's verbosity
@@ -70,7 +74,8 @@ deletes a section and every entry that plays it, asking first. Its bars
 belong to the Section Editor (F3) ("Bars", below). Its lines other than
 each voice track's own (voice layers above 1, dynamics and cue lines), and
 its meter changes, belong to F3 too: B Y makes and changes a dynamics line;
-Ins and Delete add and remove cue lines; B M changes the meter from a bar,
+Ins adds a cue line and Shift+Delete removes the selected line, as it
+deletes any object; B M changes the meter from a bar,
 as a meter mark on the lead line; voice layers wait on their design.
 
 **Every voice track has a line in every section.** The musician sees what
@@ -305,7 +310,9 @@ empty.
 - `crates/app`: the window, the key map, and the song file (saved, watched).
 - `crates/sender`: the sending loop and its thread, which play a schedule to
   a MIDI output from any place in the song, once or looping, and stop on
-  command; the window controls it and reads where the song is. The output
+  command; while playing it takes muted tracks and edited events without
+  stopping (Musical Time and Clock, section 8). The window controls it and
+  reads where the song is. The output
   is behind an interface, so the loop is tested against a recording output
   with a simulated clock. It reports, after each play, how many events it
   handed over late and its longest pause between looks at the clock.
@@ -323,7 +330,7 @@ written by hand in the song file):
 
 - A track's cue definitions (name, destination, message), and a track's
   notes once its lines hold notes or chords.
-- Voice layers above 1; beat grouping. (Cue lines: Ins and Delete in F3;
+- Voice layers above 1; beat grouping. (Cue lines: Ins and Shift+Delete in F3;
   dynamics: B Y; the meter of bars that hold music: B M, Meter Change
   Heuristic.)
 - An entry's section, changed in place (remove the entry and add another).

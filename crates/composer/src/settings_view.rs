@@ -122,7 +122,9 @@ pub enum SettingsKey {
     Notes,
     Lead,
     New,
-    DeleteTrack,
+    /// Shift+Delete or the delete button: the chosen track, or the chosen
+    /// studio row, deleted after asking. Delete alone only edits text.
+    DeleteObject,
     /// Move between the song's pane and the studio's.
     Tab,
     /// Move the chosen track one place up or down among the tracks.
@@ -635,7 +637,7 @@ impl SettingsView {
             SettingsButton::MoveDown => SettingsKey::MoveDown,
             SettingsButton::Layer => SettingsKey::Layer,
             SettingsButton::New => SettingsKey::New,
-            SettingsButton::DeleteTrack => SettingsKey::DeleteTrack,
+            SettingsButton::DeleteTrack => SettingsKey::DeleteObject,
             SettingsButton::Cancel | SettingsButton::Close => SettingsKey::Escape,
         };
         self.key(key)
@@ -728,9 +730,11 @@ impl SettingsView {
                 }
             }
             SettingsKey::New => self.typing = Some((Typing::NewTrack, TextField::new(""))),
-            SettingsKey::DeleteTrack | SettingsKey::Delete => {
-                self.confirming_delete = track;
-            }
+            SettingsKey::DeleteObject => self.confirming_delete = track,
+            SettingsKey::Delete => self.say(
+                MessageKind::Problem,
+                String::from("Shift+Delete deletes the track."),
+            ),
             SettingsKey::Left | SettingsKey::Right | SettingsKey::Backspace | SettingsKey::Tab => {}
         }
         self.follow_track_choice();
@@ -768,11 +772,15 @@ impl SettingsView {
             SettingsKey::Last => self.studio_list.last(),
             SettingsKey::Escape => return SettingsOutcome::Close,
             SettingsKey::Enter => return self.edit_studio_row(),
-            SettingsKey::Delete | SettingsKey::DeleteTrack => {
+            SettingsKey::DeleteObject => {
                 if let Some(view) = self.chosen_studio_row() {
                     self.confirming_studio_removal = removable(view.row);
                 }
             }
+            SettingsKey::Delete => self.say(
+                MessageKind::Problem,
+                String::from("Shift+Delete removes the row."),
+            ),
             SettingsKey::Left
             | SettingsKey::Right
             | SettingsKey::Backspace
@@ -1277,11 +1285,14 @@ mod tests {
     fn deleting_asks_first_and_escape_keeps_the_track() {
         let mut view: SettingsView = view();
         view.list_mut().select(3);
+        // Delete alone deletes nothing; Shift+Delete asks.
         view.key(SettingsKey::Delete);
+        assert_eq!(view.confirming_delete(), None);
+        view.key(SettingsKey::DeleteObject);
         assert_eq!(view.confirming_delete(), Some(1));
         view.key(SettingsKey::Escape);
         assert_eq!(view.confirming_delete(), None);
-        view.key(SettingsKey::Delete);
+        view.key(SettingsKey::DeleteObject);
         assert_eq!(
             command(view.key(SettingsKey::Enter)),
             SettingsCommand::DeleteTrack { track_index: 1 }
@@ -1421,10 +1432,10 @@ mod tests {
             })
         ));
         go_to(&mut view, "To SQ-1");
-        view.key(SettingsKey::Delete);
+        view.key(SettingsKey::DeleteObject);
         assert!(view.confirming_studio_removal().is_some());
         assert_eq!(view.key(SettingsKey::Escape), SettingsOutcome::Nothing);
-        view.key(SettingsKey::Delete);
+        view.key(SettingsKey::DeleteObject);
         assert!(matches!(
             command(view.key(SettingsKey::Enter)),
             SettingsCommand::Studio(crate::studio_settings::StudioEdit::DeletePort {

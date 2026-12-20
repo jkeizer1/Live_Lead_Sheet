@@ -1,0 +1,52 @@
+# Studio of VolcasDec19.song: where its tracks go. Add ports and an output for each track in Song settings (F6, then Tab).
+studio "VolcasDec19 studio"
+
+port "Volca_Sample"
+port "Clock_Transport"
+port "Volca_FM"
+
+track "VSample_Track1"
+  port "Volca_Sample"  channel 1
+
+track "Clock"
+  port "Clock_Transport"
+
+track "VolcaFM"
+  port "Volca_FM"  channel 11
+  velocity minimum 1  mezzo_forte 64  maximum 127
+
+track "VSample_Track2"
+  port "Volca_Sample"  channel 2
+
+track "VSample_Track3"
+  port "Volca_Sample"  channel 3
+
+track "VSample_Track4"
+  port "Volca_Sample"  channel 4
+
+track "VSample_Track5"
+  port "Volca_Sample"  channel 5
+
+track "VSample_Track6"
+  port "Volca_Sample"  channel 6
+
+track "VSample_Track7"
+  port "Volca_Sample"  channel 7
+
+track "VSample_Track8"
+  port "Volca_Sample"  channel 8
+
+track "VSample_Track9"
+  port "Volca_Sample"  channel 9
+
+track "VSample_Track10"
+  port "Volca_Sample"  channel 10
+
+track "VS_CC_Track_1"
+  port "Volca_Sample"  channel 1
+
+track "VolcaFM_CC"
+  port "Volca_FM"  channel 11
+
+track "VS_CC_Track_7"
+  port "Volca_Sample"  channel 7

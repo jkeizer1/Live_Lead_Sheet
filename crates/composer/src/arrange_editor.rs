@@ -48,8 +48,6 @@ pub enum ArrangeKey {
     AddEntry,
     /// The selected entry composed again after itself (`"`).
     Duplicate,
-    /// The selected entry left out (repeat 0) or played once again (M).
-    ToggleMute,
     /// The selected row's key dialog (K).
     KeyDialog,
     /// The selected row's tempo dialog (T).
@@ -60,8 +58,11 @@ pub enum ArrangeKey {
     /// (K in the Section Editor).
     SectionKey,
     /// Delete the selected entry's section and every entry that plays it,
-    /// asking first (Shift+Delete).
+    /// asking first (Shift+Delete in the other modes, which goes to F1).
     DeleteSection,
+    /// Delete the selected row's object (Shift+Delete in F1): an entry, a
+    /// change line, or a section from the sections list, asking first.
+    DeleteObject,
 }
 
 /// What a click in F1 lands on.
@@ -1263,6 +1264,7 @@ impl ArrangeEditor {
                 return self.open_cell(context);
             }
             ArrangeKey::DeleteSection => return self.ask_delete_section(context),
+            ArrangeKey::DeleteObject => return self.delete_object(context),
             ArrangeKey::AddEntry => {
                 self.dialog = Some(ArrangeDialog::AddEntry {
                     after_row: context.composition_row(self.row),
@@ -1271,22 +1273,6 @@ impl ArrangeEditor {
                 });
             }
             ArrangeKey::Duplicate => return self.duplicate(context),
-            ArrangeKey::ToggleMute => {
-                let Some(view) = self
-                    .selected_entry(context.rows)
-                    .and_then(|entry: usize| context.entry_view(entry).map(|view| (entry, view)))
-                else {
-                    return say_problem("Select an entry to leave it out or put it back.");
-                };
-                let repeat_count: u32 = u32::from(view.1.muted);
-                return edit(
-                    ArrangeEdit::EntryRepeat {
-                        entry: view.0,
-                        repeat_count,
-                    },
-                    None,
-                );
-            }
             ArrangeKey::Escape
             | ArrangeKey::Backspace
             | ArrangeKey::Home
@@ -1522,7 +1508,7 @@ impl ArrangeEditor {
                 None
             }
             (ArrangeRow::Change(_), ArrangeColumn::Name) => {
-                say_problem("A change line has no name. Delete removes it.")
+                say_problem("A change line has no name. Shift+Delete removes it.")
             }
             (_, ArrangeColumn::Plays) => {
                 say_problem("Press + or - to play the entry more or fewer times.")
@@ -1713,22 +1699,35 @@ impl ArrangeEditor {
         }
     }
 
+    /// Shift+Delete: the selected row's object goes. An entry or a change
+    /// line is removed (Ctrl+Z brings it back); a section, with every entry
+    /// that plays it, after asking.
+    fn delete_object(&mut self, context: &ArrangeContext<'_>) -> Option<ArrangeRequest> {
+        match context.rows.get(self.row)? {
+            ArrangeRow::Start(_) => {
+                say_problem("The song's start keeps its key, meter and tempo. Change them instead.")
+            }
+            ArrangeRow::Section(_) => self.ask_delete_section(context),
+            ArrangeRow::Entry(entry) => edit(ArrangeEdit::RemoveEntry(entry.entry_index), None),
+            ArrangeRow::Change(change) => edit(ArrangeEdit::RemoveChange(change.line_index), None),
+        }
+    }
+
     /// Delete on the selected cell: an entry's or change line's own key or
-    /// tempo goes (the entry then plays what it inherits); on the name, the
-    /// row goes.
+    /// tempo goes (the entry then plays what it inherits). Rows and sections
+    /// are deleted with Shift+Delete, as every object is.
     fn clear_cell(&mut self, context: &ArrangeContext<'_>) -> Option<ArrangeRequest> {
         let row: &ArrangeRow = context.rows.get(self.row)?;
         match (row, self.column) {
             (ArrangeRow::Start(_), _) => {
                 say_problem("The song's start keeps its key, meter and tempo. Change them instead.")
             }
-            // Deleting a section is Shift+Delete's, as everywhere.
             (ArrangeRow::Section(_), _) => say_problem("Shift+Delete deletes a section."),
-            (ArrangeRow::Entry(entry), ArrangeColumn::Name) => {
-                edit(ArrangeEdit::RemoveEntry(entry.entry_index), None)
+            (ArrangeRow::Entry(_), ArrangeColumn::Name) => {
+                say_problem("Shift+Delete removes the entry.")
             }
-            (ArrangeRow::Change(change), ArrangeColumn::Name) => {
-                edit(ArrangeEdit::RemoveChange(change.line_index), None)
+            (ArrangeRow::Change(_), ArrangeColumn::Name) => {
+                say_problem("Shift+Delete removes the change line.")
             }
             (ArrangeRow::Entry(entry), ArrangeColumn::Key) => {
                 if entry.key_origin != Origin::Entry {

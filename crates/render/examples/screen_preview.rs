@@ -353,7 +353,7 @@ fn run() -> Result<(), String> {
                         shell.type_text("Pad");
                     }
                     "settings_delete" => {
-                        shell.handle_key(ShellKey::Delete);
+                        shell.handle_key(ShellKey::DeleteObject);
                     }
                     "settings_studio" | "settings_studio_none" => {
                         shell.handle_key(ShellKey::Tab);
@@ -366,7 +366,7 @@ fn run() -> Result<(), String> {
                             shell.handle_key(ShellKey::Down);
                         }
                         shell.handle_key(if argument == "settings_studio_remove" {
-                            ShellKey::Delete
+                            ShellKey::DeleteObject
                         } else {
                             ShellKey::Enter
                         });

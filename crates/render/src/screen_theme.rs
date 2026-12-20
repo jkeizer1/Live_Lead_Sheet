@@ -136,6 +136,14 @@ pub fn waiting_for_key() -> [f32; 4] {
     srgb(255, 214, 72)
 }
 
+/// "muted" under a line's name: a soft magenta, apart from the problem red,
+/// the playhead's amber and the repeat teal, so a silenced line is seen at
+/// once.
+#[must_use]
+pub fn muted_line() -> [f32; 4] {
+    srgb(206, 130, 206)
+}
+
 #[must_use]
 pub fn problem() -> [f32; 4] {
     srgb(214, 120, 110)

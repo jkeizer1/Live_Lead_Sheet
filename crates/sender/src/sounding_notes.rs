@@ -3,6 +3,9 @@
 //! section 8), because removing the queued events also removes their own
 //! Note Offs.
 //!
+//! Muting a track while it plays ends that track's sounding notes the same
+//! way, so each note remembers the track that started it.
+//!
 //! A note counts as sounding from the moment its Note On is handed over
 //! until its Note Off is due, even if the Note On itself is still waiting
 //! in the queue: a Note Off for a note that is not sounding is harmless,
@@ -18,6 +21,8 @@ pub(crate) struct SoundingNote {
     pub(crate) port: OutputPortName,
     pub(crate) channel: MidiChannel,
     pub(crate) note: NoteNumber,
+    /// The track whose Note On started it.
+    track_name: String,
     /// When its Note Off is due, once that has been handed over.
     note_off_due: Option<Instant>,
 }
@@ -28,24 +33,53 @@ pub(crate) struct SoundingNotes {
 }
 
 impl SoundingNotes {
-    /// A Note On was handed over.
+    /// A Note On of `track_name` was handed over.
     pub(crate) fn started(
         &mut self,
         port: &OutputPortName,
         channel: MidiChannel,
         note: NoteNumber,
+        track_name: &str,
     ) {
         match self.find(port, channel, note) {
             // The same note again before the earlier one ended: one Note Off
             // ends both at the receiver, so one entry is enough.
-            Some(index) => self.notes[index].note_off_due = None,
+            Some(index) => {
+                self.notes[index].note_off_due = None;
+                track_name.clone_into(&mut self.notes[index].track_name);
+            }
             None => self.notes.push(SoundingNote {
                 port: port.clone(),
                 channel,
                 note,
+                track_name: track_name.to_string(),
                 note_off_due: None,
             }),
         }
+    }
+
+    /// The notes whose Note Off has not been handed over yet.
+    pub(crate) fn awaiting_note_off(&self) -> Vec<SoundingNote> {
+        self.notes
+            .iter()
+            .filter(|sounding: &&SoundingNote| sounding.note_off_due.is_none())
+            .cloned()
+            .collect()
+    }
+
+    /// The notes of `track_name` still sounding at `now`. They stay listed:
+    /// a second Note Off at Stop is harmless.
+    pub(crate) fn sounding_on_track(
+        &mut self,
+        track_name: &str,
+        now: Instant,
+    ) -> Vec<SoundingNote> {
+        self.forget_ended(now);
+        self.notes
+            .iter()
+            .filter(|sounding: &&SoundingNote| sounding.track_name == track_name)
+            .cloned()
+            .collect()
     }
 
     /// The note's Note Off was handed over, due at `due`. A Note Off for a

@@ -87,6 +87,8 @@ impl Prepared {
                 .iter()
                 .map(|track| (track.port().clone(), track.channel()))
                 .collect(),
+            // This test mutes nothing.
+            muted_tracks: std::collections::BTreeSet::new(),
         }
     }
 }

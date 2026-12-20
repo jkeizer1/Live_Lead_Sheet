@@ -174,9 +174,9 @@ fn key_help(view: &SettingsView) -> &'static str {
     } else if view.picker().is_some() {
         "Left and Right choose   Enter takes it   Esc puts it away"
     } else if view.pane() == Pane::Song {
-        "Enter edits   T type   C clef   L lead   V layer names   Ctrl+Up/Down moves   N new   Delete removes   Tab studio   Esc closes"
+        "Enter edits   T type   C clef   L lead   V layer names   Ctrl+Up/Down moves   N new   Shift+Delete removes   Tab studio   Esc closes"
     } else {
-        "Enter edits or steps the value   Delete removes   Tab song   Esc closes"
+        "Enter edits or steps the value   Shift+Delete removes   Tab song   Esc closes"
     }
 }
 
@@ -832,13 +832,13 @@ fn draw_buttons(
             ("Up (Ctrl+Up)", SettingsButton::MoveUp),
             ("Down (Ctrl+Down)", SettingsButton::MoveDown),
             ("New track (N)", SettingsButton::New),
-            ("Delete track (Del)", SettingsButton::DeleteTrack),
+            ("Delete track (Shift+Del)", SettingsButton::DeleteTrack),
             ("Close (Esc)", SettingsButton::Close),
         ]
     } else {
         vec![
             ("Edit (Enter)", SettingsButton::Edit),
-            ("Remove (Del)", SettingsButton::DeleteTrack),
+            ("Remove (Shift+Del)", SettingsButton::DeleteTrack),
             ("Close (Esc)", SettingsButton::Close),
         ]
     };

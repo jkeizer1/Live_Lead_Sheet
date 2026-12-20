@@ -59,6 +59,12 @@ client = "disting NT"
 port = "disting NT MIDI 1"
 direction = "send"
 
+[[port]]
+id = "lead-sheet-beat-snare"
+client = "Lead Sheet"
+port = "Beat Snare"
+direction = "send"
+
 # --- Clock -------------------------------------------------------------------
 # One clock master. Only routes from the master may pass "clock" and "transport".
 # Use master = "none" to pass no clock at all.
@@ -96,4 +102,10 @@ messages = ["note"]
 from = "lead-sheet-beat-pulse"
 to = "disting-nt-rcv"
 channels = [3, 15]
+messages = ["note"]
+
+[[route]]
+from = "lead-sheet-beat-snare"
+to = "disting-nt-rcv"
+channels = [4]
 messages = ["note"]

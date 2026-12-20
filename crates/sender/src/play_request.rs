@@ -1,5 +1,7 @@
 //! What to play, and the commands the sending thread takes.
 
+use std::collections::BTreeSet;
+
 use player::schedule::ScheduledEvent;
 use player::song_plan::TempoChange;
 use vocabulary::midi_values::MidiChannel;
@@ -20,11 +22,28 @@ pub struct PlayRequest {
     pub clock_port: OutputPortName,
     /// Each note track's port and channel, silenced when playing stops.
     pub note_outputs: Vec<(OutputPortName, MidiChannel)>,
+    /// The tracks muted when the play starts, by name: their note-ons and
+    /// cues are held back (their note-offs still go, which is harmless).
+    pub muted_tracks: BTreeSet<String>,
+}
+
+/// The events of the song after an edit made while it plays, when the edit
+/// changed neither its length nor its tempo: positions in ticks still name
+/// the same bars and beats, so the play goes on from where it is.
+pub struct ChangedEvents {
+    pub events: Vec<ScheduledEvent>,
+    pub note_outputs: Vec<(OutputPortName, MidiChannel)>,
 }
 
 /// A command to the sending thread.
 pub(crate) enum Request {
     Play(Box<PlayRequest>),
+    /// The events played from now on; ignored while nothing plays.
+    ReplaceEvents(Box<ChangedEvents>),
+    /// The tracks muted from now on, by name, replacing the set the play
+    /// started with. A track newly muted has its sounding notes ended at
+    /// once. Ignored while nothing plays: the next Play brings its own set.
+    SetMuted(BTreeSet<String>),
     Stop,
     Quit,
 }

@@ -6,6 +6,7 @@
 //! are worked out here from the tempo (120 quarter notes/min), not by the
 //! code under test.
 
+use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::mpsc::{self, Receiver, Sender};
 
@@ -19,13 +20,14 @@ use vocabulary::phrase_cue::TransportMessage;
 use vocabulary::ticks::TICKS_PER_QUARTER_NOTE;
 
 use crate::play_report::PlayReport;
-use crate::play_request::{PlayRequest, Request};
+use crate::play_request::{ChangedEvents, PlayRequest, Request};
 use crate::recording_output::{RecordingOutput, ScriptedCommand, Sent, SentEvent, SentNow};
 use crate::send_loop::{NO_POSITION, Shared, serve};
 
 const SONG: &str = include_str!("../../../songs_canonical/sender/play_plain.song");
 const STUDIO: &str = include_str!("../../../songs_canonical/sender/play_plain.studio");
 const DELAYED_STUDIO: &str = include_str!("../../../songs_canonical/sender/play_delay.studio");
+const BASS_UP_SONG: &str = include_str!("../../../songs_canonical/sender/play_plain_bass_up.song");
 
 /// Where the simulated clock starts.
 const START_NS: u64 = 1_000_000_000;
@@ -45,7 +47,11 @@ struct TestSong {
 }
 
 fn load(studio_text: &str) -> TestSong {
-    let song = parse_song("play_plain.song", SONG).unwrap();
+    load_song(SONG, studio_text)
+}
+
+fn load_song(song_text: &str, studio_text: &str) -> TestSong {
+    let song = parse_song("play_plain.song", song_text).unwrap();
     let studio = parse_studio("play_plain.studio", studio_text).unwrap();
     let plan: SongPlan = plan_song(&song, &studio).unwrap();
     let events: Vec<ScheduledEvent> = schedule(
@@ -78,6 +84,7 @@ fn request(
             .iter()
             .map(|track| (track.port().clone(), track.channel()))
             .collect(),
+        muted_tracks: BTreeSet::new(),
     }
 }
 
@@ -646,4 +653,148 @@ fn a_loop_held_up_for_80_ms_reports_the_pause_and_the_events_it_handed_over_late
     )
     .unwrap();
     assert_eq!(report.late_events, late_by_output);
+}
+
+/// Whether `sent` is a note-on on `port`.
+fn note_on_at(sent: &Sent, port: &str) -> bool {
+    matches!(&sent.event, SentEvent::NoteOn { port: on_port, .. } if on_port == port)
+}
+
+#[test]
+fn a_track_muted_when_the_play_starts_sends_no_note_on_and_the_others_play_as_written() {
+    let song: TestSong = load(STUDIO);
+    let mut muted_request: PlayRequest = request(&song, 0, None, false);
+    muted_request.muted_tracks = BTreeSet::from([String::from("Bass")]);
+    let (output, problems) = run(muted_request, 1, |_| {});
+    assert_eq!(problems, Vec::<String>::new());
+    let delivered: Vec<Sent> = output.delivered();
+    assert!(!delivered.iter().any(|sent| note_on_at(sent, "Bass")));
+    // Every other port gets exactly what the score says.
+    let first_ns: u64 = START_NS + START_DELAY_NS;
+    let others = |pairs: Vec<(SentEvent, u64)>| -> Vec<(SentEvent, u64)> {
+        pairs
+            .into_iter()
+            .filter(|(event, _)| {
+                !matches!(event,
+                    SentEvent::NoteOn { port, .. }
+                    | SentEvent::NoteOff { port, .. }
+                    | SentEvent::TouchingNoteOff { port, .. } if port == "Bass")
+            })
+            .collect()
+    };
+    assert_eq!(
+        others(pairs(&delivered)),
+        others(expected_stretch(&song, 0, None, first_ns))
+    );
+}
+
+#[test]
+fn a_track_muted_while_playing_ends_its_notes_at_once_and_unmuted_plays_from_its_next_note() {
+    let song: TestSong = load(STUDIO);
+    // 4.3 s at 120 q/min is 8.6 q: inside beat 1 of the song's third bar,
+    // while the Bass holds a note; unmuted 2 s later, a bar on.
+    let mute_ns: u64 = START_NS + START_DELAY_NS + 4_300_000_000;
+    let unmute_ns: u64 = mute_ns + 2_000_000_000;
+    let (output, problems) = run(request(&song, 0, None, false), 1, |output| {
+        output.at(
+            mute_ns,
+            ScriptedCommand::SetMuted(BTreeSet::from([String::from("Bass")])),
+        );
+        output.at(unmute_ns, ScriptedCommand::SetMuted(BTreeSet::new()));
+    });
+    assert_eq!(problems, Vec::<String>::new());
+    // The Bass note sounding at the mute gets its Note Off at once.
+    let ended_at_mute: Vec<u64> = output
+        .sent_now()
+        .into_iter()
+        .filter(|(at_ns, sent)| {
+            *at_ns < unmute_ns && matches!(sent, SentNow::NoteOff { port, .. } if port == "Bass")
+        })
+        .map(|(at_ns, _)| at_ns)
+        .collect();
+    assert!(!ended_at_mute.is_empty(), "{:?}", output.sent_now());
+    assert!(
+        ended_at_mute
+            .iter()
+            .all(|at_ns| *at_ns >= mute_ns && *at_ns < mute_ns + 10_000_000)
+    );
+    // No Bass note-on is handed over while muted (the 50 ms lead may have
+    // handed one over just before the mute).
+    let sent: Vec<Sent> = output.sent();
+    assert!(!sent.iter().any(|item| {
+        note_on_at(item, "Bass")
+            && item.handed_over_ns > mute_ns + 5_000_000
+            && item.handed_over_ns < unmute_ns
+    }));
+    // Unmuted, the Bass plays again; the other tracks never stopped.
+    assert!(
+        sent.iter()
+            .any(|item| note_on_at(item, "Bass") && item.handed_over_ns >= unmute_ns)
+    );
+    assert!(sent.iter().any(|item| {
+        note_on_at(item, "Harmony") || note_on_at(item, "Beat pulse")
+    } && item.handed_over_ns > mute_ns
+        && item.handed_over_ns < unmute_ns));
+}
+
+/// The note numbers of the Bass note-ons in `sent`.
+fn bass_notes(sent: &[&Sent]) -> BTreeSet<u8> {
+    sent.iter()
+        .filter_map(|item| match &item.event {
+            SentEvent::NoteOn { port, note, .. } if port == "Bass" => Some(*note),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn an_edit_while_playing_is_heard_from_the_next_event_and_a_changed_sounding_note_ends_at_once() {
+    let song: TestSong = load(STUDIO);
+    let edited: TestSong = load_song(BASS_UP_SONG, STUDIO);
+    // 4.3 s at 120 q/min is 8.6 q: inside the first E2 (note 40) of the
+    // verse's second bar; the edit makes it F#2 (42).
+    let edit_ns: u64 = START_NS + START_DELAY_NS + 4_300_000_000;
+    let changed: ChangedEvents = ChangedEvents {
+        events: edited.events.clone(),
+        note_outputs: request(&edited, 0, None, false).note_outputs,
+    };
+    let (output, problems) = run(request(&song, 0, None, false), 1, |output| {
+        output.at(edit_ns, ScriptedCommand::ReplaceEvents(Box::new(changed)));
+    });
+    assert_eq!(problems, Vec::<String>::new());
+    // The sounding E2 gets its Note Off at once, at the edit.
+    let ended: Vec<(u64, SentNow)> = output.sent_now();
+    assert!(
+        ended.iter().any(|(at_ns, sent)| {
+            *at_ns >= edit_ns
+                && *at_ns < edit_ns + 10_000_000
+                && *sent
+                    == SentNow::NoteOff {
+                        port: String::from("Bass"),
+                        channel: MidiChannel::new(2).unwrap().wire_value(),
+                        note: 40,
+                    }
+        }),
+        "{ended:?}"
+    );
+    // After the edit, the Bass plays the edited notes only.
+    let sent: Vec<Sent> = output.delivered();
+    let after: Vec<&Sent> = sent
+        .iter()
+        .filter(|item| item.handed_over_ns > edit_ns + 5_000_000)
+        .collect();
+    let edited_bass: BTreeSet<u8> = BTreeSet::from([38, 42, 45]);
+    assert_eq!(bass_notes(&after), edited_bass);
+    // Nothing was handed over twice: one clock pulse per 210 ticks, as
+    // the score has them.
+    let pulses: usize = sent
+        .iter()
+        .filter(|item| matches!(item.event, SentEvent::ClockPulse { .. }))
+        .count();
+    let scored_pulses: usize = song
+        .events
+        .iter()
+        .filter(|event| matches!(event.action, OutputAction::ClockPulse))
+        .count();
+    assert_eq!(pulses, scored_pulses);
 }

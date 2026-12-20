@@ -1,4 +1,4 @@
-//! Tests of Ins and Delete for cue lines in the Section Editor (EFS-5.14),
+//! Tests of Ins and Shift+Delete for cue lines in the Section Editor (EFS-5.14),
 //! on `songs_canonical/line_menu/line_menu.song`.
 
 use super::*;
@@ -103,7 +103,7 @@ fn delete_asks_and_another_key_between_keeps_the_line() {
     let full_cues: &str = "line \"Cues\"  | \"Start SQ-1\":w | r:w |";
     session.handle(Command::DeleteLine);
     assert!(
-        message(&session).contains("Press Delete again"),
+        message(&session).contains("Press Shift+Delete again"),
         "{}",
         message(&session)
     );

@@ -746,53 +746,36 @@ pub fn draw(
             Vec::new()
         };
     let control_rows_height: f32 = count_as_f32(control_rows.len()) * CONTROL_ROW_UNITS * unit;
-    let mut budget: f32 = area.bottom_y_pixels
+    let budget: f32 = area.bottom_y_pixels
         - area.top_y_pixels
         - chord_row
         - 2.0 * unit
         - keys_height
         - control_rows_height;
     let selected_track: usize = session.selection.track;
-    let mut priority: Vec<usize> = (0..timeline.tracks.len()).collect();
-    priority.sort_by_key(|index| {
-        (
-            *index != selected_track,
-            !timeline.tracks[*index].lead,
-            *index,
-        )
-    });
-    let mut shown_tracks: Vec<usize> = Vec::new();
-    let mut hidden: Vec<&str> = Vec::new();
-    for index in priority {
-        let height: f32 = track_height(index);
-        if height <= budget {
-            budget -= height;
-            shown_tracks.push(index);
-        } else {
-            hidden.push(&timeline.tracks[index].name);
-        }
-    }
-    shown_tracks.sort_unstable();
-    if !hidden.is_empty() {
-        let note: String = format!("Hidden for room: {}", hidden.join(", "));
-        canvas.text(
-            &note,
-            area.right_x_pixels - unit,
-            area.bottom_y_pixels - 0.6 * unit,
-            1.0 * unit,
-            Align::Right,
-            colors::problem(),
-        )?;
-    }
+    // The tracks scroll one at a time as the selection leaves the view, the
+    // lead with the others (EFS-1.12: tracks that do not fit are hidden,
+    // never dropped silently; the scroll marks, drawn last, say so).
+    let heights_pixels: Vec<f32> = (0..timeline.tracks.len()).map(track_height).collect();
+    let in_view: TracksInView = tracks_in_view(
+        &heights_pixels,
+        selected_track,
+        session.staff_first_scrolled_track,
+        budget,
+    );
+    canvas.staff_first_scrolled_track = Some(in_view.first_scrolled_track);
+    let some_tracks_hidden: bool = in_view.some_hidden;
+    let shown_tracks: Vec<usize> = in_view.shown;
     if as_composed
         && let Some(note) = timeline
             .entries
             .get(session.selection.entry)
             .and_then(|entry: &EntryView| entry.bars_as_composed.repeat_signs_note())
     {
+        // Right of the scroll mark in the lower left corner.
         canvas.text(
             &note.text,
-            area.left_x_pixels + unit,
+            area.left_x_pixels + (2.0 * SCROLL_MARK_INSET_UNITS + 0.5) * unit,
             area.bottom_y_pixels - 0.6 * unit,
             1.0 * unit,
             Align::Left,
@@ -1082,7 +1065,7 @@ pub fn draw(
             },
             &section_columns,
             &spacings,
-            selected,
+            (selected, session.is_track_muted(&line.track_name)),
         )?;
         track_top += CONTROL_ROW_UNITS * unit;
     }
@@ -1153,6 +1136,18 @@ pub fn draw(
             colors::text_soft(),
         )?;
         canvas.hit(form_area, HitTarget::LineForm(track_index));
+        // Muted for playback (M in F3): said under the name; nothing when
+        // the line plays.
+        if session.is_track_muted(&track.name) {
+            canvas.text(
+                "muted",
+                area.left_x_pixels + 0.5 * unit,
+                form_area.bottom_y_pixels + 1.2 * unit,
+                1.0 * unit,
+                Align::Left,
+                colors::muted_line(),
+            )?;
+        }
         let (source_y, rhythm_y, staff_top_y): (Option<f32>, Option<f32>, f32) = if form.sampled {
             let source_y: f32 = track_top + SOURCE_ROW_SPACES * space;
             let rhythm_y: f32 = source_y + RHYTHM_LINE_SPACES * space;
@@ -1212,7 +1207,125 @@ pub fn draw(
         )?;
         track_top += height;
     }
+    // Last, so no bar's tint or track covers them.
+    if some_tracks_hidden {
+        for x_pixels in [
+            area.left_x_pixels + SCROLL_MARK_INSET_UNITS * unit,
+            area.right_x_pixels - SCROLL_MARK_INSET_UNITS * unit,
+        ] {
+            draw_scroll_mark(canvas, x_pixels, area.bottom_y_pixels, unit);
+        }
+    }
     Ok(())
+}
+
+/// From the side edge of the view to the middle of a scroll mark.
+const SCROLL_MARK_INSET_UNITS: f32 = 1.0;
+
+/// The tracks the staff view draws, and where its scroll now stands.
+#[derive(Debug, Clone, PartialEq)]
+struct TracksInView {
+    /// Indexes in the timeline's tracks, in the song's order.
+    shown: Vec<usize>,
+    /// The first track in view (see `Session::staff_first_scrolled_track`).
+    first_scrolled_track: usize,
+    /// Whether any track is out of view.
+    some_hidden: bool,
+}
+
+/// Which tracks fit in `budget_pixels`, track `i` being `heights_pixels[i]`
+/// high: one run, in the song's order, starting at `first_scrolled_track`.
+/// The lead is the first track like any other and scrolls away with them.
+/// The run moves only when the selected track would leave it, so Down on
+/// the last track in view brings in the next and drops the top one, and Up
+/// on the top one does the opposite. When the run reaches the last track,
+/// it fills any room left with the tracks above it.
+fn tracks_in_view(
+    heights_pixels: &[f32],
+    selected_track: usize,
+    first_scrolled_track: usize,
+    budget_pixels: f32,
+) -> TracksInView {
+    let track_count: usize = heights_pixels.len();
+    if track_count == 0 {
+        return TracksInView {
+            shown: Vec::new(),
+            first_scrolled_track: 0,
+            some_hidden: false,
+        };
+    }
+    // The run is first..end, end not included.
+    let mut first: usize = first_scrolled_track.min(track_count - 1);
+    if selected_track < first {
+        first = selected_track;
+    }
+    let run_end = |first: usize| -> usize {
+        let mut used_pixels: f32 = 0.0;
+        let mut end: usize = first;
+        while end < track_count && used_pixels + heights_pixels[end] <= budget_pixels {
+            used_pixels += heights_pixels[end];
+            end += 1;
+        }
+        end
+    };
+    let mut end: usize = run_end(first);
+    if selected_track >= end && selected_track < track_count {
+        // The selected track is the run's last: as many above it as fit.
+        let mut used_pixels: f32 = heights_pixels[selected_track];
+        first = selected_track;
+        while first > 0 && used_pixels + heights_pixels[first - 1] <= budget_pixels {
+            first -= 1;
+            used_pixels += heights_pixels[first];
+        }
+        end = run_end(first);
+    }
+    if end == track_count {
+        let mut used_pixels: f32 = heights_pixels[first..end].iter().sum();
+        while first > 0 && used_pixels + heights_pixels[first - 1] <= budget_pixels {
+            first -= 1;
+            used_pixels += heights_pixels[first];
+        }
+    }
+    TracksInView {
+        shown: (first..end).collect(),
+        first_scrolled_track: first,
+        some_hidden: first > 0 || end < track_count,
+    }
+}
+
+/// The mark that says tracks are out of view: an arrow pointing up and
+/// down, its two heads one above the other, centred on `x_pixels` in the
+/// view's bottom corner.
+fn draw_scroll_mark(canvas: &mut Canvas<'_>, x_pixels: f32, bottom_y_pixels: f32, unit: f32) {
+    let color: [f32; 4] = colors::text();
+    let thickness_pixels: f32 = 0.12 * unit;
+    let top_y: f32 = bottom_y_pixels - 1.6 * unit;
+    let bottom_y: f32 = bottom_y_pixels - 0.3 * unit;
+    let head_width: f32 = 0.35 * unit;
+    let head_height: f32 = 0.35 * unit;
+    canvas.line(
+        (x_pixels, top_y),
+        (x_pixels, bottom_y),
+        thickness_pixels,
+        color,
+    );
+    for (tip_y, back_y) in [
+        (top_y, top_y + head_height),
+        (bottom_y, bottom_y - head_height),
+    ] {
+        canvas.line(
+            (x_pixels, tip_y),
+            (x_pixels - head_width, back_y),
+            thickness_pixels,
+            color,
+        );
+        canvas.line(
+            (x_pixels, tip_y),
+            (x_pixels + head_width, back_y),
+            thickness_pixels,
+            color,
+        );
+    }
 }
 
 /// Which composed forms a track has in the bars in view.
@@ -2500,7 +2613,7 @@ fn draw_control_row(
     place: ControlRowPlace,
     section_columns: &[(usize, usize)],
     spacings: &[BarSpacing],
-    selected: bool,
+    (selected, muted): (bool, bool),
 ) -> Result<(), RenderError> {
     let unit: f32 = place.unit;
     let name_color: [f32; 4] = if selected {
@@ -2525,6 +2638,17 @@ fn draw_control_row(
         Align::Left,
         colors::text_faint(),
     )?;
+    // Muted for playback (M in F3), beside "cues" under the name.
+    if muted {
+        canvas.text(
+            "muted",
+            place.left_x + 0.5 * unit + canvas.text_width("cues  ", 0.8 * unit),
+            place.top_y + 2.1 * unit,
+            0.8 * unit,
+            Align::Left,
+            colors::muted_line(),
+        )?;
+    }
     let bars: &Vec<String> = match bars {
         Ok(bars) => bars,
         Err(why) => {
@@ -3758,6 +3882,46 @@ fn draw_notes(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Six tracks, 10 pixels each (the first the lead); room for four.
+    fn in_view(selected_track: usize, first_scrolled_track: usize) -> TracksInView {
+        tracks_in_view(&[10.0; 6], selected_track, first_scrolled_track, 40.0)
+    }
+
+    #[test]
+    fn tracks_scroll_one_at_a_time_the_lead_with_them() {
+        // At the top: tracks 0 to 3.
+        let top: TracksInView = in_view(3, 0);
+        assert_eq!(top.shown, vec![0, 1, 2, 3]);
+        assert!(top.some_hidden);
+        // Down from track 3, the last in view: track 4 comes in, the lead
+        // (track 0) goes.
+        let down: TracksInView = in_view(4, top.first_scrolled_track);
+        assert_eq!(down.shown, vec![1, 2, 3, 4]);
+        // Up to track 2 changes nothing; up to track 0 brings it back.
+        assert_eq!(
+            in_view(2, down.first_scrolled_track).shown,
+            vec![1, 2, 3, 4]
+        );
+        let up: TracksInView = in_view(0, down.first_scrolled_track);
+        assert_eq!(up.shown, vec![0, 1, 2, 3]);
+    }
+
+    #[test]
+    fn the_last_track_selected_is_the_lowest_in_view() {
+        let end: TracksInView = in_view(5, 0);
+        assert_eq!(end.shown, vec![2, 3, 4, 5]);
+        assert_eq!(end.first_scrolled_track, 2);
+        // Scrolled past the end, the room is filled from above.
+        assert_eq!(in_view(5, 5).shown, vec![2, 3, 4, 5]);
+    }
+
+    #[test]
+    fn every_track_fitting_is_not_hidden() {
+        let all: TracksInView = tracks_in_view(&[10.0; 3], 2, 1, 40.0);
+        assert_eq!(all.shown, vec![0, 1, 2]);
+        assert!(!all.some_hidden);
+    }
 
     /// The letter (0 C … 6 B) on `step` of a staff whose bottom line is
     /// letter `bottom_letter`.

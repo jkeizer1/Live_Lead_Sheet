@@ -8,6 +8,7 @@
 //! applies it (Esc drops it). The preview is a whole song, so it can also
 //! be played before it is applied.
 
+use std::collections::BTreeSet;
 use vocabulary::key::Key;
 use vocabulary::progression::Progression;
 use vocabulary::rhythm_pattern::RhythmPattern;
@@ -280,11 +281,16 @@ pub enum Command {
     /// The first note of the previous (-1) or next (1) bar, round the
     /// section (Ctrl+Left and Ctrl+Right in the Section Editor).
     StepBar(i8),
-    /// The first or last note of the bar (Home, End) or of the section
-    /// (Ctrl+Home, Ctrl+End).
+    /// The first or last note of the bar, or of the section (Ctrl+Home,
+    /// Ctrl+End).
     NoteEdge {
         end: bool,
         section: bool,
+    },
+    /// The top track or the bottom one (Home, End in the Section Editor),
+    /// in the selected bar; the view scrolls to show it.
+    TrackEdge {
+        end: bool,
     },
     /// The selected notes' length (1 2 4 8 6 3, `.`, `-`, `=`).
     Length(LengthKey),
@@ -373,7 +379,10 @@ pub enum Command {
     /// Tempo by beats per minute.
     Tempo(i16),
     Repeat(i16),
-    ToggleMute,
+    /// The selected line's track muted for playback, or playing again (M in
+    /// the Section Editor), at once, also while playing. Not written to the
+    /// song.
+    ToggleLineMute,
     MoveEntry(i16),
     /// The selected entry composed again after itself (`"`).
     DuplicateEntry,
@@ -451,6 +460,16 @@ pub struct Session {
     /// How much wider (positive) or narrower than the screen's own choice
     /// the staff draws its bars, in steps of ×1.25.
     pub staff_bar_width_steps: i8,
+    /// The staff view's first track in view, when not every track fits
+    /// (index in the timeline's tracks). The tracks, the lead among them,
+    /// scroll one at a time as the selection leaves the view. The staff
+    /// view settles it each frame (it alone knows the tracks' heights) and
+    /// the window writes it back here.
+    pub staff_first_scrolled_track: usize,
+    /// The tracks muted with M in the Section Editor, by name: a playback
+    /// control for this session only, never written to the song file, so a
+    /// song opens with nothing muted.
+    muted_tracks: BTreeSet<String>,
     /// The row under the cursor in each library: progressions, rhythms.
     cursors: [usize; 2],
     message: Option<Message>,
@@ -500,7 +519,7 @@ pub struct Session {
     meter: Option<MeterDialog>,
     /// The menu of lines Ins can add, while it is open.
     line_menu: Option<LineMenu>,
-    /// The line Delete asked about, so the next Delete removes it; any
+    /// The line Shift+Delete asked about, so the next press removes it; any
     /// other command forgets it.
     line_delete_asked: Option<CueLine>,
     /// The cue dialog (Enter on a cue line's bar), while it is open.
@@ -616,6 +635,9 @@ impl Session {
             },
             cursors: [0, 0],
             staff_bar_width_steps: 0,
+            // Scrolled to the top: the first tracks in the song's order.
+            staff_first_scrolled_track: 0,
+            muted_tracks: BTreeSet::new(),
             message: None,
             messages_said_count: 0,
             said: Vec::new(),
@@ -766,8 +788,16 @@ impl Session {
     }
 
     pub fn say(&mut self, kind: MessageKind, text: String) {
+        self.say_with_hints(kind, text, Vec::new());
+    }
+
+    /// Says `text` on screen; `hints` go only to the message list (Ctrl+?),
+    /// for detail the musician does not need mid-session.
+    pub fn say_with_hints(&mut self, kind: MessageKind, text: String, hints: Vec<String>) {
         self.messages_said_count += 1;
-        self.said.push(SaidMessage::new(kind, text.clone()));
+        let mut said: SaidMessage = SaidMessage::new(kind, text.clone());
+        said.hints = hints;
+        self.said.push(said);
         self.message = Some(Message {
             kind,
             text,
@@ -1076,7 +1106,7 @@ impl Session {
             return;
         }
         // A bar held over full is asked about before it is left; an open
-        // chooser or text entry takes the keys first; then Ins and Delete,
+        // chooser or text entry takes the keys first; then Ins and Shift+Delete,
         // the line commands.
         if self.held_or_entry_takes(command) || self.line_command(command) {
             return;
@@ -1117,6 +1147,13 @@ impl Session {
             Command::ExtendBars(delta) => self.extend_note_bars(isize::from(delta)),
             Command::StepBar(delta) => self.step_note_bar(isize::from(delta)),
             Command::NoteEdge { end, section } => self.note_edge(end, section),
+            Command::TrackEdge { end } => {
+                let last: usize = self.timeline.tracks.len().saturating_sub(1);
+                // Through SelectTrack, so a bar held over full is asked
+                // about before it is left.
+                self.handle(Command::SelectTrack(if end { last } else { 0 }));
+            }
+            Command::ToggleLineMute => self.toggle_line_mute(),
             Command::Commit => self.commit(),
             Command::Cancel => self.cancel(),
             Command::Undo => self.undo(),
@@ -1483,10 +1520,7 @@ impl Session {
             );
         let entry_command: bool = matches!(
             command,
-            Command::Repeat(_)
-                | Command::ToggleMute
-                | Command::MoveEntry(_)
-                | Command::DuplicateEntry
+            Command::Repeat(_) | Command::MoveEntry(_) | Command::DuplicateEntry
         );
         if let Some(name) = self.composed_section.as_deref()
             && (entry_moving || entry_command)
@@ -1513,7 +1547,6 @@ impl Session {
             Command::KeyByFifths(fifths) => self.change_key(fifths, true),
             Command::Tempo(beats_per_minute) => self.change_tempo(beats_per_minute),
             Command::Repeat(delta) => self.change_repeat(delta),
-            Command::ToggleMute => self.toggle_mute(),
             Command::MoveEntry(delta) => self.move_selected_entry(delta),
             Command::DuplicateEntry => duplicate_entry(
                 self.document.text(),
@@ -2453,28 +2486,46 @@ impl Session {
         Ok((text, what))
     }
 
-    fn toggle_mute(&self) -> Result<(String, String), String> {
-        let entry: &EntryView = self
-            .timeline
-            .entries
-            .get(self.selection.entry)
-            .ok_or_else(|| String::from("no entry is selected"))?;
-        let repeat: u32 = u32::from(entry.muted);
-        let text: String = set_entry_repeat(
-            self.document.text(),
-            self.document.source(),
-            self.selection.entry,
-            repeat,
-        )?;
-        let what: String = if entry.muted { "restored" } else { "muted" }.to_string();
-        Ok((
-            text,
-            format!(
-                "Entry {} \"{}\" {what}",
-                self.selection.entry + 1,
-                entry.section_name
-            ),
-        ))
+    /// M in the Section Editor: the selected line's track muted for
+    /// playback, or playing again. A cue line mutes its cue control track.
+    /// Nothing is written to the song. The window hands the muted tracks to
+    /// the player: at once while it plays, else with the next Play.
+    fn toggle_line_mute(&mut self) {
+        if self.mode != Mode::SectionEditor {
+            return;
+        }
+        let track_name: Option<String> = match self.selected_cue_line() {
+            Some(line) => Some(line.track_name),
+            None => self
+                .timeline
+                .tracks
+                .get(self.selection.track)
+                .map(|track| track.name.clone()),
+        };
+        let Some(track_name) = track_name else {
+            self.say(MessageKind::Problem, String::from("No line is selected."));
+            return;
+        };
+        let text: String = if self.muted_tracks.remove(&track_name) {
+            format!("\"{track_name}\" unmuted.")
+        } else {
+            let said: String = format!("\"{track_name}\" muted.");
+            self.muted_tracks.insert(track_name);
+            said
+        };
+        self.say(MessageKind::Done, text);
+    }
+
+    /// Whether `track_name` is muted (M in the Section Editor).
+    #[must_use]
+    pub fn is_track_muted(&self, track_name: &str) -> bool {
+        self.muted_tracks.contains(track_name)
+    }
+
+    /// The tracks muted with M, by name, for the player.
+    #[must_use]
+    pub fn muted_tracks(&self) -> &BTreeSet<String> {
+        &self.muted_tracks
     }
 
     fn move_selected_entry(&self, delta: i16) -> Result<(String, String), String> {
@@ -2900,8 +2951,6 @@ mod tests {
         session.handle(Command::Repeat(1));
         expect_done(&session);
         assert!(session.document().text().contains("\"Verse\"  repeat 3"));
-        session.handle(Command::ToggleMute);
-        assert!(session.timeline().entries[1].muted);
     }
 
     #[test]
@@ -2957,6 +3006,56 @@ mod tests {
             text.contains("line \"Keys\"  | I[2ndInversion]:h I:h |"),
             "{text}"
         );
+    }
+
+    #[test]
+    fn m_mutes_the_selected_line_for_this_session_only() {
+        let mut session: Session = session();
+        session.handle(Command::SetMode(Mode::SectionEditor));
+        session.handle(Command::SelectTrack(1));
+        let before: String = session.document().text().to_string();
+        let unsaved_before: bool = session.document().has_unsaved_edits();
+        session.handle(Command::ToggleLineMute);
+        expect_done(&session);
+        assert!(session.is_track_muted("Bass"));
+        assert!(!session.is_track_muted("Keys"));
+        // Not composed: the song text and its unsaved state are untouched.
+        assert_eq!(session.document().text(), before);
+        assert_eq!(session.document().has_unsaved_edits(), unsaved_before);
+        session.handle(Command::ToggleLineMute);
+        assert!(!session.is_track_muted("Bass"));
+    }
+
+    #[test]
+    fn home_and_end_select_the_top_and_the_last_track() {
+        let mut session: Session = session();
+        session.handle(Command::SetMode(Mode::SectionEditor));
+        session.handle(Command::TrackEdge { end: true });
+        assert_eq!(session.selection.track, session.timeline().tracks.len() - 1);
+        session.handle(Command::TrackEdge { end: false });
+        assert_eq!(session.selection.track, 0);
+    }
+
+    #[test]
+    fn a_rest_on_a_midi_note_track_becomes_the_clefs_middle_note() {
+        let text: &str = include_str!("../../../songs_canonical/composer/rest_to_midi_note.song");
+        let document: SongDocument =
+            SongDocument::new("rest_to_midi_note.song", text.to_string()).unwrap();
+        let libraries: Libraries =
+            Libraries::read("p.library", PROGRESSIONS, "r.library", RHYTHMS).unwrap();
+        let mut session: Session = Session::new(document, libraries);
+        session.handle(Command::SetMode(Mode::SectionEditor));
+        session.handle(Command::SelectElement {
+            entry: 0,
+            bar: 0,
+            track: 1,
+            element: 0,
+            pass_number: 1,
+        });
+        session.handle(Command::ToggleRest);
+        expect_done(&session);
+        let text: &str = session.document().text();
+        assert!(text.contains("line \"Sample\"  | B4:h. |"), "{text}");
     }
 
     #[test]

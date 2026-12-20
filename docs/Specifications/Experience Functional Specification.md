@@ -1,5 +1,11 @@
 # Live Lead Sheet — Experience Functional Specification
 
+Revision 46 — 20 Dec 2026 (EFS-5.17: edits that keep the song's length and tempo are heard while playing)
+
+Revision 45 — 20 Dec 2026 (EFS-5.16: muting a line in the section editor, a playback control, at once while playing; EFS-5.2b: a repeat count of 0 leaves an entry out, not a mute)
+
+Revision 44 — 20 Dec 2026 (EFS-1.12: tracks scroll, the lead with them, an up-and-down arrow when any is out of view; EFS-5.14: Shift+Delete; EFS-5.15: the over-full bar's message and X, a rest on a MIDI note track)
+
 Revision 43 — 17 Dec 2026 (Open questions section; Q1: key changes at a bar, EFS-1.9, not built)
 
 Revision 42 — 17 Dec 2026 (EFS-5.15: bar editing, from the Editor Cheat Sheet)
@@ -160,8 +166,13 @@ and resolution, down to a legible minimum. Scaling applies to both
 directions together: noteheads, symbols, text and spacing grow and shrink
 as one, and nothing is made smaller than the screen can render legibly.
 If the voice tracks cannot
-all fit at that minimum, the lead track is always shown and the screen
-says plainly which tracks are hidden — never silently.
+all fit at that minimum, they scroll, in the song's order: the selected
+track is always in view, and when the selection moves past the top or
+bottom track in view, the tracks move one at a time. The lead track
+scrolls with the others; the chord symbols and numerals above the tracks
+stay in view. While any track is out of view, an arrow pointing up and
+down stands in both lower corners of the view — tracks are never hidden
+silently.
 
 **EFS-1.13 Look.** Dark theme with soft contrast throughout, including
 every control. Chord symbols and counter are readable at arm's
@@ -455,8 +466,8 @@ sets out. No copy of the section is made. Editing the section changes it for eve
 entries instead sets the default for every entry below it, until the next
 such line: a key line overrides each entry's key in the same way, unless the
 entry gives its own key or is marked to play its section's own key. The meter cannot be
-changed in the composition. A repeat count of 0 leaves the entry out, so the player can mute and
-restore an entry by changing one number, which is how a musician skips it
+changed in the composition. A repeat count of 0 leaves the entry out, so the musician can leave out
+and put back an entry by changing one number, which is how a musician skips it
 while testing. A section may be named by several entries, which gives the
 usual song forms, such as AABBAA, without copying bars. The notation is in
 Song Notation, section 5, "Sections".
@@ -594,11 +605,12 @@ the musician adds a line to the section, or removes one:
 - Each cue line has a row above the voice tracks that shows, for each bar
   as played, the bar written for it. A new cue line holds a rest in every
   bar and is written among the section's lines.
-- Delete removes the selected cue line, after asking first.
-- Delete on a voice track's only line is refused with
+- Shift+Delete removes the selected line, after asking first, as it
+  deletes any object.
+- Shift+Delete on a voice track's only line is refused with
   `A voice track keeps one line.`
 - A dynamics line is made and changed with B Y, and a meter with B M;
-  neither is a line Ins adds or Delete removes.
+  neither is a line Ins adds or Shift+Delete removes.
 - Adding and removing a line are ordinary edits: unsaved until Save, and
   undone with U.
 
@@ -619,8 +631,9 @@ Editor Keys Cheat Sheet.
   read gets one, rests throughout, without asking.
 - **A rest turned into a note** takes the lead's chord there: its root on a
   single-note track, placed by the clef as a chord's lowest note is, the
-  chord on a chord track. Where the lead has no chord, the section's tonic;
-  on a MIDI note track, the note on the clef's middle line.
+  chord on a chord track. Where the lead has no chord, the section's tonic.
+  On a MIDI note track, whose notes are note numbers rather than pitches
+  in a key, always the note on the clef's middle line.
 - **Notes take their time from the rests after the last note of the bar.**
   A note made longer, inserted or pasted, or a function wrapped, takes its
   time from those rests, and the notes after it move later. Rests between
@@ -634,9 +647,12 @@ Editor Keys Cheat Sheet.
   rests at the end run out, the notes past the bar's end are rendered in
   red and can still be selected, shortened, moved or deleted. The song
   file keeps the bar as it was until it fits again, so the song still
-  loads and plays. The header says `Bar 3 is over by a quarter note`.
-  Leaving the bar asks: cut the notes past its end, undo the changes to
-  the bar, or keep editing.
+  loads and plays. The message is short, since it comes often:
+  `Bar is over full; X deletes extra notes.` The header says
+  `Bar 3 is over by a quarter note`, and the message list (Ctrl+?) keeps
+  the same detail with the message. X cuts the notes past the bar's end at
+  any time while it is over full. Leaving the bar asks: cut the notes past
+  its end, undo the changes to the bar, or keep editing.
 - **A bar widens when its elements would overlap**, and the bars after it
   move. Bar widths on screen are for reading, not timing.
 - **Bar edits act on every line of the section**, inside repeat signs too:
@@ -660,6 +676,26 @@ Editor Keys Cheat Sheet.
 - **A one-bar repeat** (`%`) plays the bar before it again, in that line
   only, and follows that bar when it is edited.
 - **Every change is one step for undo.**
+
+**EFS-5.16 Muting a line.** In the section editor the musician mutes the
+selected line, voice or cue, and unmutes it with the same key. Muting is a
+playback control, not composing: it silences the line's track for the whole
+song, is never written to the song file, and is not an edit (nothing to
+save or undo); a song always opens with nothing muted. A muted line shows
+`muted` under its name in a colour seen at once; an unmuted line shows
+nothing. A mute takes effect at once, also while the song plays: a newly
+muted track's sounding notes end, and an unmuted track sounds again from
+its next note. Leaving an entry out of the
+composition is a separate thing, done with its repeat count (EFS-5.2b).
+
+**EFS-5.17 Edits heard while playing.** An edit made while the song plays
+is heard at once when it keeps the song's length and tempo: notes and
+chords moved up or down, a library progression previewed or applied, a
+key changed. The play goes on from where it is; each changed note sounds
+from its next start, and a note sounding when its pitch changes ends at
+once rather than hang. An edit that adds or removes bars or plays, or
+changes a tempo, is heard from the next Play, and the message line says
+so.
 
 ## 6. Song file and library files
 
