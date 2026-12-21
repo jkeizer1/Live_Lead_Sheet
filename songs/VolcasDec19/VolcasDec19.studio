@@ -30,7 +30,7 @@ track "VSample_Track5"
 track "VSample_Track6"
   port "Volca_Sample"  channel 6
 
-track "VSample_Track7"
+track "VS_T7_ComeOut"
   port "Volca_Sample"  channel 7
 
 track "VSample_Track8"
