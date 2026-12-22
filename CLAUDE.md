@@ -111,6 +111,8 @@ adapters), but do not build them.
   facts Jim needs to act. No restating his question, no recap, no options
   he did not ask for. Ask at most one question. Check the documentation
   before disputing a fact Jim states.
+- **Short sentences, one idea each.** No chained clauses. When the request
+  is clear, do it in one step; ask only when the decision is Jim's.
 - **Check all three sources before a claim or recommendation about a
   feature:** the EFS (what is required), the Song Notation (how it is
   written), and the code (what is built). The answer says what each one
