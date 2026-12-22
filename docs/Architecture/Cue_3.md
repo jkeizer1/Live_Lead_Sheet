@@ -1,5 +1,7 @@
 # Live Lead Sheet — Cues, third design (concept)
 
+Revision 6 — 22 Dec 2026 (Q5: Jim reverted to the studio holding the offset, set from F3; the documents to change are listed in Q5)
+
 Revision 5 — 22 Dec 2026 (Q5 closed: the delay offset is written on the song's line, `cue_delay 5 ms`)
 
 Revision 4 — 22 Dec 2026 (Q2 and Q4 closed; a delay offset in ms per cue line, Q5; hidden cue tracks take less space, Q6)
@@ -200,6 +202,12 @@ written.
   - (b) In the song, on each section's line: e.g. `line "VolcaFM_CC"  cue_line 2  cue_delay 5 ms  | … |`. Each section may differ.
 - Claude's recommendation was (a): the offset serves a device's timing, which is a studio matter.
 - Raised: Claude, from Jim's delay offset, 22 Dec 2026.
+- Pending revision (Jim, 22 Dec 2026, late): Jim reverted to option (a), the studio holds each cue line's offset, per line number, `cue_line 2  delay_trigger 5 ms`. The offset must be set from the Section Editor (F3): a key on a cue line asks for the offset in ms and writes it to the studio; Ctrl+S saves the studio with the song. Going to the studio pane (F6) for each change is not acceptable, because composing cue lines is highly iterative. Consequence: line 2 of a track has one offset in every section. The conclusion above is not yet rewritten. Documents to change, one at a time:
+  - `Cue_3.md`: this Conclusion line; section 1, the delay bullet (offset in the studio, not on the song's line); section 3, a bullet for the F3 key; section 2, possibly the offset shown beside the line's number (Claude's proposal, not yet confirmed).
+  - `Song Notation.md`: the studio's `delay_trigger` also applies per cue line (today it states it does not apply to cue tracks).
+  - `Experience Functional Specification.md`, EFS-6.6: the studio's device timing includes a cue line's offset.
+  - `Editor Keys Cheat Sheet.md`: the F3 key, once Q3 chooses it.
+  - Code, when built: `crates/player/src/song_plan.rs` refuses `delay_trigger` on a track that is not a voice track.
 
 **OPEN_QUESTION Q6 (raised 22 Dec 2026 17:16):** How is a hidden cue control track rendered, and how do ↑ and ↓ move past it?
 - Context: the purpose of hiding is to free rows of the view for editing the other tracks (Jim, 22 Dec 2026). A hidden track must still show that it exists, but cannot take the space its lines take today. EFS-1.12 never hides a track silently.
