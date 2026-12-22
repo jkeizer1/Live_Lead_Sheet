@@ -35,6 +35,9 @@ pub struct TrackView {
     pub voice: VoiceKind,
     pub clef: Clef,
     pub lead: bool,
+    /// A MIDI note track (`notes midi_note`): its notes never move with a
+    /// key, so its staff carries no key signature.
+    pub midi_notes: bool,
 }
 
 /// A chord symbol at its place in a bar.
@@ -523,7 +526,11 @@ fn voice_tracks(song: &Song) -> Vec<(&Track, TrackView)> {
         .iter()
         .filter_map(|track: &Track| match track.kind() {
             TrackKind::Voice {
-                voice, clef, lead, ..
+                voice,
+                clef,
+                lead,
+                notes,
+                ..
             } => Some((
                 track,
                 TrackView {
@@ -531,6 +538,7 @@ fn voice_tracks(song: &Song) -> Vec<(&Track, TrackView)> {
                     voice: *voice,
                     clef: *clef,
                     lead: *lead,
+                    midi_notes: *notes == vocabulary::song::TrackNotes::MidiNote,
                 },
             )),
             _ => None,

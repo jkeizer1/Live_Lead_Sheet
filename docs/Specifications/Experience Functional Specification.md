@@ -1,6 +1,6 @@
 # Live Lead Sheet — Experience Functional Specification
 
-Revision 47 — 22 Dec 2026 (EFS-5.15 restated in plain words: E replaces the selected notes, ( trp makes the selected time a triplet, ( replaces a function, ( remove leaves plain notes, a function is copied whole, copy and paste on a cue line; a MIDI note track is edited as a pitched track and only never transposed, EFS-2.6; a triplet rendered with one curve and a 3, EFS-1.5)
+Revision 47 — 22 Dec 2026 (EFS-5.15 restated in plain words: E replaces the selected notes, ( trp makes the selected time a triplet, ( replaces a function, ( remove leaves plain notes, a function is copied whole, copy and paste on a cue line; a MIDI note track is edited as a pitched track and only never transposed, EFS-2.6; a triplet rendered with one curve and a 3, and no key signature on a MIDI note track's staff, EFS-1.5)
 
 Revision 46 — 20 Dec 2026 (EFS-5.17: edits that keep the song's length and tempo are heard while playing)
 
@@ -89,7 +89,9 @@ in the order set in the song. Each area has, top to bottom:
   never alters it (EFS-3.4);
 - a **pitch staff** with clef, key signature and time signature (C and ¢
   where the song writes common or cut time), showing each voicing as stacked noteheads,
-  only at change points.
+  only at change points. A MIDI note track's staff has no key signature,
+  since its notes never move with a key; each sharp or flat is written on
+  its note.
 
 Chord symbols and voicings have one size throughout the scaled rendering, the
 smallest that stays legible; bars widen horizontally to make room.

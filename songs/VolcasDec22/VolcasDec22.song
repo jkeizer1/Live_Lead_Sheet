@@ -89,8 +89,8 @@ song_composition_close
 
 section "Intro"
   meter 4/4  key G major
-  line "VolcaFM"  | I:w |
-  line "VSample_Track1"  | B4:q r:q B4:q r:q |
+  line "VolcaFM"  | ii:w |
+  line "VSample_Track1"  | B4:q E5:q B4:q G4:q |
   line "VSample_Track1"  dynamics  | pp:w |
   line "VSample_Track2"  | B4:trp(q q q) B4:trp(q q q)|
   line "VSample_Track3"  | r:q r:q r:q r:q |
@@ -103,7 +103,7 @@ section "Intro"
   line "VSample_Track10"  | r:w |
   line "VolcaFM_CC"  | "ArpType" 0:q "AroDiv" 0:q r:q r:q | 
   line "VS_CC_Track_2"  | "LVL" 15:q r:q r:h |
-  line "VS_CC_Track_1"  | "LVL" 35:q r:q r:h |
+  line "VS_CC_Track_1"  | "LVL" 50:q r:q r:h |
 
 section "S1"
   meter 4/4  key G major

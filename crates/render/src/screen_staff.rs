@@ -1726,6 +1726,12 @@ fn draw_track(
     let first_entry: Option<&EntryView> = shown
         .first()
         .and_then(|bar| timeline.entries.get(bar.entry));
+    // A MIDI note track's notes never move with a key, so its staff carries
+    // no key signature and writes each note's accidental.
+    let midi_notes: bool = timeline
+        .tracks
+        .get(track_index)
+        .is_some_and(|track| track.midi_notes);
     let first_key: Option<Key> = first_entry.and_then(|entry| entry.key);
     // The meter of the first bar in view, which a view starting part way
     // through a section of changing meters may not share with its first bar.
@@ -1797,7 +1803,11 @@ fn draw_track(
         )?;
         let mut time_x: f32 = layout.header_left + KEY_SIGNATURE_X_SPACES * space;
         if let Some(key) = first_key {
-            draw_key_signature(canvas, *staff, key, time_x)?;
+            // The room is kept on a MIDI note track too, so every track's
+            // time signature stands at the same place.
+            if !midi_notes {
+                draw_key_signature(canvas, *staff, key, time_x)?;
+            }
             let count: usize = usize::from(KeySignature::of(key).fifths().unsigned_abs());
             time_x += count_as_f32(count) * ACCIDENTAL_STEP_SPACES * space;
         }
@@ -1867,7 +1877,7 @@ fn draw_track(
             );
         }
         if let Some(signatures) = layout.signatures.get(column) {
-            draw_bar_signatures(canvas, layout, signatures, bar_left)?;
+            draw_bar_signatures(canvas, layout, signatures, bar_left, !midi_notes)?;
         }
         let Some(track_bar) = bar.tracks.get(track_index) else {
             continue;
@@ -2822,12 +2832,15 @@ fn bar_signatures(
 }
 
 /// A bar's new key signature on each staff, then its new time signatures,
-/// after the barline, or after an opening repeat sign's dots.
+/// after the barline, or after an opening repeat sign's dots. A MIDI note
+/// track draws no key signature (`draw_key` false), but its bars keep the
+/// room for one, so every track's notes stand at the same places.
 fn draw_bar_signatures(
     canvas: &mut Canvas<'_>,
     layout: &TrackLayout,
     signatures: &BarSignatures,
     bar_left: f32,
+    draw_key: bool,
 ) -> Result<(), RenderError> {
     let space: f32 = layout.space;
     let after_barline: f32 = if signatures.after_repeat_sign {
@@ -2838,7 +2851,7 @@ fn draw_bar_signatures(
     let key_x: f32 = bar_left + after_barline * space;
     let time_x: f32 = key_x + signatures.key.map_or(0.0, key_signature_room_spaces) * space;
     for staff in &layout.staves {
-        if let Some(key) = signatures.key {
+        if let Some(key) = signatures.key.filter(|_| draw_key) {
             draw_key_signature(canvas, *staff, key, key_x)?;
         }
         if let Some(shown) = &signatures.meter {
@@ -3197,7 +3210,14 @@ fn draw_bar_music(
         return Ok(Vec::new());
     }
     let mut placed: Vec<PlacedElement> = Vec::new();
-    let signature: Option<KeySignature> = entry.key.map(KeySignature::of);
+    // A MIDI note track has no key signature: every accidental is written
+    // on its note.
+    let midi_notes: bool = session
+        .timeline()
+        .tracks
+        .get(track_index)
+        .is_some_and(|track| track.midi_notes);
+    let signature: Option<KeySignature> = entry.key.filter(|_| !midi_notes).map(KeySignature::of);
     let sampled_rows: Option<(f32, f32)> = layout
         .source_y
         .zip(layout.rhythm_y)

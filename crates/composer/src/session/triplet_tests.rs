@@ -314,6 +314,25 @@ fn a_bar_with_a_fit_is_copied_and_pasted() {
 }
 
 #[test]
+fn a_key_change_leaves_a_midi_note_line_as_it_is() {
+    let mut session: Session = session();
+    select(&mut session, NOTES, 0, SAMPLER, 0);
+    let before: String = section_line(&session, "Notes", "Sampler");
+    let pitches = |session: &Session| -> Vec<String> {
+        session.timeline().entries[NOTES].bars[0].tracks[SAMPLER]
+            .elements
+            .iter()
+            .flat_map(|element| element.pitches.iter().map(ToString::to_string))
+            .collect()
+    };
+    let shown_before: Vec<String> = pitches(&session);
+    session.handle(Command::KeyBySemitones(2));
+    expect_done(&session);
+    assert_eq!(section_line(&session, "Notes", "Sampler"), before);
+    assert_eq!(pitches(&session), shown_before);
+}
+
+#[test]
 fn a_removed_euclid_writes_out_its_hits() {
     let mut session: Session = session();
     select(&mut session, SPREAD, 0, SAMPLER, 0);
