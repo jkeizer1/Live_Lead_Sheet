@@ -1,5 +1,7 @@
 # Live Lead Sheet — Song Notation
 
+Revision 60 — 22 Dec 2026 (`notes midi_note`: never transposed is the one difference from `notes pitched`; a chord the editor puts on such a track is written as its notes; such a track may be sampled)
+
 Revision 59 — 16 Dec 2026 (Q44 opened: a cue whose controller value changes, ramps)
 
 Revision 58 — 16 Dec 2026 (meter patterns: a section's `meter` or a meter mark may name several meters the bars take in turn; a meter mark takes no beat grouping)
@@ -698,12 +700,15 @@ different notes, as a sample player does when each note selects a sample.
     and chord numerals, are transposed by a key override (section 5,
     "Sections"), and may be sample sources of chord numerals.
   - `notes midi_note`: the notes are MIDI note numbers the receiver uses,
-    for example to select a sample or a gate. Lines are written as note
-    names too (`C2`), are never transposed, by a key override or by a change of
-    the section's key, and are not marked diatonic or non-diatonic. A chord
-    numeral on such a track, in a coupled line or a sample source, is
-    refused, since it has no meaning there; the message says to write the
-    notes.
+    for example to select a sample or a gate. They are never transposed, by
+    a key override or by a change of the section's key; that is the one
+    difference from `notes pitched`. Lines are written as note names
+    (`C2`), in a coupled line or a sample source, and are not marked
+    diatonic or non-diatonic. A chord numeral written on such a track is
+    refused, and the message says to write the notes. A chord the editor
+    puts there (a library progression, R, a paste) is placed by the clef in
+    the key the section plays in, as on a pitched track, and written as its
+    notes: `[G4 B4 D5]` on a chord track, its root on a single-note track.
 - `clef` — `treble`, `bass`, `alto`, `tenor`, `percussion`, or `grand`
   (treble and bass braced, for chords that run well below middle C). The
   composer composes in the clef; the music stays on the staff and not on
@@ -1854,7 +1859,8 @@ notes with the key?
     minor for minor) in a soft amber.
   - A `notes midi_note` line is written as note names (C2), any number of
     different notes, and is never transposed: its notes select samples or
-    gates on the receiver. It takes no sampled line.
+    gates on the receiver. Otherwise it is composed and edited as a
+    `notes pitched` line is, and it may be sampled (Track Attributes).
   - Absolute notes and intervals are never mixed in one line ("A4" would be
     both the note and the augmented fourth).
   - A key override keeps the section's major or minor and changes only the

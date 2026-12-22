@@ -316,7 +316,11 @@ fn section_lines<'a>(
 }
 
 /// A bar of rests, as written between barlines.
-fn rest_bar_text(meter: TimeSignature) -> Result<String, String> {
+///
+/// # Errors
+///
+/// When the meter's bar cannot be filled with rests on the beat.
+pub(crate) fn rest_bar_text(meter: TimeSignature) -> Result<String, String> {
     let words: Vec<String> = rests(meter, 0, meter.bar_length().ticks(), 0)?
         .iter()
         .map(|rest| element_text(&rest.written, NoteSpelling::NoteNames))

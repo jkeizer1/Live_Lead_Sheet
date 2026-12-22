@@ -41,15 +41,6 @@ pub fn draw(
 ) -> Result<(), RenderError> {
     canvas.fill(area, colors::panel());
     let browsing: bool = session.pane == Pane::Library;
-    canvas.frame(
-        area,
-        if browsing { 2.0 } else { 1.0 },
-        if browsing {
-            colors::focus_edge()
-        } else {
-            colors::border()
-        },
-    );
     let width: f32 = area.right_x_pixels - area.left_x_pixels;
     // The two tabs.
     for (index, (tab, title)) in [
@@ -74,17 +65,6 @@ pub fn draw(
                 colors::panel()
             },
         );
-        if chosen {
-            canvas.fill(
-                rect(
-                    tab_area.left_x_pixels,
-                    tab_area.bottom_y_pixels - 2.0,
-                    tab_area.right_x_pixels - tab_area.left_x_pixels,
-                    2.0,
-                ),
-                colors::selection_edge(),
-            );
-        }
         canvas.text_in(
             title,
             tab_area,
@@ -97,6 +77,11 @@ pub fn draw(
         )?;
         canvas.hit(tab_area, HitTarget::LibraryTab(tab));
     }
+    let chosen_index: usize = match session.tab {
+        LibraryTab::Progressions => 0,
+        LibraryTab::Rhythms => 1,
+    };
+    draw_outline(canvas, area, TAB_UNITS * unit, chosen_index, browsing);
     let rows: Vec<LibraryRow> = session.library_rows();
     let cursor: usize = session.library_cursor();
     let list_top: f32 = area.top_y_pixels + TAB_UNITS * unit + 0.4 * unit;
@@ -215,6 +200,87 @@ pub fn draw(
         _ => {}
     }
     Ok(())
+}
+
+/// The panel's outline, drawn as a tab outline is: it runs up and around
+/// the chosen tab (`chosen_index`, 0 the left one) and is open under it, so
+/// the chosen tab joins the list below; under the other tab it runs along
+/// the tab's bottom. While the panel has the keyboard (`browsing`) the line
+/// is the focus colour, 2 pixels wide; otherwise the border colour, 1 pixel.
+fn draw_outline(
+    canvas: &mut Canvas<'_>,
+    area: ScreenRect,
+    tab_height_pixels: f32,
+    chosen_index: usize,
+    browsing: bool,
+) {
+    let (thickness, color): (f32, [f32; 4]) = if browsing {
+        (2.0, colors::focus_edge())
+    } else {
+        (1.0, colors::border())
+    };
+    let ScreenRect {
+        left_x_pixels: left,
+        top_y_pixels: top,
+        right_x_pixels: right,
+        bottom_y_pixels: bottom,
+    } = area;
+    let half_x: f32 = f32::midpoint(left, right);
+    let tabs_bottom: f32 = top + tab_height_pixels;
+    let chosen_left: bool = chosen_index == 0;
+    let (chosen_from, chosen_to): (f32, f32) = if chosen_left {
+        (left, half_x)
+    } else {
+        (half_x, right)
+    };
+    let (other_from, other_to): (f32, f32) = if chosen_left {
+        (half_x, right)
+    } else {
+        (left, half_x)
+    };
+    // The chosen tab's top and both its sides.
+    canvas.fill(
+        rect(chosen_from, top, chosen_to - chosen_from, thickness),
+        color,
+    );
+    canvas.fill(rect(chosen_from, top, thickness, tabs_bottom - top), color);
+    canvas.fill(
+        rect(chosen_to - thickness, top, thickness, tabs_bottom - top),
+        color,
+    );
+    // Along the other tab's bottom.
+    canvas.fill(
+        rect(
+            other_from,
+            tabs_bottom - thickness,
+            other_to - other_from,
+            thickness,
+        ),
+        color,
+    );
+    // Down both sides of the list, and along its bottom.
+    canvas.fill(
+        rect(
+            left,
+            tabs_bottom - thickness,
+            thickness,
+            bottom - tabs_bottom + thickness,
+        ),
+        color,
+    );
+    canvas.fill(
+        rect(
+            right - thickness,
+            tabs_bottom - thickness,
+            thickness,
+            bottom - tabs_bottom + thickness,
+        ),
+        color,
+    );
+    canvas.fill(
+        rect(left, bottom - thickness, right - left, thickness),
+        color,
+    );
 }
 
 fn highlight(canvas: &mut Canvas<'_>, row_area: ScreenRect, under_cursor: bool, browsing: bool) {

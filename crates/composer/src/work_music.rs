@@ -9,7 +9,7 @@ use vocabulary::key::Key;
 use vocabulary::numeral_standard::NumeralStandard;
 use vocabulary::roman_chord::VoicedChord;
 use vocabulary::song::{
-    ElementContents, Line, Section, Song, Track, TrackKind, TrackNotes, VoiceKind,
+    ChordPlace, ElementContents, Line, Section, Song, Track, TrackKind, TrackNotes, VoiceKind,
 };
 
 use crate::apply::{ApplyTarget, played};
@@ -20,7 +20,7 @@ use crate::line_edit::{
 use crate::line_text::{NoteSpelling, WrittenBar, WrittenElement, WrittenSound};
 use crate::note_edits::{NoteRange, clear_broken_ties};
 use crate::session_music::{
-    FIRST_LAYER, SectionPlace, Step, Target, chord_place_of, lead_harmony, line_of, moved,
+    FIRST_LAYER, SectionPlace, Step, Target, lead_harmony, line_of, moved, placing_of,
     spelling_for, stepped_through_chord_tones, target_for,
 };
 use crate::song_document::read_song;
@@ -43,24 +43,33 @@ pub fn work_line_of(target: &Target<'_>) -> Result<WorkLine, String> {
         })
 }
 
-/// E on a note: the elements typed (one or more) in place of element
-/// `index`. A shorter result leaves the bar's end to rests on the beat and a
-/// longer one leaves the bar over full, held in the editor, as any note edit
-/// does (`fit_bar`). Returns the typed elements, now in the line.
+/// E: the selected elements, `range`, replaced by the elements typed (one
+/// or more). What is selected is replaced. When the typed elements are
+/// shorter than the selection, rests on the beat fill the end of the bar;
+/// when longer, the bar is held over full in the editor, as for any note
+/// edit (`fit_bar`). Returns the typed elements, now in the line.
 ///
 /// # Errors
 ///
-/// When the typed text is not elements of this line, with the reader's
-/// message.
+/// When the selection spans more than one bar, or the typed text is not
+/// elements of this line, with the reader's message.
 pub fn put_typed_elements(
     target: &Target<'_>,
     work: &mut WorkLine,
-    index: usize,
+    range: NoteRange,
     typed: &str,
 ) -> Result<NoteRange, String> {
     let (bar_index, place) = work
-        .locate(index)
+        .locate(range.first)
         .ok_or_else(|| String::from("no note is selected"))?;
+    let (last_bar_index, last_place) = work
+        .locate(range.last)
+        .ok_or_else(|| String::from("no note is selected"))?;
+    if last_bar_index != bar_index {
+        return Err(String::from(
+            "E replaces notes of one bar. Select notes in one bar",
+        ));
+    }
     let octave_shift_octaves: i8 = work.bars[bar_index][place].written.octave_shift_octaves;
     let typed_elements: Vec<WorkElement> = song_text::song_line::fragment_elements(
         target.track,
@@ -77,7 +86,10 @@ pub fn put_typed_elements(
     })
     .collect();
     let count: usize = typed_elements.len();
-    work.bars[bar_index].splice(place..=place, typed_elements);
+    if count == 0 {
+        return Err(String::from("type at least one note or rest"));
+    }
+    work.bars[bar_index].splice(place..=last_place, typed_elements);
     let last_place: usize = place + count - 1;
     crate::note_edits::fit_bar(work, bar_index, Some(last_place))?;
     clear_broken_ties(work);
@@ -143,21 +155,7 @@ pub fn toggle_rests(
         .sound
         != WrittenSound::Rest;
     let sampled: bool = crate::session_music::is_sampled(target.section, target.track.name());
-    // A MIDI note track's notes are note numbers the receiver uses, not
-    // music: the lead's chord means nothing there, so a rest always becomes
-    // the note on the clef's middle line.
-    let midi_notes: bool = matches!(
-        target.track.kind(),
-        TrackKind::Voice {
-            notes: TrackNotes::MidiNote,
-            ..
-        }
-    );
-    let harmony: Vec<BarHarmony> = if midi_notes {
-        Vec::new()
-    } else {
-        lead_harmony(target.song, target.section)
-    };
+    let harmony: Vec<BarHarmony> = lead_harmony(target.song, target.section);
     for index in range.first..=range.last {
         let Some((bar_index, offset_ticks)) = offset_in_bar(work, index) else {
             continue;
@@ -200,25 +198,24 @@ pub fn toggle_rests(
 
 /// What R gives where the lead has no chord (a new section, or the lead
 /// itself before it has any): the section's tonic, the I chord on a chord
-/// track and its root on a single-note track; on a MIDI note track, which
-/// has no key, the note on the clef's middle line. The musician then moves
-/// it with the interval keys.
+/// track and its root on a single-note track. The musician then moves it
+/// with the interval keys.
 fn no_chord_default(target: &Target<'_>, bar_index: usize) -> Result<ElementContents, String> {
     clef_default(target.song, target.section, target.track, bar_index)
 }
 
 /// The clef's default note on `track` in `section`: the section's tonic, the
 /// I chord on a chord track and its root on a single-note track, placed by
-/// the clef (Song Notation, section 4); on a MIDI note track, which has no
-/// key, the note on the clef's middle line. A new bar on a sample source
-/// line, which cannot hold rests, holds it (EFS-5.15), as R
-/// gives it where the lead has no chord. `bar_index` (0 the first) names
+/// the clef (Song Notation, section 4); a MIDI note track's chord track
+/// writes the I chord's notes, since it writes no chord numerals. A new bar
+/// on a sample source line, which cannot hold rests, holds it (EFS-5.15), as
+/// R gives it where the lead has no chord. `bar_index` (0 the first) names
 /// the bar in a message.
 ///
 /// # Errors
 ///
-/// When the track is not a voice track, or a pitched single-note track's
-/// section has no key to place the root by.
+/// When the track is not a voice track, or a single-note track's section
+/// has no key to place the root by.
 pub(crate) fn clef_default(
     song: &Song,
     section: &Section,
@@ -231,15 +228,21 @@ pub(crate) fn clef_default(
     else {
         return Err(format!("track \"{}\" is not a voice track", track.name()));
     };
-    if *notes == TrackNotes::MidiNote {
-        return Ok(ElementContents::Notes(vec![clef.middle_of_staff()]));
-    }
-    let apply_target: ApplyTarget = match voice {
-        VoiceKind::Poly => ApplyTarget::Chords,
-        VoiceKind::Mono => ApplyTarget::Roots {
-            place: chord_place_of(section, track).ok_or_else(|| {
+    let place: Option<ChordPlace> = placing_of(section, track);
+    let apply_target: ApplyTarget = match (voice, notes, place) {
+        (VoiceKind::Poly, TrackNotes::Pitched, _) => ApplyTarget::Chords,
+        (VoiceKind::Poly, TrackNotes::MidiNote, Some(place)) => ApplyTarget::ChordNotes { place },
+        // A section with no key has no tonic; a MIDI note track there
+        // takes the note on its clef's middle line, as a starting note the
+        // musician moves, so a rest can still become a note.
+        (_, TrackNotes::MidiNote, None) => {
+            return Ok(ElementContents::Notes(vec![clef.middle_of_staff()]));
+        }
+        (VoiceKind::Mono, _, place) => ApplyTarget::Roots {
+            place: place.ok_or_else(|| {
                 format!(
-                    "\"{}\" has no pitched notes to place a root on",
+                    "section \"{}\" has no key to place a root on \"{}\" by",
+                    section.name(),
                     track.name()
                 )
             })?,

@@ -37,7 +37,7 @@ use crate::canvas::{Align, Canvas, HitTarget, rect};
 use crate::error::RenderError;
 use crate::screen::{PlayView, count_as_f32, key_label, key_label_of};
 use crate::screen_theme as colors;
-use crate::staff_curves::{PlacedElement, StaffNotes, draw_ties_and_slurs};
+use crate::staff_curves::{PlacedElement, StaffNotes, draw_ties_and_slurs, draw_tuplet};
 use crate::staff_marks::{MarkAnchor, draw_rhythm_marks, draw_staff_marks};
 use crate::strip_layout::{ScreenRect, TEXT_CAP_HEIGHT_EMS};
 
@@ -3233,6 +3233,8 @@ fn draw_bar_music(
     if held_ticks(track_bar, bar) > bar.length_ticks {
         draw_held_end(canvas, layout, bar_left, spacing, bar.length_ticks);
     }
+    // The notes of the triplet being drawn, for its curve and 3.
+    let mut triplet: Vec<TripletNote> = Vec::new();
     for written_element in &track_bar.elements {
         let bar_rest: Option<ElementView> = whole_bar_rest(track_bar, bar, written_element);
         let element: &ElementView = bar_rest.as_ref().unwrap_or(written_element);
@@ -3268,8 +3270,10 @@ fn draw_bar_music(
                 pass_number: strip_bar.pass_number,
             },
         );
+        // Where a triplet's curve over this element must stand clear of.
+        let mut triplet_clear_y: Option<f32> = None;
         if let Some((_, rhythm_y)) = sampled_rows {
-            draw_slash(canvas, element, x, rhythm_y, space)?;
+            triplet_clear_y = Some(draw_slash(canvas, element, x, rhythm_y, space)?);
         }
         let mut staves_holding: Vec<StaffNotes> = Vec::new();
         for (staff_index, staff) in layout.staves.iter().enumerate() {
@@ -3285,6 +3289,16 @@ fn draw_bar_music(
                 staves_holding.push(notes);
             }
         }
+        // Coupled: a triplet's curve stands above the staff, clear of the
+        // marks; over a rest, which has no marks, just above the staff.
+        let above_staff_y: Option<f32> = layout
+            .staves
+            .first()
+            .filter(|_| sampled_rows.is_none())
+            .map(|staff| staff.step_y(15));
+        if triplet_clear_y.is_none() {
+            triplet_clear_y = above_staff_y;
+        }
         // The marks go on the pitch staff too, at the notes (EFS-1.5c).
         if let (Some(top), Some(bottom)) = (staves_holding.first(), staves_holding.last()) {
             let marks_top_y: f32 = draw_staff_marks(
@@ -3294,15 +3308,11 @@ fn draw_bar_music(
                 bottom.anchor,
                 element_color(element),
             )?;
-            // Coupled: the triplet's 3 stands above the staff, clear of the
-            // marks.
-            if sampled_rows.is_none()
-                && let Some(staff) = layout.staves.first()
-            {
-                let triplet_y: f32 = staff.step_y(15).min(marks_top_y - 0.5 * space);
-                draw_triplet(canvas, element, x, triplet_y, space)?;
+            if let Some(above_staff_y) = above_staff_y {
+                triplet_clear_y = Some(above_staff_y.min(marks_top_y - 0.5 * space));
             }
         }
+        add_to_triplet(canvas, &mut triplet, element, x, triplet_clear_y, space)?;
         placed.push(PlacedElement {
             staves: staves_holding,
             rest: element.rest,
@@ -3310,7 +3320,73 @@ fn draw_bar_music(
             legato: element.marks.legato(),
         });
     }
+    // A triplet left open at the bar's end is drawn over the notes it has.
+    draw_triplet(canvas, &triplet, space)?;
     Ok(placed)
+}
+
+/// A note of a triplet as drawn: where its notehead starts, the height its
+/// triplet's curve must stand clear of, and how long it plays.
+struct TripletNote {
+    x: f32,
+    clear_y: f32,
+    length_ticks: u64,
+}
+
+/// Adds `element` to the triplet being drawn, and draws the triplet when
+/// the element closes it: a triplet closes as soon as its notes together
+/// play a plain or dotted value (three triplet quarters play a half note),
+/// as the song file groups them. An element outside any triplet first
+/// draws the triplet before it.
+fn add_to_triplet(
+    canvas: &mut Canvas<'_>,
+    triplet: &mut Vec<TripletNote>,
+    element: &ElementView,
+    x: f32,
+    clear_y: Option<f32>,
+    space: f32,
+) -> Result<(), RenderError> {
+    let Some(clear_y) = clear_y.filter(|_| element.triplet) else {
+        draw_triplet(canvas, triplet, space)?;
+        triplet.clear();
+        return Ok(());
+    };
+    triplet.push(TripletNote {
+        x,
+        clear_y,
+        length_ticks: element.length_ticks,
+    });
+    let played_ticks: u64 = triplet.iter().map(|note| note.length_ticks).sum();
+    if NoteValue::from_ticks(played_ticks).is_some() {
+        draw_triplet(canvas, triplet, space)?;
+        triplet.clear();
+    }
+    Ok(())
+}
+
+/// A triplet as standard notation marks it: one curve over its notes with
+/// the 3 at its middle, above the highest of them.
+fn draw_triplet(
+    canvas: &mut Canvas<'_>,
+    triplet: &[TripletNote],
+    space: f32,
+) -> Result<(), RenderError> {
+    let (Some(first), Some(last)) = (triplet.first(), triplet.last()) else {
+        return Ok(());
+    };
+    // Screen y grows downward: the highest point is the least y.
+    let ends_y: f32 = triplet
+        .iter()
+        .map(|note| note.clear_y)
+        .fold(f32::INFINITY, f32::min);
+    draw_tuplet(
+        canvas,
+        (first.x, last.x),
+        ends_y,
+        "3",
+        space,
+        colors::text_soft(),
+    )
 }
 
 /// A bar written `%`: the one-bar repeat sign centred in the bar on each
@@ -3448,14 +3524,15 @@ fn draw_held_end(
 }
 
 /// The element on the rhythm line: a slash notehead with its stem and
-/// flag, or a rest.
+/// flag, or a rest. Returns the top of its marks, which a triplet's curve
+/// stands clear of.
 fn draw_slash(
     canvas: &mut Canvas<'_>,
     element: &ElementView,
     x: f32,
     line_y: f32,
     space: f32,
-) -> Result<(), RenderError> {
+) -> Result<f32, RenderError> {
     let rhythm_space: f32 = 0.75 * space;
     let em: f32 = 4.0 * rhythm_space;
     // The rhythm line is composed, so it has the composed notes' colour.
@@ -3476,17 +3553,16 @@ fn draw_slash(
             colors::text_soft(),
         )?;
         // A rest carries no mark; drawing them draws nothing, and gives the
-        // top the triplet bracket clears.
+        // top the triplet's curve clears.
         let centre_x: f32 = x + canvas.music_advance(REST_QUARTER, em) / 2.0;
-        let marks_top_y: f32 = draw_rhythm_marks(
+        return draw_rhythm_marks(
             canvas,
             element.marks,
             centre_x,
             marks_clear_y,
             rhythm_space,
             color,
-        )?;
-        return draw_triplet(canvas, element, x, marks_top_y, space);
+        );
     }
     let glyph: char = match base {
         Some(BaseValue::Whole) => SLASH_WHOLE,
@@ -3520,15 +3596,14 @@ fn draw_slash(
         rhythm_space,
         color,
     )?;
-    let marks_top_y: f32 = draw_rhythm_marks(
+    draw_rhythm_marks(
         canvas,
         element.marks,
         centre_x,
         marks_clear_y,
         rhythm_space,
         color,
-    )?;
-    draw_triplet(canvas, element, x, marks_top_y, space)
+    )
 }
 
 fn draw_rest(
@@ -3660,20 +3735,6 @@ fn draw_dots(
     let dots: u8 = value.map_or(0, NoteValue::dots);
     for dot in 0..dots {
         canvas.music(DOT, x + f32::from(dot) * 0.6 * space, y, em, color)?;
-    }
-    Ok(())
-}
-
-/// The triplet's 3, above the element, its baseline at `y`.
-fn draw_triplet(
-    canvas: &mut Canvas<'_>,
-    element: &ElementView,
-    x: f32,
-    y: f32,
-    space: f32,
-) -> Result<(), RenderError> {
-    if element.triplet {
-        canvas.text("3", x, y, 1.3 * space, Align::Left, colors::text_soft())?;
     }
     Ok(())
 }

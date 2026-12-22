@@ -1,5 +1,5 @@
-# Read by crates/composer (session.rs, test a_rest_on_a_midi_note_track_becomes_the_clefs_middle_note).
-# A rest under the lead's I chord on a MIDI note track (percussion clef): R gives the note on the clef's middle line, not the chord's root.
+# Read by crates/composer (session.rs, test a_rest_on_a_midi_note_track_takes_the_leads_chord_root).
+# A rest under the lead's I chord on a MIDI note track (percussion clef): R gives the chord's root placed by the clef, as on a pitched track.
 song "Rest to MIDI note"
 chord_numeral_standard key_dependent
 

@@ -1,0 +1,49 @@
+# MIDI router configuration for VolcasDec19. Start the router here with router_here.sh.
+[configuration]
+name = "VolcasDec22"
+
+[[port]]
+id = "lead-sheet-clock"
+client = "Lead Sheet"
+direction = "send"
+port = "Clock_Transport"
+
+[[port]]
+id = "lead-sheet-volca-sample"
+client = "Lead Sheet"
+port = "Volca_Sample"
+direction = "send"
+
+[[port]]
+id = "lead-sheet-volca-fm"
+client = "Lead Sheet"
+port = "Volca_FM"
+direction = "send"
+
+[[port]]
+id = "midi-8x8-midi-1-rcv"
+client = "MIDI 8x8"
+port = "MIDI 8x8 MIDI 1"
+direction = "receive"
+
+[[port]]
+id = "midi-8x8-midi-2-rcv"
+client = "MIDI 8x8"
+port = "MIDI 8x8 MIDI 2"
+direction = "receive"
+
+[clock]
+master = "lead-sheet-clock"
+
+[[route]]
+from = "lead-sheet-volca-sample"
+to = "midi-8x8-midi-1-rcv"
+channels = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+messages = ["note", "control-change"]
+
+[[route]]
+from = "lead-sheet-volca-fm"
+to = "midi-8x8-midi-2-rcv"
+channels = [11]
+messages = ["note", "control-change"]
+channel_map = { 11 = 1 }

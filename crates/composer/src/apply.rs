@@ -108,6 +108,9 @@ pub enum ApplyTarget {
     /// Nothing before the colon: a rhythm line that takes its chords from
     /// the track's sample source.
     FromSource,
+    /// The notes of each chord, placed by the line's clef: a chord track
+    /// that writes notes, not chord numerals (a MIDI note track).
+    ChordNotes { place: ChordPlace },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -121,6 +124,8 @@ pub enum ApplyError {
     /// A bass root cannot be found: the chord lies outside MIDI, or the
     /// section has no key.
     NoRoot { bar_number: usize, why: String },
+    /// A chord's notes cannot be placed: the chord lies outside MIDI.
+    NoChordNotes { bar_number: usize, why: String },
 }
 
 impl fmt::Display for ApplyError {
@@ -140,6 +145,12 @@ impl fmt::Display for ApplyError {
             ),
             ApplyError::NoRoot { bar_number, why } => {
                 write!(f, "bar {bar_number}: no bass note for the chord: {why}")
+            }
+            ApplyError::NoChordNotes { bar_number, why } => {
+                write!(
+                    f,
+                    "bar {bar_number}: the chord's notes cannot be placed: {why}"
+                )
             }
         }
     }
@@ -269,8 +280,12 @@ pub(crate) fn played(
     numeral_standard: NumeralStandard,
     bar_number: usize,
 ) -> Result<ElementContents, ApplyError> {
-    let ApplyTarget::Roots { place } = target else {
-        return Ok(contents.clone());
+    let place: ChordPlace = match target {
+        ApplyTarget::Roots { place } => place,
+        ApplyTarget::ChordNotes { place } => {
+            return chord_notes(contents, place, numeral_standard, bar_number);
+        }
+        ApplyTarget::Chords | ApplyTarget::FromSource => return Ok(contents.clone()),
     };
     // The bass of the chord: its root, or the inversion's bass note,
     // placed by the bass line's clef in the section's own key and moved
@@ -298,6 +313,34 @@ pub(crate) fn played(
             bar_number,
             why: String::from("it holds no chord or note"),
         })
+}
+
+/// What one element plays on a line that writes notes, not chord
+/// numerals: a chord's notes as the line's clef places it, as it sounds on
+/// a pitched track; notes stay as they are.
+///
+/// # Errors
+///
+/// When a chord's notes lie outside MIDI.
+fn chord_notes(
+    contents: &ElementContents,
+    place: ChordPlace,
+    numeral_standard: NumeralStandard,
+    bar_number: usize,
+) -> Result<ElementContents, ApplyError> {
+    match contents {
+        ElementContents::Chord(voiced) => sounding_chord(*voiced, place, numeral_standard)
+            .map(ElementContents::Notes)
+            .map_err(|error| ApplyError::NoChordNotes {
+                bar_number,
+                why: error.to_string(),
+            }),
+        // The chord's voicing written as its notes: those notes.
+        ElementContents::ChordWithNotes { notes, .. } => Ok(ElementContents::Notes(notes.clone())),
+        ElementContents::Notes(_) | ElementContents::Dynamic(_) | ElementContents::Cue(_) => {
+            Ok(contents.clone())
+        }
+    }
 }
 
 /// The chords of each bar, for a sample source line (`| vi | IV V |`):

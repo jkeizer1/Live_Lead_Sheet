@@ -1,5 +1,7 @@
 # Live Lead Sheet — Experience Functional Specification
 
+Revision 47 — 22 Dec 2026 (EFS-5.15 restated in plain words: E replaces the selected notes, ( trp makes the selected time a triplet, ( replaces a function, ( remove leaves plain notes, a function is copied whole, copy and paste on a cue line; a MIDI note track is edited as a pitched track and only never transposed, EFS-2.6; a triplet rendered with one curve and a 3, EFS-1.5)
+
 Revision 46 — 20 Dec 2026 (EFS-5.17: edits that keep the song's length and tempo are heard while playing)
 
 Revision 45 — 20 Dec 2026 (EFS-5.16: muting a line in the section editor, a playback control, at once while playing; EFS-5.2b: a repeat count of 0 leaves an entry out, not a mute)
@@ -81,7 +83,8 @@ in the order set in the song. Each area has, top to bottom:
   even an element in mid-beat, spelled by the key;
 - a **rhythm line** — a one-line staff with slash noteheads in regular
   note values: stems, flags, beams grouped by the meter's beat grouping,
-  dots, rests, triplet brackets, and ties where a value crosses a beat or
+  dots, rests, one curve with a 3 at its middle over each triplet (on the
+  pitch staff too), and ties where a value crosses a beat or
   barline. The line always shows the rhythm as written; a chord change
   never alters it (EFS-3.4);
 - a **pitch staff** with clef, key signature and time signature (C and ¢
@@ -238,8 +241,10 @@ reset by phrase cues (EFS-4).
 
 **EFS-2.6 Beat pulse.** A beat pulse is an ordinary mono voice (EFS-3.3)
 on a MIDI note track: a track whose notes are MIDI notes the receiver uses
-(to make a gate, or to select a sample), not music, so they are never
-transposed. A track says whether its notes are pitched or MIDI notes. A
+(to make a gate, or to select a sample), so they are never transposed. A
+track says whether its notes are pitched or MIDI notes. Never being
+transposed is the only difference: in every other way a MIDI note track is
+composed and edited as a pitched track is (EFS-5.15). A
 beat pulse plays its notes on the elements of its rhythm, for clock
 dividers and devices that follow notes better than MIDI clock. The song
 writes the notes and the accents like any voice (`| C4:q> C4:q C4:q C4:q |`), one
@@ -563,7 +568,9 @@ what is composed:
   ledger line, and on a grand staff between the two staves: the levels in
   italics, crescendo and diminuendo as hairpins, each running from where
   it is written to the level it reaches, across the bars between.
-- A function (`trp(...)`, `euclid(...)`, `fitQ(...)` and the others) is
+- A triplet (`trp(...)`) is rendered as standard notation renders it: its
+  notes, with one curve over them and a 3 at the curve's middle.
+- Any other function (`euclid(...)`, `fitQ(...)` and the others) is
   rendered as its text on the staff, not resolved into the notes it
   plays, which would often need awkward fractional note values. The text
   stands on the line or space of the pitch written before it:
@@ -572,7 +579,7 @@ what is composed:
   text's length (`- trp(e e e) -`). Bars widen to make room.
 - A function with no pitch before it, because its elements name their
   own notes (`fitQ(F4:e A4:e C4:e)`) or because it takes
-  them from the track's sample source (`?:trp(q q q)`), is rendered in the
+  them from the track's sample source (`?:fitQ(e e e)`), is rendered in the
   second space from the top, with no notehead.
 - Both work alike on pitched tracks and MIDI note tracks. Functions have
   no line type of their own; they are part of the composed line, not
@@ -614,68 +621,104 @@ the musician adds a line to the section, or removes one:
 - Adding and removing a line are ordinary edits: unsaved until Save, and
   undone with U.
 
-**EFS-5.15 Bar editing.** In the section editor the musician composes a
-line note by note and changes the section's bars. The keys are in the
-Editor Keys Cheat Sheet.
+**EFS-5.15 Bar editing.** In the Section Editor (F3) the musician composes
+a line one note at a time and changes the section's bars. The keys are
+listed in the Editor Keys Cheat Sheet.
 
-- **An edit changes only the element it touches** in the song text; the
-  functions, repeat signs and comments around it stay as composed.
-- **Pitch is never typed by letter.** A new note copies the selected one
-  and is moved by interval.
-- **A new bar is rests:** one rest when one value fills the bar (a whole
-  rest in 4/4, a dotted half in 3/4); in 5/4 a whole rest and a quarter.
-  A length given to a rest splits it, and the rest of the bar is padded
-  with rests.
+- **Only the edited notes change in the song file.** The rest of the line
+  stays as it was written: the other notes, functions, repeat signs and
+  comments.
+- **Notes are entered with keys.** A new note is a copy of the selected
+  note, and the interval keys move it. E is the one key that takes typed
+  song text.
+- **A new bar holds rests:** one rest when one note value fills the bar (a
+  whole rest in 4/4, a dotted half rest in 3/4), otherwise the fewest rests
+  that fill it on the beat (in 5/4, a whole rest and a quarter rest).
+  Giving a rest a length splits it, and rests fill the remainder of the
+  bar.
 - **Every voice track has a line in every section**, silent or not, as in
-  a band score. A section that lacks a voice track's line when the song is
-  read gets one, rests throughout, without asking.
-- **A rest turned into a note** takes the lead's chord there: its root on a
-  single-note track, placed by the clef as a chord's lowest note is, the
-  chord on a chord track. Where the lead has no chord, the section's tonic.
-  On a MIDI note track, whose notes are note numbers rather than pitches
-  in a key, always the note on the clef's middle line.
-- **Notes take their time from the rests after the last note of the bar.**
-  A note made longer, inserted or pasted, or a function wrapped, takes its
-  time from those rests, and the notes after it move later. Rests between
-  notes are never taken, since that would change the music.
-- **A bar is padded at its end.** After a delete or a shorter length, the
-  notes after move earlier and the time left is filled with rests written
-  on the beat (after a quarter on beat 1 of 4/4: `r:q r:h`, never `r:h.`),
-  so the next bar does not move. Deleting a rest after the last note
-  writes the time from there to the end again on the beat.
-- **An over-full bar is held in the editor, never written.** When the
-  rests at the end run out, the notes past the bar's end are rendered in
-  red and can still be selected, shortened, moved or deleted. The song
-  file keeps the bar as it was until it fits again, so the song still
-  loads and plays. The message is short, since it comes often:
-  `Bar is over full; X deletes extra notes.` The header says
-  `Bar 3 is over by a quarter note`, and the message list (Ctrl+?) keeps
-  the same detail with the message. X cuts the notes past the bar's end at
-  any time while it is over full. Leaving the bar asks: cut the notes past
-  its end, undo the changes to the bar, or keep editing.
-- **A bar widens when its elements would overlap**, and the bars after it
-  move. Bar widths on screen are for reading, not timing.
-- **Bar edits act on every line of the section**, inside repeat signs too:
-  a bar inserted in a repeat group plays each time through, and deleting a
+  a band score. When a song is opened, a section that lacks a voice track's
+  line gets one, made of rests.
+- **R turns a rest into a note that plays the lead's chord at that point.**
+  A chord track gets the whole chord and a single-note track gets its root,
+  both placed by the clef. Where the lead has no chord, the section's tonic
+  chord, or its root. A MIDI note track does the same; its notes are
+  written as note names, never as chord numerals, and never move with a
+  key.
+- **E replaces the selected notes with what is typed.** If the typed notes
+  are shorter, rests fill the end of the bar; if longer, the bar is held
+  over full. When the selection is one function, E edits that function's
+  text, and the result must fit the bar.
+- **A longer note takes its time from the rests at the end of the bar.**
+  When a note is made longer, inserted or pasted, or notes are wrapped in a
+  function, the notes after it move later. The time comes from the rests
+  after the bar's last note. Rests between notes are never used, because
+  that would change the music.
+- **Freed time goes to the end of the bar.** When a note is deleted or
+  shortened, the notes after it move earlier. Rests fill the end of the
+  bar, written on the beat: after a quarter note on beat 1 of 4/4,
+  `r:q r:h`, not `r:h.`. The next bar does not move. Deleting a rest after
+  the bar's last note writes the rests from that point to the bar's end
+  again, on the beat.
+- **An over-full bar is held in the editor and not written to the file.**
+  When the rests at the end run out, the notes past the bar's end are drawn
+  in red, and they can still be selected, shortened, moved or deleted. The
+  song file keeps the bar as it was until it fits, so the song still loads
+  and plays. The message line says `Bar is over full; X deletes extra
+  notes.`, and the header says `Bar 3 is over by a quarter note`. The
+  message list (Ctrl+?) keeps the same detail. X cuts the notes past the
+  bar's end at any time. Leaving the bar asks whether to cut the extra
+  notes, undo the changes to the bar, or keep editing.
+- **`(` puts a function on the selected notes.** trp and the others do
+  different jobs:
+  - **trp makes a triplet of the selected time:** three equal notes in the
+    time the selected notes took, so the bar keeps its length. Two quarter
+    notes become `trp(q q q)`, one quarter note `trp(e e e)`. The three play
+    the selected pitches in order; with fewer than three selected, the last
+    is repeated, for the musician to change. A selected time that three
+    triplet notes cannot fill is refused, saying why.
+  - **fitQ, fitE, fitH, fitW and fitBar set the length.** After the
+    function is chosen, a field asks for the notes inside its parentheses,
+    holding the selected notes as written for the musician to change; Enter
+    writes the function, Esc drops it. The notes keep their pitches and
+    proportions, squeezed or stretched into the length the function names;
+    the bar's end takes or gives the difference.
+    **euclid** spreads the first selected note over the bar.
+  - **A function already in the selection is replaced** by the one chosen;
+    a fit takes the old function's notes, as written inside it.
+  - **remove**, offered only when the selection holds a function, takes the
+    function out and leaves plain notes in its time, so the bar keeps its
+    length. A triplet becomes the two plain notes it stands for, with its
+    first two pitches (`trp(C4:q D4:q E4:q)` becomes `C4:q D4:q`); a euclid
+    its hits, each lasting until the next (`C4:q. C4:q. C4:q`); a fit, or a
+    triplet or euclid whose notes have no plain value, one note of its first
+    pitch for its whole time, tied on the beat where one value cannot hold
+    it. A function that starts with a rest becomes rests.
+  - Delete removes a function whole, as it removes one note.
+- **A bar widens on screen when its notes would overlap**, and the bars
+  after it move right. Bar widths are for reading, not timing.
+- **Bar edits act on every line of the section**, inside repeat signs too.
+  A bar inserted in a repeat group plays each time through, and deleting a
   group's only bar deletes the group. A new bar on a sample source line
-  holds the clef's default note (the tonic at the line's `tonic_octave`; on
-  a MIDI note track the note on the clef's middle line), never a copy of
-  the bar before.
-- **Copy and paste** follow the selection: bars, or notes. Pasted bars
-  replace as many bars from the selected bar on; pasted notes go in after
-  the selected note. Pitched notes keep their distance from the tonic, octaves
-  included, each tonic placed by its line's clef, so they move with the
-  key;
-  chords pasted into a single-note line become their roots. A copy is also
-  put on the system clipboard as song text (`C2:q G2:q A2:h`).
-- **A mark on several notes** is set on all of them, or taken off all when
-  every one has it. An octave annotation is the print sign: the notes after
-  it sound an octave away until the next annotation.
-- **A function** keeps its notes' pitches and fits their lengths; it is
-  never turned back into plain notes, and is deleted whole, as a note is.
-- **A one-bar repeat** (`%`) plays the bar before it again, in that line
-  only, and follows that bar when it is edited.
-- **Every change is one step for undo.**
+  holds the tonic placed by the clef, never a copy of the bar before.
+- **Copy and paste follow the selection: whole bars, or notes.** Pasted
+  bars replace the same number of bars, starting at the selected bar.
+  Pasted notes go in after the selected note. Copying one note of a
+  function copies the whole function. Pitched notes keep their distance
+  from the tonic, octaves included, so they move with the key. Chords
+  pasted into a single-note line become their roots; chords pasted into a
+  MIDI note chord line become their notes. A copy also goes on the system
+  clipboard as song text (`C2:q G2:q A2:h`).
+- **Copy and paste on a cue line work by bars.** Ctrl+C copies the selected
+  bars, Ctrl+V replaces as many bars from the selected bar on, and Ctrl+X
+  copies the bars and then writes them as rests.
+- **A mark on several notes** is set on all of them, or removed from all of
+  them when every one already has it.
+- **An octave sign (+8va, −8va, loco)** is a printed sign: the notes after
+  it sound an octave away until the next sign.
+- **A one-bar repeat (`%`)** plays the bar before it again, on that line
+  only, and changes when that bar is edited.
+- **Every change is one undo step.**
 
 **EFS-5.16 Muting a line.** In the section editor the musician mutes the
 selected line, voice or cue, and unmutes it with the same key. Muting is a

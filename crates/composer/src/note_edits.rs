@@ -383,6 +383,76 @@ pub fn delete(work: &mut WorkLine, range: NoteRange, backspace: bool) -> Result<
     })
 }
 
+/// `(` then trp: the selected elements replaced by a triplet, three equal
+/// notes in the time the selection took, so the bar keeps its length. The
+/// three play what the selected elements play, in order; with fewer than
+/// three selected the last is repeated, for the musician to change; with
+/// more, the first three are kept. Two quarter notes become `trp(q q q)`,
+/// one quarter note `trp(e e e)`. Returns the triplet's notes.
+///
+/// # Errors
+///
+/// When the selection spans more than one bar, or its time is not twice a
+/// plain or dotted value, so three triplet notes cannot fill it.
+pub fn make_triplet(work: &mut WorkLine, range: NoteRange) -> Result<NoteRange, String> {
+    let (bar_index, first_place) = work
+        .locate(range.first)
+        .ok_or_else(|| String::from("no note is selected"))?;
+    let (last_bar_index, last_place) = work
+        .locate(range.last)
+        .ok_or_else(|| String::from("no note is selected"))?;
+    if last_bar_index != bar_index {
+        return Err(String::from(
+            "a triplet is made in one bar. Select notes in one bar",
+        ));
+    }
+    let selected: Vec<WrittenElement> = work.bars[bar_index][first_place..=last_place]
+        .iter()
+        .map(|element: &WorkElement| element.written.clone())
+        .collect();
+    let selected_ticks: u64 = selected.iter().map(|element| element.length_ticks).sum();
+    // Three triplet notes of written value v play in the time of two v:
+    // v = selected time ÷ 2, each note plays selected time ÷ 3 (ticks). A
+    // dotted v is refused: three dotted triplet notes play as plain notes
+    // (three in a dotted half are quarter notes), which is no triplet.
+    let written_value: Option<NoteValue> = selected_ticks
+        .is_multiple_of(2)
+        .then(|| NoteValue::from_ticks(selected_ticks / 2))
+        .flatten()
+        .filter(|value: &NoteValue| value.dots() == 0);
+    if written_value.is_none() || !selected_ticks.is_multiple_of(3) {
+        return Err(format!(
+            "the selected notes last {}, which three triplet notes cannot fill. Select notes \
+             lasting a half note, a quarter note or another plain value",
+            song_text::length_words::describe_length(selected_ticks).description
+        ));
+    }
+    let note_ticks: u64 = selected_ticks / 3;
+    let triplet: Vec<WorkElement> = (0..3)
+        .map(|position: usize| {
+            let from: &WrittenElement = &selected[position.min(selected.len() - 1)];
+            WorkElement {
+                written: WrittenElement {
+                    sound: from.sound.clone(),
+                    length_ticks: note_ticks,
+                    marks: from.marks,
+                    // A tie cannot stand inside a triplet.
+                    tied_to_next: false,
+                    octave_shift_octaves: from.octave_shift_octaves,
+                },
+                origin: None,
+            }
+        })
+        .collect();
+    work.bars[bar_index].splice(first_place..=last_place, triplet);
+    fit_bar(work, bar_index, Some(first_place + 2))?;
+    clear_broken_ties(work);
+    Ok(NoteRange {
+        first: work.index_of(bar_index, first_place),
+        last: work.index_of(bar_index, first_place + 2),
+    })
+}
+
 /// A tie needs a sounding note after it: one left before a rest, or at the
 /// end of the line, is taken off.
 pub fn clear_broken_ties(work: &mut WorkLine) {

@@ -21,6 +21,9 @@
 - [ ] Step 5 — *none yet*: cue sent to a voice track — not drawn, no keys
 - [ ] Step 8 — *none yet*: voice layers 2 and up — not drawn
 - [ ] Step 9 — `( wraps; E edits the text`: functions shown as their text
+    - Future work, to revisit. The notes of a fit function or euclid need a mark on the staff showing they are inside the function. Jim's suggestion: a dotted or dashed ellipse round the grouped notes, where the eye is focused. Not a line above the staff. A triplet already has its curve with the 3.
+    - Needed first: F3's view of a line must know which notes belong to which function. Today it only knows that a note has a triplet length.
+    - EFS (the bullet on how a function is rendered) still says a function other than trp is rendered as its text; it changes when this is decided.
 - [ ] Step 10 — *none yet*: sampled (uncoupled) line in F3 — today an extra staff with its own clef draws the rhythm applied to the source's notes, which breaks the uncoupling and leaves only the start of a track-and-hold visible; should draw two lines only, the rhythm line and the sounding line (notes, chords), each animated by its own playhead. The combined result (rhythm with the sampled values) is a playback concern, drawn as a separate staff in another colour
     - See VolcasDec19.song for a song with many tracks.
     Track: "VSample_Track1", elements 5 to 5 selected`
@@ -28,6 +31,29 @@
 - [Waiting for details] Item — Revision to Cue Line placement in F3
     - Today they are at the top of the F3 window (intention was to see them together).
     - Observed - they are related to one or more tracks that share the same MIDI port
+- [ ] **Item 12** Copy and Paste does not work on cue lines
+    >05:18:06 UTC  Problem: That key edits notes. Select a line of notes first: Up or Down.
+    Song: /home/jim/Documents/Live_Lead_Sheet/songs/VolcasDec22/VolcasDec22.song
+    Screen: F3 Section Editor
+    Section: "S1Arp" (as it plays, entry 3 of 3), time through 1
+    Bars selected: 1 to 1 of 2 as played
+    Track: "VolcaFM", elements 1 to 1 selected
+- [defer till Cue UI redesign] **Item 13** Dialog Box to edit cues does not allow for more than one cue on a rhythm beat
+    - For example at the same moment to change more than one cc on beat 1
+- [defer til Cue UI redesign ] **Item 15** The Cue Lines need their own display of notes and durations (and the whole cue edit dialog must be designed again with functionality and Ux in mind)
+    - Currently the edit box selects the placement by the At line beat 1 2 3 4 . e + a
+    - This is inconsistent with how values are placed compared to voice lines (it should be the same)
+    - In addition the key line selected note is highlighted which is a visual indicator that indicates it is selected; however
+      when the row of a cue line is actually selected the key line note is in conflict (selection can not be highlighted in two places in conflict)
+    - Each time there is a cue that overlaps in time there would be a ledger line added
+        - Initial display: 1 ledger line with a full rest
+        - Add a cue - to that line, rests and notes change in the standard way, the note carries the data for the name,cc,value - a way must
+          be found to display a compact view of the cue name and value associated with the rhythm element, which might be shorter than any text
+            - explore options
+- [defer until I can reproduce it reliably ] **Item 16** S1Arp section, bar two. The first note is not always played by the Volca FM.
+    - It is unclear if this is the Volca FM or whether something like the cues on beat 1 are interfering with note - ons.
+    - Needs triage to find cause
+
 
 ## Done
 
@@ -127,4 +153,50 @@
     - Change: an edit that keeps the song's length, starting tempo and tempo changes is heard at once; the play goes on from where it is, each changed note from its next start. A note sounding when its pitch changes ends at once. Also live: library previews, key changes, undo and redo, note lengths inside a bar.
     - An edit that adds or removes bars or plays, or changes a tempo or ramp, is heard from the next Play; the message line says so.
     - Specified in EFS-5.17 and Musical Time and Clock, section 8.
+- [x] **Item 11** Unable to add trp (q q q) function on both sets of 2 quarter notes in a 4/4 bar.  First trp can be added but not second. And triplets are shown with 3 above each note vs standard.
+    >
+    `
+    04:43:12 UTC  Problem: Bar is over full; X deletes extra notes.
+    Song: /home/jim/Documents/Live_Lead_Sheet/songs/Dec22Volcas/Dec22Volcas.song
+    Screen: F3 Section Editor
+    Section: "Intro" (as it plays, entry 1 of 4), time through 1
+    Bars selected: 1 to 1 of 1 as played
+    Track: "VSample_Track3", elements 1 to 3 selected
+    Written as typed: B4:trp(q q q).
+    Bar 1 is over by a quarter note. It is not in the song file until it fits: shorten or remove notes, or press X.
+
+    and
+
+    04:43:17 UTC  Problem: Notes past the bar's end cut: not done. a length of a triplet quarter note is no plain or dotted note value, so it cannot be written alone.
+    Song: /home/jim/Documents/Live_Lead_Sheet/songs/Dec22Volcas/Dec22Volcas.song
+    Screen: F3 Section Editor
+    Section: "Intro" (as it plays, entry 1 of 4), time through 1
+    Bars selected: 1 to 1 of 1 as played
+    Track: "VSample_Track3", elements 1 to 3 selected
+`
+- [x] **Item 14** Cannot copy and paste a bar with | B4:trp(q q q) B4:trp(q q q)|
+    - the line was a mono line
+    >05:26:01 UTC  Problem: Not copied. a length of a triplet quarter note is no plain or dotted note value, so it cannot be written alone.
+    Song: /home/jim/Documents/Live_Lead_Sheet/songs/VolcasDec22/VolcasDec22.song
+    Screen: F3 Section Editor
+    Section: "S1Arp" (as it plays, entry 3 of 3), time through 1
+    Bars selected: 1 to 1 of 2 as played
+    Track: "VSample_Track2", elements 1 to 6 selected
+- [x] **Item 17** Cannot use the rhythm library with a midi line: After selecting a Rhythm Pattern:
+    - >20:07:20 UTC  Problem: "VSample_Track1" has no pitched notes to place a chord or a root on.
+    Song: /home/jim/Documents/Live_Lead_Sheet/songs/VolcasDec22/VolcasDec22.song
+    Screen: F3 Section Editor, library pane
+    Section: "S1" (as it plays, entry 2 of 3), time through 1
+    Bars selected: 1 to 1 of 1 as played
+    Track: "VSample_Track1", elements 1 to 1 selected
+- [x] **Item 18** Cannot use the progressions library with a midi line: After selecting a progression:
+    ->20:07:56 UTC  Problem: "VSample_Track1" has no pitched notes to place a chord or a root on.
+    Song: /home/jim/Documents/Live_Lead_Sheet/songs/VolcasDec22/VolcasDec22.song
+    Screen: F3 Section Editor, library pane
+    Section: "S1" (as it plays, entry 2 of 3), time through 1
+    Bars selected: 1 to 1 of 1 as played
+    Track: "VSample_Track1", elements 1 to 1 selected
+    - the blue outline must continue up and around the tab so that it clear what the selected tab is.
+
+- [x] **Item 19** The blue outline of the selected tab in the right side Progressions and Rhythms tabs is broken.
 

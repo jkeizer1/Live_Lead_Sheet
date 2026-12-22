@@ -301,7 +301,12 @@ fn single_text(
 /// A triplet: the elements from the start of `elements` whose lengths are
 /// two thirds of a written value, closed as soon as they fill a plain
 /// value together. Returns the text and how many elements it used.
-fn triplet_text(
+///
+/// # Errors
+///
+/// When a length is no triplet note, a triplet note is tied, or the notes
+/// run out before they fill a plain value.
+pub(crate) fn triplet_text(
     bar_number: usize,
     elements: &[WrittenElement],
     spelling: NoteSpelling,

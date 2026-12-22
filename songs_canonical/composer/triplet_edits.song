@@ -1,0 +1,55 @@
+# Read by crates/composer (session/triplet_tests.rs, every test).
+# E over selected notes, ( trp, a function replaced or removed (a euclid in "Spread"), triplet bars copied and pasted, cue bars copied, cut and pasted, and on MIDI note tracks (Sampler single-note, Pads chords) R, a library rhythm or progression, and a sampled line, each as on a pitched track.
+song "Triplet edits"
+chord_numeral_standard key_dependent
+
+cue_definitions
+  cue "LVL"  cc 41 value 32
+
+track "Clock"
+  type clock_and_transport
+
+track "Keys"
+  type poly_voice
+  notes pitched
+  clef treble
+  lead
+
+track "Sampler"
+  type mono_voice
+  notes midi_note
+  clef treble
+
+track "Pads"
+  type poly_voice
+  notes midi_note
+  clef treble
+
+track "Cues"
+  type cue_control
+
+song_composition
+  key G major  meter 4/4  tempo 100 beats/min
+  "Notes"
+  "Rests"
+  "Spread"
+song_composition_close
+
+section "Notes"
+  meter 4/4  key G major
+  line "Keys"     | I:w | IV:w |
+  line "Sampler"  | B4:q B4:q B4:q B4:q | trp(B4:q B4:q B4:q) trp(B4:q B4:q B4:q) |
+  line "Pads"     | r:w | r:w |
+  line "Cues"     | "LVL" 40:q r:q r:h | r:w |
+
+section "Rests"
+  meter 4/4  key G major
+  line "Keys"     | I:w |
+  line "Sampler"  | r:w |
+  line "Pads"     | r:w |
+
+section "Spread"
+  meter 4/4  key G major
+  line "Keys"     | I:w |
+  line "Sampler"  | B4:euclid(3,8) |
+  line "Pads"     | r:w |

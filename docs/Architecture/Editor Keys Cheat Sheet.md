@@ -1,4 +1,6 @@
 # Live Lead Sheet — Editor Keys
+Revision 55 — 22 Dec 2026 (F3: E replaces every selected note; ( trp makes the selected time a triplet, ( replaces a function, ( remove; a function is copied whole; Ctrl+C, Ctrl+X and Ctrl+V on a cue line; R on a MIDI note track takes the lead's chord, as on a pitched track)
+
 Revision 54 — 20 Dec 2026 (M mutes a line in F3, for playback, at once while playing; M no longer leaves an entry out)
 
 Revision 53 — 20 Dec 2026 (Shift+Delete deletes the selected object, stated once under Every mode; F1 entries and change lines, F6 tracks and studio rows, and the repair view's lines move from Delete to Shift+Delete)
@@ -293,7 +295,7 @@ Either may be left empty, not both. Nothing is written until Accept.
 | Widen or narrow the selection bar by bar | Ctrl+Shift+← or Ctrl+Shift+→ | |
 | Back to one selected note | Esc | |
 | **Enter notes** | | |
-| Make a rest a note, or a note a rest | R | Same length; the lead's chord root there, placed by the clef (the chord on a chord track), or the section's tonic, placed the same way, where the lead has no chord. On a MIDI note track, the note on the clef's middle line. On a bar drawn as `%`, R first renders its notes and drops the sign; other note keys there are refused until then |
+| Make a rest a note, or a note a rest | R | Same length; the lead's chord root there, placed by the clef (the chord on a chord track), or the section's tonic, placed the same way, where the lead has no chord. A MIDI note track the same, written as notes. On a bar drawn as `%`, R first renders its notes and drops the sign; other note keys there are refused until then |
 | Insert a copy of the selected note before it | `"` ← | Pitch, length, marks and tie. `"` waits for the arrow, as B does; Esc or any other key ends it. On a bar's first note, the copy goes at the end of the bar before, which must exist |
 | Insert a copy of the selected note after it | `"` → | Pitch, length, marks and tie. On a bar's last note, the copy goes at the start of the next bar, which must exist |
 | Delete | D or Delete | The notes after move earlier; a whole function goes. On rests after the last note, the rest of the bar is written again on the beat |
@@ -315,8 +317,8 @@ Either may be left empty, not both. Nothing is written until Accept.
 | Tie to the next note on or off | ~ | |
 | Octave sign: +8va, −8va, loco, none | O | A print sign: the notes after it stay as written and sound an octave away; to move a chord itself, use Alt+↑ or ↓ |
 | **Functions** | | |
-| Wrap the selected notes in a function | ( | Choose trp, fitQ, fitE, fitH, fitW, fitBar or euclid along the bottom |
-| Edit the selected element as text | E | One element or several in its place (`C5:tx D5:tx`). Enter writes it: shorter, the bar's end fills with rests; longer, the bar is held over full, as for any edit. On a note inside a function, the whole function, which must fit the bar. Text that does not read stays to fix, the reason under it. Esc drops it |
+| Put a function on the selected notes, or remove one | ( | Choose along the bottom. trp makes the selected time a triplet; a fit then asks for the notes inside its ( ), starting from the selected notes, and fits them into its length; a function in the selection is replaced. remove, offered only on a function, leaves plain notes in its time |
+| Replace the selected notes with typed text | E | What is typed replaces every selected note (`C5:tx D5:tx`, `B4:trp(q q q)`). Enter writes it: shorter, the bar's end fills with rests; longer, the bar is held over full, as for any edit. On a note inside a function, the whole function, which must fit the bar. Text that does not read stays to fix, the reason under it. Esc drops it |
 | **Bars: B, then a key** | | |
 | Name the selected bars for the next key | B | The keys after B are listed along the bottom while it waits. ← → and + − may be pressed again (B → → → moves three places); Esc, or any other key, ends it, and that key does nothing |
 | Insert a bar of rests before or after the selected bar | B I ← or B I → | In every line. Next to a bar in a repeat, the new bar is in the repeat too. At a repeat's first bar (←) or last bar (→) it asks: % inside the repeat, Enter outside. The arrow may be pressed again (B I → → inserts two bars); the other arrow then takes the last bar added back |
@@ -334,7 +336,7 @@ Either may be left empty, not both. Nothing is written until Accept.
 | Dynamics in the selected bar of the selected track | B Y | The dynamics dialog, below. A track with no dynamics line gets one |
 | Change the meter from the selected bar | B M | |
 | **Copy** | | |
-| Copy, cut or paste | Ctrl+C, Ctrl+X or Ctrl+V | Cut removes; paste goes in after the selected note |
+| Copy, cut or paste | Ctrl+C, Ctrl+X or Ctrl+V | A function is copied whole. Cut removes; paste goes in after the selected note, or replaces bars when bars were copied |
 | **The line and the section** | | |
 | A line coupled or sampled | C, then C again | The first press asks |
 | Mute the selected line, or unmute it | M | For playback only, the whole song; at once, also while playing. `muted` shows under its name |
@@ -356,6 +358,7 @@ Either may be left empty, not both. Nothing is written until Accept.
 | Select a cue line | ↑ from the top voice track | |
 | Change a cue bar's first rest to a cue, or its cue to a rest | R on the cue line | The cue is the track's first |
 | Type a cue bar | E on the cue line | e.g. `"cc 74 value 64":q r:h.`; a cue named by its message is declared on the track |
+| Copy, cut or paste cue bars | Ctrl+C, Ctrl+X or Ctrl+V on the cue line | Paste replaces as many bars from the selected bar on; cut leaves rests |
 
 ### Key B T: the tempo mark dialog
 

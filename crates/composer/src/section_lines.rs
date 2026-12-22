@@ -150,6 +150,80 @@ pub fn set_cue_bar(
     apply_edits(text, vec![edit])
 }
 
+/// The text with the bars of the section's cue line `line` from
+/// `first_played` (as played, from 0) on written as `bars`, one for each
+/// (Ctrl+V on a cue line: pasted bars replace as many bars). The document
+/// reads the result back before it accepts it.
+///
+/// # Errors
+///
+/// When the bars run past the section's end, or two of them would be
+/// written into one bar played again by repeat signs and differ.
+pub fn set_cue_bars(
+    text: &str,
+    source: &SongSource,
+    (section_name, line, first_played): (&str, &CueLine, usize),
+    bars: &[String],
+) -> Result<String, String> {
+    let written: &LineSource = written_line(source, section_name, line)?;
+    set_bars_text(text, written, first_played, bars)
+}
+
+/// The text with the bars of the line `written` from `first_played` (as
+/// played, from 0) on written as `bars`, one for each; each written bar
+/// once, so a bar played again by repeat signs takes one text only.
+///
+/// # Errors
+///
+/// When the bars run past the section's end, or two of them would be
+/// written into one bar played again by repeat signs and differ.
+pub(crate) fn set_bars_text(
+    text: &str,
+    written: &LineSource,
+    first_played: usize,
+    bars: &[String],
+) -> Result<String, String> {
+    let parts: Vec<PartInText> = parts_of(text, written);
+    let layout: LinePlaces = bar_layout(&bars_texts(&parts))?;
+    if first_played + bars.len() > layout.played_bars.len() {
+        return Err(format!(
+            "{} bars do not fit from bar {} to the section's end",
+            bars.len(),
+            first_played + 1
+        ));
+    }
+    // Each written bar once: a bar played again takes one text only.
+    let mut chosen: Vec<(usize, &str)> = Vec::new();
+    for (offset, bar_text) in bars.iter().enumerate() {
+        let played: usize = first_played + offset;
+        let written_bar: usize = layout.played_bars[played];
+        match chosen.iter().find(|(bar, _)| *bar == written_bar) {
+            Some((_, earlier)) if earlier.trim() != bar_text.trim() => {
+                return Err(format!(
+                    "bar {} is played again by repeat signs, and the times through would \
+                     differ. Take the repeat signs off first (B %)",
+                    played + 1
+                ));
+            }
+            Some(_) => {}
+            None => chosen.push((written_bar, bar_text)),
+        }
+    }
+    let edits: Vec<TextEdit> = chosen
+        .iter()
+        .map(|(written_bar, bar_text)| {
+            let bar: &BarPlace = &layout.bars[*written_bar];
+            let part: &PartInText = &parts[bar.part_index];
+            TextEdit {
+                text_index: part.text_index,
+                range: part.offset + bar.content.start..part.offset + bar.content.end,
+                text: format!(" {} ", bar_text.trim()),
+            }
+        })
+        .collect();
+    apply_edits(text, edits)
+}
+
 /// R on a cue line: the first element of bar `played_bar` changed over. A
 /// rest becomes the song's first defined cue, of the same length; a cue
 /// becomes a rest.

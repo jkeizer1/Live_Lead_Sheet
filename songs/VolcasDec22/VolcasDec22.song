@@ -1,0 +1,146 @@
+# VolcasDec19: a new song. Song settings (F6) manages its tracks and its studio.
+song "VolcasDec22"
+chord_numeral_standard key_dependent
+
+cue_definitions
+  cue "LVL"  cc 41 value 32
+  cue "SPD"  cc 43
+  cue "Vel"  cc 41 value 32
+  cue "ArpType"  cc 49 value 15
+  cue "AroDiv"  cc 50 value 82
+
+track "Clock"
+  type clock_and_transport
+
+track "VS_CC_Track_1"
+  type cue_control
+
+track "VS_CC_Track_2"
+  type cue_control
+
+track "VS_CC_Track_7"
+  type cue_control
+
+track "VolcaFM"
+  type poly_voice
+  notes pitched
+  clef treble
+  lead
+
+track "VolcaFM_CC"
+  type cue_control
+
+track "VSample_Track1"
+  type mono_voice
+  notes midi_note
+  clef treble
+
+track "VSample_Track2"
+  type mono_voice
+  notes midi_note
+  clef treble
+
+track "VSample_Track3"
+  type mono_voice
+  notes midi_note
+  clef treble
+
+track "VSample_Track4"
+  type mono_voice
+  notes midi_note
+  clef treble
+
+track "VSample_Track5"
+  type mono_voice
+  notes midi_note
+  clef treble
+
+track "VSample_Track6"
+  type mono_voice
+  notes midi_note
+  clef treble
+
+track "VS_T7_ComeOut"
+  type mono_voice
+  notes midi_note
+  clef treble
+
+track "VSample_Track8"
+  type mono_voice
+  notes midi_note
+  clef treble
+
+track "VSample_Track9"
+  type mono_voice
+  notes midi_note
+  clef treble
+
+track "VSample_Track10"
+  type mono_voice
+  notes midi_note
+  clef percussion
+
+song_composition
+  key G major  meter 4/4  tempo 100 beats/min
+  "Intro"
+  "S1"  repeat 2
+  "S1Arp"  repeat 4  key G major
+song_composition_close
+
+section "Intro"
+  meter 4/4  key G major
+  line "VolcaFM"  | I:w |
+  line "VSample_Track1"  | B4:q r:q B4:q r:q |
+  line "VSample_Track1"  dynamics  | pp:w |
+  line "VSample_Track2"  | B4:trp(q q q) B4:trp(q q q)|
+  line "VSample_Track3"  | r:q r:q r:q r:q |
+  line "VSample_Track4"  | r:w |
+  line "VSample_Track5"  | r:w |
+  line "VSample_Track6"  | r:w |
+  line "VS_T7_ComeOut"  | r:w |
+  line "VSample_Track8"  | r:w |
+  line "VSample_Track9"  | r:w |
+  line "VSample_Track10"  | r:w |
+  line "VolcaFM_CC"  | "ArpType" 0:q "AroDiv" 0:q r:q r:q | 
+  line "VS_CC_Track_2"  | "LVL" 15:q r:q r:h |
+  line "VS_CC_Track_1"  | "LVL" 35:q r:q r:h |
+
+section "S1"
+  meter 4/4  key G major
+  line "VolcaFM"  | I:h vii°:h |
+  line "VSample_Track1"  | B4:q r:q B4:q r:q |
+  line "VSample_Track1"  dynamics  | pp:w |
+  line "VSample_Track2"  | B4:trp(q q q) B4:trp(q q q)|
+  line "VSample_Track3"  | r:w |
+  line "VSample_Track4"  | r:w |
+  line "VSample_Track5"  | r:w |
+  line "VSample_Track6"  | r:w |
+  line "VS_T7_ComeOut"  | r:w |
+  line "VSample_Track8"  | r:w |
+  line "VSample_Track9"  | B4:w |
+  line "VSample_Track10"  | r:w |
+  line "VolcaFM_CC"      | "ArpType" 0:q "AroDiv" 0:q r:q r:q |
+  line "VS_CC_Track_7"   | "LVL" 120:q r:q r:q r:q |
+  line "VS_CC_Track_1"  | "LVL" 40:q r:q r:h |
+
+section "S1Arp"
+  meter 4/4  key G major  tempo 140 beats/min
+  line "VolcaFM"  | I:h -8va iii:q loco vi:q | ii7:q.> V7:e r:h |
+  line "VolcaFM"  dynamics  | r:w | r:w |
+  line "VSample_Track1"  | B4:q r:q B4:q r:q | B4:q r:q B4:q r:q |
+  line "VSample_Track2"  | B4:trp(q q q) B4:trp(q q q)| r:q B4:q r:q B4:q |
+  line "VSample_Track3"  | r:w | r:w |
+  line "VSample_Track4"  | r:w | r:w |
+  line "VSample_Track5"  |  r:w | r:w |
+  line "VSample_Track6"  | r:w | r:w |
+  line "VS_T7_ComeOut"   | r:w | r:w |
+  line "VSample_Track8"  | r:w | r:w |
+  line "VSample_Track9"  | r:w | r:w |
+  line "VSample_Track10" | r:w | r:w |
+  line "VS_CC_Track_1"   | "LVL" 40:q r:q r:h | r:w |
+  line "VolcaFM_CC"  | "ArpType" 40:q "AroDiv" 82:q "ArpType" 0:q r:q | "ArpType" 15:q r:q "ArpType" 0:q "ArpType" 0:q | 
+  line "VS_CC_Track_7"   | "LVL" 120:q r:q r:q r:q | r:w |
+  line "VS_CC_Track_2"  | r:w | "LVL" 25:q r:q r:h |
+
+
+

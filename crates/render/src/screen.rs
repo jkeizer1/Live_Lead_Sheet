@@ -12,7 +12,6 @@
 //! Every size is in units of 1/90 of the window's height, so the screen
 //! scales with the window (EFS-1.12).
 
-use composer::function_text::FunctionName;
 use composer::repair::Repair;
 use composer::session::{MessageKind, Mode, Operator, Pane, Session, TextEntry, Zoom};
 use composer::shell::Shell;
@@ -606,21 +605,22 @@ pub fn count_as_f32(count: usize) -> f32 {
 /// the chosen function in brackets, the cursor in a field as |.
 fn entry_text(entry: &TextEntry) -> String {
     match entry {
-        TextEntry::FunctionChooser { choice } => {
-            let names: Vec<String> = FunctionName::ALL
+        TextEntry::FunctionChooser { choices, choice } => {
+            let names: Vec<String> = choices
                 .iter()
                 .enumerate()
-                .map(|(index, function)| {
+                .map(|(index, function_choice)| {
                     if index == *choice {
-                        format!("[{}]", function.word())
+                        format!("[{}]", function_choice.word())
                     } else {
-                        function.word().to_string()
+                        function_choice.word().to_string()
                     }
                 })
                 .collect();
             format!("{}  {}", entry.prompt(), names.join("  "))
         }
         TextEntry::EuclidSteps { field }
+        | TextEntry::FunctionContents { field, .. }
         | TextEntry::ElementText { field, .. }
         | TextEntry::CueBarText { field, .. } => format!(
             "{}  {}|{}",

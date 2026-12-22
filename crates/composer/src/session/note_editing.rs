@@ -244,8 +244,9 @@ impl Session {
 
     // ---- Editing ---------------------------------------------------------
 
-    /// On a cue line, E types the selected bar and R changes its first rest
-    /// and cue over: carried out, and true.
+    /// On a cue line, E types the selected bar, R changes its first rest
+    /// and cue over, and Ctrl+C, Ctrl+X and Ctrl+V copy, cut and paste the
+    /// selected bars: carried out, and true.
     fn cue_line_takes(&mut self, command: Command) -> bool {
         if self.mode != Mode::SectionEditor {
             return false;
@@ -256,6 +257,9 @@ impl Session {
         match command {
             Command::EditAsText => self.edit_cue_bar(line),
             Command::ToggleRest => self.toggle_cue_rest_here(&line),
+            Command::CopyNotes => self.copy_cue_bars(&line, false),
+            Command::CutNotes => self.copy_cue_bars(&line, true),
+            Command::PasteNotes => self.paste_cue_bars(&line),
             _ => return false,
         }
         true

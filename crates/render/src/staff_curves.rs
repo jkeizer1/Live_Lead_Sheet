@@ -145,6 +145,64 @@ fn draw_curve(
     }
 }
 
+/// How high a tuplet's curve arches over its notes, and the room left open
+/// at its middle for the number, in staff spaces.
+const TUPLET_RISE_SPACES: f32 = 0.7;
+const TUPLET_GAP_SPACES: f32 = 1.3;
+/// The tuplet number's size, and how far its baseline stands below the
+/// top of the curve, so the number is centred on that top, in staff spaces.
+const TUPLET_NUMBER_SPACES: f32 = 1.3;
+const TUPLET_NUMBER_DROP_SPACES: f32 = 0.47;
+
+/// A tuplet as engraving marks it: a curve over its notes, from the left
+/// edge of the first notehead to the right edge of the last, its ends at
+/// `ends_y`, and the number (`3` for a triplet) at the middle of the curve,
+/// in a gap left open for it. `first_x` and `last_x` are where the first
+/// and last noteheads start.
+///
+/// # Errors
+///
+/// When the atlas lacks a digit of the number.
+pub fn draw_tuplet(
+    canvas: &mut Canvas<'_>,
+    (first_x, last_x): (f32, f32),
+    ends_y: f32,
+    number: &str,
+    space: f32,
+    color: [f32; 4],
+) -> Result<(), crate::error::RenderError> {
+    let start: (f32, f32) = (first_x, ends_y);
+    let end: (f32, f32) = (last_x + NOTEHEAD_SPACES * space, ends_y);
+    let rise: f32 = TUPLET_RISE_SPACES * space;
+    let middle_x: f32 = f32::midpoint(start.0, end.0);
+    let half_gap: f32 = TUPLET_GAP_SPACES * space / 2.0;
+    // The curve as in `draw_curve`, less the pieces in the number's gap.
+    let point = |t: f32| -> (f32, f32) {
+        let x: f32 = start.0 + (end.0 - start.0) * t;
+        // Screen y grows downward, so a rise is subtracted.
+        (x, ends_y - 4.0 * t * (1.0 - t) * rise)
+    };
+    let segments: f32 = f32::from(SEGMENTS);
+    for index in 0..SEGMENTS {
+        let t0: f32 = f32::from(index) / segments;
+        let t1: f32 = f32::from(index + 1) / segments;
+        let (from, to): ((f32, f32), (f32, f32)) = (point(t0), point(t1));
+        if (f32::midpoint(from.0, to.0) - middle_x).abs() < half_gap {
+            continue;
+        }
+        canvas.line(from, to, ENDPOINT_THICKNESS_SPACES * space * 1.5, color);
+    }
+    canvas.text(
+        number,
+        middle_x,
+        ends_y - rise + TUPLET_NUMBER_DROP_SPACES * space,
+        TUPLET_NUMBER_SPACES * space,
+        crate::canvas::Align::Center,
+        color,
+    )?;
+    Ok(())
+}
+
 /// The ties and slurs of a track's elements, in the order the strip shows
 /// them. `strip_right_x` is where the strip ends, for a tie or slur whose
 /// next note is not shown.

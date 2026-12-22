@@ -64,6 +64,8 @@ mod tempo_mark_dialog;
 #[cfg(test)]
 mod tempo_mark_tests;
 mod text_entry;
+#[cfg(test)]
+mod triplet_tests;
 
 pub use bar_editing::Clip;
 pub use cue_dialog::{
@@ -3037,7 +3039,7 @@ mod tests {
     }
 
     #[test]
-    fn a_rest_on_a_midi_note_track_becomes_the_clefs_middle_note() {
+    fn a_rest_on_a_midi_note_track_takes_the_leads_chord_root() {
         let text: &str = include_str!("../../../songs_canonical/composer/rest_to_midi_note.song");
         let document: SongDocument =
             SongDocument::new("rest_to_midi_note.song", text.to_string()).unwrap();
@@ -3055,7 +3057,9 @@ mod tests {
         session.handle(Command::ToggleRest);
         expect_done(&session);
         let text: &str = session.document().text();
-        assert!(text.contains("line \"Sample\"  | B4:h. |"), "{text}");
+        // G major's I chord: its root G, placed by the percussion clef, which
+        // takes the treble positions.
+        assert!(text.contains("line \"Sample\"  | G4:h. |"), "{text}");
     }
 
     #[test]

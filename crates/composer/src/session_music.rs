@@ -186,15 +186,40 @@ pub(crate) fn chord_place_of(section: &Section, track: &Track) -> Option<ChordPl
     })
 }
 
-/// Where `target`'s track places chord numerals in the section.
+/// Where a chord written on `track` in `section` is placed: on a pitched
+/// track as `chord_place_of` gives it; on a MIDI note track by its clef in
+/// the key the section plays in, with no transposition, since a MIDI note
+/// track is placed as a pitched one and only never moves with a key.
+/// `None` for a track that is not a voice track, or a section with no key.
+pub(crate) fn placing_of(section: &Section, track: &Track) -> Option<ChordPlace> {
+    chord_place_of(section, track).or_else(|| {
+        let TrackKind::Voice {
+            notes: TrackNotes::MidiNote,
+            clef,
+            ..
+        } = track.kind()
+        else {
+            return None;
+        };
+        let played: Key = section.key()?;
+        Some(ChordPlace {
+            clef: *clef,
+            own_key: played,
+            transposition: Transposition::none(played),
+        })
+    })
+}
+
+/// Where `target`'s track places a chord or a root in the section.
 ///
 /// # Errors
 ///
-/// When the track's notes are not pitched, or the section has no key.
+/// When the track is not a voice track, or the section has no key.
 pub(crate) fn line_place(target: &Target<'_>) -> Result<ChordPlace, String> {
-    chord_place_of(target.section, target.track).ok_or_else(|| {
+    placing_of(target.section, target.track).ok_or_else(|| {
         format!(
-            "\"{}\" has no pitched notes to place a chord or a root on",
+            "section \"{}\" has no key to place a chord or a root on \"{}\" by",
+            target.section.name(),
             target.track.name()
         )
     })
@@ -673,9 +698,29 @@ fn rhythm_of_changes(harmony: &[BarHarmony], meters: &[TimeSignature]) -> Rhythm
     }
 }
 
+/// Whether the track's notes are MIDI note numbers the receiver uses
+/// (`notes midi_note`), not pitches in a key.
+pub(crate) fn plays_midi_notes(track: &Track) -> bool {
+    matches!(
+        track.kind(),
+        TrackKind::Voice {
+            notes: TrackNotes::MidiNote,
+            ..
+        }
+    )
+}
+
 /// What the line plays for its kind of voice: the chords on a poly voice,
-/// the roots on a mono voice, placed by its clef.
+/// the roots on a mono voice, placed by its clef. A MIDI note track writes
+/// no chord numerals, so a poly voice there writes each chord's notes.
 pub(crate) fn target_for(target: &Target<'_>) -> Result<ApplyTarget, String> {
+    if plays_midi_notes(target.track)
+        && matches!(voice_of(target.track), Some((VoiceKind::Poly, _)))
+    {
+        return Ok(ApplyTarget::ChordNotes {
+            place: line_place(target)?,
+        });
+    }
     match voice_of(target.track) {
         Some((VoiceKind::Poly, _)) => Ok(ApplyTarget::Chords),
         Some((VoiceKind::Mono, _)) => Ok(ApplyTarget::Roots {

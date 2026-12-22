@@ -372,25 +372,46 @@ fn pasted_notes_keep_their_distance_from_the_tonic_in_another_key() {
 }
 
 #[test]
-fn a_function_gives_its_freed_time_to_the_end_of_the_bar_and_is_deleted_whole() {
+fn trp_makes_a_triplet_in_the_time_of_the_selected_notes_and_is_deleted_whole() {
     let mut session: Session = session();
+    select(&mut session, LENGTHS, 0, BASS, 0);
+    session.handle(Command::ExtendRight);
+    session.handle(Command::WrapFunction);
+    assert!(session.text_entry().is_some());
+    // trp is the chooser's first function.
+    session.handle(Command::Commit);
+    expect_done(&session);
+    // Two quarter notes, C2 and G2, become three triplet quarters in the
+    // same half note's time, G2 repeated for the third; the bar keeps its
+    // length.
+    expect_text(&session, "| trp(C2:q G2:q G2:q) E2:q G2:q | C2:w |");
+    // Delete on a note inside the triplet removes the whole function; its
+    // time joins the rests at the end, on the beat: a half rest on beats 3
+    // and 4.
+    select(&mut session, LENGTHS, 0, BASS, 1);
+    session.handle(Command::DeleteNotes { backspace: false });
+    expect_done(&session);
+    expect_text(&session, "| E2:q G2:q r:h | C2:w |");
+}
+
+#[test]
+fn trp_on_notes_three_triplet_notes_cannot_fill_is_refused() {
+    let mut session: Session = session();
+    // Three quarter notes: three equal notes in a dotted half note's time
+    // are plain quarter notes, no triplet.
     select(&mut session, LENGTHS, 0, BASS, 0);
     session.handle(Command::ExtendRight);
     session.handle(Command::ExtendRight);
     session.handle(Command::WrapFunction);
-    assert!(session.text_entry().is_some());
     session.handle(Command::Commit);
-    expect_done(&session);
-    // Three quarters in the time of a half: the quarter freed goes to the
-    // rests at the end of the bar, after the last P5.
-    expect_text(&session, "| trp(C2:q G2:q E2:q) G2:q r:q | C2:w |");
-    // Delete on a note inside the triplet removes the whole function; its
-    // time joins the rests at the end, on the beat: a quarter rest on beat
-    // 2, a half rest on beats 3 and 4.
-    select(&mut session, LENGTHS, 0, BASS, 1);
-    session.handle(Command::DeleteNotes { backspace: false });
-    expect_done(&session);
-    expect_text(&session, "| G2:q r:q r:h | C2:w |");
+    let message: &Message = session.message().unwrap();
+    assert_eq!(message.kind, MessageKind::Problem, "{}", message.text);
+    assert!(
+        message.text.contains("three triplet notes cannot fill"),
+        "{}",
+        message.text
+    );
+    assert_eq!(session.document().text(), SONG);
 }
 
 #[test]
@@ -405,6 +426,16 @@ fn a_function_needing_more_time_than_the_rests_at_the_end_is_refused() {
         session.handle(Command::Right);
     }
     session.handle(Command::Commit);
+    // fitW asks for its contents, starting from the selected note: Enter
+    // keeps them.
+    assert_eq!(
+        session
+            .text_entry()
+            .and_then(TextEntry::field)
+            .map(crate::text_field::TextField::text),
+        Some("G2:h")
+    );
+    session.handle(Command::Commit);
     let message: &Message = session.message().unwrap();
     assert_eq!(message.kind, MessageKind::Problem, "{}", message.text);
     assert!(
@@ -413,6 +444,8 @@ fn a_function_needing_more_time_than_the_rests_at_the_end_is_refused() {
         message.text
     );
     assert_eq!(session.document().text(), before);
+    // The field stays open to fix.
+    assert!(session.text_entry().is_some());
 }
 
 #[test]
@@ -448,8 +481,8 @@ fn an_octave_move_on_a_chord_writes_its_shift() {
 #[test]
 fn a_new_section_is_composed_from_its_rests() {
     // No chord anywhere yet: R gives the section's tonic, the I chord on the
-    // lead, its root C on the bass, and the clef's middle line (B4) on the
-    // MIDI note beat, which has no key.
+    // lead, and its root C on the bass and on the MIDI note beat, each placed
+    // by its clef, as on a pitched track.
     let text: &str = include_str!("../../../../songs_canonical/composer/new_section.song");
     let document: SongDocument = SongDocument::new("new_section.song", text.to_string()).unwrap();
     let libraries: Libraries =
@@ -469,7 +502,7 @@ fn a_new_section_is_composed_from_its_rests() {
     // The bass first, while the lead has no chord: a quarter, then R.
     for (track, name, wanted) in [
         (1, "Bass", "line \"Bass\"  | C2:q r:q r:h |"),
-        (2, "Beat", "line \"Beat\"  | B4:q r:q r:h |"),
+        (2, "Beat", "line \"Beat\"  | C4:q r:q r:h |"),
         (0, "Keys", "line \"Keys\"  | I:q r:q r:h |"),
     ] {
         select(&mut session, 0, 0, track, 0);

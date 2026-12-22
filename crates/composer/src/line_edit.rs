@@ -450,7 +450,7 @@ fn element_text_in_place(
 /// The three parts of an element's own text: what it plays, its length
 /// (with the colon before it), its marks and tie. `P5:q>` → `P5`, `:q`,
 /// `>`; `q` (a bare length inside a function) → ``, `q`, ``.
-fn split_own_text(own: &str) -> (&str, &str, &str) {
+pub(crate) fn split_own_text(own: &str) -> (&str, &str, &str) {
     let marks_start: usize = own.trim_end_matches(['>', '<', '\'', '_', '^', '~']).len();
     let before_marks: &str = &own[..marks_start];
     let without_dots: &str = before_marks.trim_end_matches('.');
@@ -1057,10 +1057,7 @@ fn insertion_edits(
                     }),
             ),
         };
-        let mut words: Vec<String> = Vec::new();
-        for element in pending.iter() {
-            words.push(element_text_in_place(&element.written, carried, spelling)?);
-        }
+        let words: Vec<String> = new_elements_text(pending, carried, bar_index + 1, spelling)?;
         edits.push(TextEdit {
             text_index: original.text_index(part_index),
             range: original.in_line(part_index, &(at..at)),
@@ -1085,6 +1082,50 @@ fn insertion_edits(
     }
     flush(&anchor, &mut pending, edits)?;
     Ok(())
+}
+
+/// New elements written in a place where `carried_octaves` is in force:
+/// each element in full, and each run of triplet notes as one `trp(...)`,
+/// since a triplet note cannot be written alone. A triplet whose octave
+/// differs from the one in force is wrapped in octave annotations, as a
+/// single element is.
+fn new_elements_text(
+    elements: &[&WorkElement],
+    carried_octaves: i8,
+    bar_number: usize,
+    spelling: NoteSpelling,
+) -> Result<Vec<String>, String> {
+    let mut words: Vec<String> = Vec::new();
+    let mut index: usize = 0;
+    while index < elements.len() {
+        let written: &WrittenElement = &elements[index].written;
+        if NoteValue::from_ticks(written.length_ticks).is_some() {
+            words.push(element_text_in_place(written, carried_octaves, spelling)?);
+            index += 1;
+            continue;
+        }
+        let run: Vec<WrittenElement> = elements[index..]
+            .iter()
+            .map(|element: &&WorkElement| element.written.clone())
+            .collect();
+        let (text, used): (String, usize) =
+            crate::line_text::triplet_text(bar_number, &run, spelling)
+                .map_err(|error| error.to_string())?;
+        let sounds: bool = run[..used]
+            .iter()
+            .any(|element: &WrittenElement| element.sound != WrittenSound::Rest);
+        if sounds && written.octave_shift_octaves != carried_octaves {
+            words.push(format!(
+                "{} {text} {}",
+                octave_word(written.octave_shift_octaves)?,
+                octave_word(carried_octaves)?
+            ));
+        } else {
+            words.push(text);
+        }
+        index += used;
+    }
+    Ok(words)
 }
 
 fn group_refusal(bar_number: usize) -> String {
