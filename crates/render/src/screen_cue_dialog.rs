@@ -1,5 +1,5 @@
 //! F3's cue dialog (Enter on a cue line's bar) over the staff
-//! (`docs/Architecture/Cue_2.md`, section 10). On the left, the menu: the
+//! (`docs/Architecture/Cue_Spec.md`, section 11). On the left, the menu: the
 //! song's cue definitions, "+ New cue" and the plain messages; a definition
 //! opened for editing takes its row's place, with its name, five message
 //! check boxes, number and value. On the right, the fields of the chosen

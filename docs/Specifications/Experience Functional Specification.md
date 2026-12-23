@@ -1,5 +1,7 @@
 # Live Lead Sheet — Experience Functional Specification
 
+Revision 48 — 23 Dec 2026 (cues as in `Cue_Spec.md`: section 4 and EFS-5.7 restated, cue lines of a voice track, no cue control track and no cue destinations, EFS-3.1, EFS-3.8, EFS-6.6; cue lines rendered below their track, EFS-4.2, EFS-5.14; selecting and moving a line or track, EFS-5.14; a cue line takes the keys of any line, with R, E and \*, EFS-5.15; H hides any selected line in place of the pitch staff control, EFS-1.5; no note cues, EFS-3.5, EFS-4.5; M silences only the selected line, EFS-5.16; section 4 renamed "Phrase cues")
+
 Revision 47 — 22 Dec 2026 (EFS-5.15 restated in plain words: E replaces the selected notes, ( trp makes the selected time a triplet, ( replaces a function, ( remove leaves plain notes, a function is copied whole, copy and paste on a cue line; a MIDI note track is edited as a pitched track and only never transposed, EFS-2.6; a triplet rendered with one curve and a 3, and no key signature on a MIDI note track's staff, EFS-1.5)
 
 Revision 46 — 20 Dec 2026 (EFS-5.17: edits that keep the song's length and tempo are heard while playing)
@@ -43,8 +45,8 @@ Revision 28 — 12 Dec 2026 (each voice track has a velocity range and a normal 
 Builds on the Concept Brief, Revision 13, Architecture D-10, D-11 and D-12,
 and Song Notation, Revision 43. Covers
 **V1: the leader** — a chordal song with its own slash rhythm and a bass
-accompaniment, with a beat pulse voice and a control track for phrase cues,
-on one screen. Requirements are in the musician's terms; nothing here chooses a
+accompaniment, with a beat pulse voice and phrase cues on the voice tracks'
+cue lines, on one screen. Requirements are in the musician's terms; nothing here chooses a
 language, library or internal design.
 
 ## 1. Play screen
@@ -100,10 +102,16 @@ note's stem. Where a bar's symbols would touch, that bar alternates them
 between a lower and an upper row, continuing into the next bar if it is
 crowded too.
 
-The pitch staff is shown by default. A plainly visible control beside
-each track's pitch staff hides it and shows it again, at any time, also
-while playing. Hidden, the track keeps its chord symbols and rhythm line,
-and the space goes to other tracks (EFS-1.12).
+Every line is shown by default. H hides the selected line, of any type: a
+notes line, a dynamics line or a cue line. H on a hidden line shows it
+again, at any time, also while playing. A hidden line is rendered as one
+short dashed row with its name at the start, one row per hidden line, and
+the space goes to other lines (EFS-1.12). ↑ and ↓ stop on the dashed row,
+so a hidden line can always be selected. Hiding changes the screen only:
+a hidden line still plays. As for mute (EFS-5.16), hiding is not
+composing: it is never written to the song file and is not an edit
+(nothing to save or undo), and a song always opens with every line shown.
+There is no key that hides every cue line at once.
 
 **EFS-1.5a Chord naming.** Every chord name, on the strip and in the
 authoring view, follows the standard convention:
@@ -309,9 +317,9 @@ in charge of transport at a time. While following:
 **EFS-3.1 Output ports.** The program offers output ports named by the
 musician for their purpose (e.g. `Clock`, `Harmony`, `SQ-1`), declared in
 the studio configuration (EFS-6.6), never in the song. Each voice track
-sends on one output port and channel, set there; each phrase cue goes to
-a named destination, set there too (EFS-4.3). Exactly one port is the
-clock output (EFS-2.5).
+sends on one output port and channel, set there; the phrase cues on a
+voice track's cue lines go to the same port and channel (EFS-4.3).
+Exactly one port is the clock output (EFS-2.5).
 
 **EFS-3.2 Poly voice track (harmony).** A track that can play several
 notes at once. Each sounding element of its rhythm carries a chord, written
@@ -347,8 +355,7 @@ the studio configuration (EFS-6.6) can raise it per track (Song Notation,
 Q11). There is no gate-length percentage. Two marks
 change the length of a single note, as in standard notation: *staccato*
 sounds it for half its written duration, and *legato* joins it to the
-next note, with no gap between them. (A cue's note carries its own
-length, EFS-4.3.)
+next note, with no gap between them.
 
 **EFS-3.6 Velocity and accents.** The velocities a track uses suit its
 device, so they are set in the studio configuration, not in the song.
@@ -370,13 +377,16 @@ chords drive the key wheel and the chord symbols.
 CANCELLED - THERE IS NO Keywheel. THERE IS A LEAD TRACK; it is the first track carrying the harmony chords.
 
 **EFS-3.8 Track types.** Each track has a type. In V1: poly voice and mono
-voice (EFS-3.2, 3.3; a beat pulse, EFS-2.6, is a mono voice), clock and
-transport, and cue control (EFS-4). The clock and transport track has a port and no channel,
+voice (EFS-3.2, 3.3; a beat pulse, EFS-2.6, is a mono voice), and clock
+and transport. There is no cue track type: phrase cues are placed on the
+cue lines of a voice track (EFS-4.1). The clock and transport track has a port and no channel,
 because Timing Clock, Start, Continue and Stop carry none; each song has
 exactly one. Deferred: a musician voice
 (a part composed for a person to read, in the clef of that instrument,
 sending no MIDI), and an automation control track (continuous controller curves, such as a filter
-sweep or a crescendo).
+sweep or a crescendo). A ramp on a cue line (EFS-4.3) sends a changing
+controller value, which overlaps what an automation control track would
+do.
 
 **EFS-3.9 Pitch.** A song's pitches are staff pitches in the track's clef
 (C4 is middle C), not MIDI note numbers. A device that places its notes
@@ -385,25 +395,40 @@ configuration with an octave offset (EFS-6.6). For a transposing instrument
 (later) the song holds the sounding pitch, and the staff shows the written
 pitch.
 
-## 4. Control tracks and phrase cues
+## 4. Phrase cues
 
-**EFS-4.1** A phrase cue is a named marker in a section, on a cue
-control track or aimed at a voice track. It is placed by writing a rhythm
-line, like any other track: the cue sits on the element where it fires, so
-the musician counts note values and not bar numbers across repeats.
+**EFS-4.1** A phrase cue is a MIDI message, or a stream of messages,
+sent at a point in a section. Each cue is defined once for the song, by
+name, and is used only through that definition. A cue is placed on a cue
+line of a voice track, a line type of the track as the dynamics line is.
+The cue line is a rhythm line like any other: the cue sits on the element
+where it is sent, so the musician counts note values and not bar numbers
+across repeats. A voice track has no cue lines in a section until one is
+added, and may have several, so that several cues for one device can be
+sent at one instant. `Cue_Spec.md` gives the full specification.
 
-**EFS-4.2** A cue is shown above the strip at its position and listed in
-the cues panel (EFS-1.11). A cue aimed at a voice track is shown above
-that track's staff.
+**EFS-4.2** A track's cue lines are rendered below its notes line, under
+its dynamics line, one under another. A cue is rendered as a cue symbol:
+the symbol its definition names, drawn in place of the notehead with the
+stem and flags of its note value. The cue's value (controller value or
+program number) is rendered in small text above the symbol. Cue names are
+not rendered as text on the line, and the delay is not rendered. A cue is
+listed in the cues panel (EFS-1.11).
 
-**EFS-4.3** In V1 a cue sends one plain MIDI message: a note (number,
-velocity and length — a short note is a trigger, a held one a gate), a
-CC, a program change, or — on a control track only — Start, Stop or
-Continue. A cue names a destination, which the studio configuration maps
-to an output port and channel (a port only, for Start, Stop and Continue,
-which have no channel). A cue aimed at a voice track goes to that track's
-own port and channel. For a note cue, the written duration of its element
-is the note's length.
+**EFS-4.3** In V1 a cue sends a control change, a program change, or
+Start, Stop or Continue. A control change cue may instead send a ramp: a
+series of values rising or falling from a start value to an end value,
+one at each step of a set note value or clock pulse, or one on each note
+of a named line, until the cue's stop. There are no note cues: notes are
+played by voice tracks. Every cue on a voice track's cue lines goes to
+that track's port and channel, set in the studio configuration (EFS-6.6);
+Start, Stop and Continue carry no channel and reach every device on the
+port. The track's trigger delay in the studio configuration (Song
+Notation, section 6, `delay_trigger`) applies to its cues as to its
+notes, and a cue may add a delay of its own in ms, for a device that
+needs time between messages.
+Cues sent at one instant on one track go top cue line first, so the
+musician sets their order by the order of the cue lines.
 
 **EFS-4.4 Passes.** A cue in a repeated section can be limited to only the 
 first pass in a repeated bar in a section, 
@@ -411,8 +436,7 @@ written as in standard notation ("1st repeat only").
 
 **EFS-4.5 Playing from a section.** When playing starts at a section
 (EFS-2.1, EFS-2.8), the program first sends the state in effect there:
-the last program change and CC value of each cue target, and any note
-held as a gate. External sequencers are put in step by reset cues at
+the last program change and CC value sent by each track's cue lines. External sequencers are put in step by reset cues at
 their phrase boundaries; Song Position Pointer is not used, because many
 devices ignore it. A section start that falls inside an external
 sequencer's phrase is warned about in the authoring view.
@@ -504,9 +528,14 @@ Output port,
 channel and the other device settings are not part of the song: they are
 set in the studio configuration (EFS-6.6), in the same authoring view.
 
-**EFS-5.7 Phrase cues.** Define cues (message and destination) and place,
-move and remove them on the rhythm line of a cue control track; set each
-cue's passes.
+**EFS-5.7 Phrase cues.** Define cues (each by name, with its message,
+symbol, default value and default delay) and place, move and remove them
+on the cue lines of a voice track; set each placed cue's value or ramp,
+its delay and its passes. Start, Stop, Continue and Program change are
+always defined, under their own names, and cannot be renamed or deleted.
+Deleting a cue that lines place says where it is placed, and a second
+Delete removes the cue and every use. `Cue_Spec.md` describes the Cue
+Apply Dialog and the Cue Definition Dialog.
 
 **EFS-5.11 Text pane.** The authoring view includes a plain text pane for
 the song file, the studio configuration and the libraries, so a file with
@@ -606,14 +635,21 @@ in sheet music.
 **EFS-5.14 Adding and removing a section's lines.** In the section editor,
 the musician adds a line to the section, or removes one:
 
-- Ins opens a short menu of the cue lines the section can take: one for
-  each cue control track that has no line in the section, named by its
-  track. ↑ or ↓ picks an entry, Enter adds the line, Esc closes the menu
-  and adds nothing. A song with no cue control track is told to add one in
-  Song Settings (F6).
-- Each cue line has a row above the voice tracks that shows, for each bar
-  as played, the bar written for it. A new cue line holds a rest in every
-  bar and is written among the section's lines.
+- Ins opens a short menu of the lines the section can take. "cue line"
+  adds the next cue line to the selected voice track, below its last cue
+  line. ↑ or ↓ picks an entry, Enter adds the line, Esc closes the menu
+  and adds nothing.
+- Each cue line is rendered below its track's notes line (EFS-4.2) and
+  shows, for each bar as played, the bar written for it. A new cue line
+  holds a rest in every bar and is written among the section's lines.
+  Removing a cue line removes its cues.
+- A click on a line's name, or Alt+Home, selects the line itself, not a
+  note; on a track's notes line this selects the track. Alt+↑ or Alt+↓
+  then moves it: a track moves among the tracks, with its dynamics and cue
+  lines, which changes the order of the tracks in the song; a cue line
+  moves among its track's cue lines, which changes the cue line numbers
+  and so the order of the cues sent at one instant (EFS-4.3). ← or →
+  returns to selecting notes.
 - Shift+Delete removes the selected line, after asking first, as it
   deletes any object.
 - Shift+Delete on a voice track's only line is refused with
@@ -711,9 +747,14 @@ listed in the Editor Keys Cheat Sheet.
   pasted into a single-note line become their roots; chords pasted into a
   MIDI note chord line become their notes. A copy also goes on the system
   clipboard as song text (`C2:q G2:q A2:h`).
-- **Copy and paste on a cue line work by bars.** Ctrl+C copies the selected
-  bars, Ctrl+V replaces as many bars from the selected bar on, and Ctrl+X
-  copies the bars and then writes them as rests.
+- **A cue line takes the same keys as any line,** copy and paste
+  included. R makes a rest a cue of the same length, and a cue a rest; the
+  cue R places is the cue last placed on the line, or the first definition
+  when the line has none. E offers the defined cue names, each with its
+  default value. \* or Enter on a cue line opens the Cue Apply Dialog for
+  the selected element; \* on a voice track's note goes to the track's
+  first cue line at that note, or opens the Cue Apply Dialog when the
+  track has no cue line (`Cue_Spec.md`, section 6).
 - **A mark on several notes** is set on all of them, or removed from all of
   them when every one already has it.
 - **An octave sign (+8va, −8va, loco)** is a printed sign: the notes after
@@ -724,13 +765,15 @@ listed in the Editor Keys Cheat Sheet.
 
 **EFS-5.16 Muting a line.** In the section editor the musician mutes the
 selected line, voice or cue, and unmutes it with the same key. Muting is a
-playback control, not composing: it silences the line's track for the whole
-song, is never written to the song file, and is not an edit (nothing to
-save or undo); a song always opens with nothing muted. A muted line shows
-`muted` under its name in a colour seen at once; an unmuted line shows
-nothing. A mute takes effect at once, also while the song plays: a newly
-muted track's sounding notes end, and an unmuted track sounds again from
-its next note. Leaving an entry out of the
+playback control, not composing: it silences the selected line only, for
+the whole song. Muting a cue line leaves its track's notes sounding;
+muting a track's notes line leaves its cue lines sending. A mute is never
+written to the song file and is not an edit (nothing to save or undo); a
+song always opens with nothing muted. A muted line shows `muted` under its
+name in a colour seen at once; an unmuted line shows nothing. A mute takes
+effect at once, also while the song plays: a newly muted line's sounding
+notes end, and an unmuted line sounds again from its next note or cue.
+Leaving an entry out of the
 composition is a separate thing, done with its repeat count (EFS-5.2b).
 
 **EFS-5.17 Edits heard while playing.** An edit made while the song plays
@@ -778,8 +821,9 @@ idiom, then by kind.
 plain-text file (`.studio`) in the same notation. It declares the output
 ports and, for each track of a song by its name: port, channel (none for
 the clock and transport track), octave offset, velocities
-(a range, a normal velocity and any mark velocities, EFS-3.6), and device timing — a retrigger gap for a device that needs time (EFS-3.5) — and it maps each cue destination to a
-port and channel. Quantities are written with their units (`2 ms`, `-1
+(a range, a normal velocity and any mark velocities, EFS-3.6), and device timing — a retrigger gap for a device that needs time (EFS-3.5). A voice track's
+cue lines use the track's port and channel; the configuration holds
+nothing else for cues. Quantities are written with their units (`2 ms`, `-1
 octaves`). One configuration serves many songs; a track of the song with
 no entry stops the song loading, and the message names the track. Errors
 are handled as in EFS-6.3.

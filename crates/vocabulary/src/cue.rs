@@ -1,4 +1,5 @@
-//! Cues (`docs/Architecture/Cue_2.md`): the song's cue definitions, each a
+//! Cues (`docs/Architecture/Cue_Spec.md`, section 11, as built before that
+//! specification): the song's cue definitions, each a
 //! name and the message it sends, and the cue a cue control track's line
 //! places, with what it sends there. Which port and channel a cue goes to
 //! is the studio's: one port and channel per cue control track.

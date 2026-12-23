@@ -1,4 +1,4 @@
-//! The cue dialog's edits (`docs/Architecture/Cue_2.md`, section 10): one
+//! The cue dialog's edits (`docs/Architecture/Cue_Spec.md`, section 11): one
 //! cue placed in a bar of a cue line, or taken out of it, and the song's
 //! cue definitions added, changed or deleted. Each edit takes the song text
 //! and gives the new text; the document reads the result back before it

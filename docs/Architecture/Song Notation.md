@@ -1,5 +1,7 @@
 # Live Lead Sheet — Song Notation
 
+Revision 61 — 23 Dec 2026 (cues as in `Cue_Spec.md`: cue lines of a voice track, `cue_line n`; `cue_definitions` with the four fixed names and named `cc` cues; `cue_control` and studio `destination` blocks refused; a voice track's `delay_trigger` applies to its cue lines; Q44 closed; Q19 notes "1st repeat only")
+
 Revision 60 — 22 Dec 2026 (`notes midi_note`: never transposed is the one difference from `notes pitched`; a chord the editor puts on such a track is written as its notes; such a track may be sampled)
 
 Revision 59 — 16 Dec 2026 (Q44 opened: a cue whose controller value changes, ramps)
@@ -457,7 +459,9 @@ sixteenth"), and the order LilyPond and ABC notation write it in.
 - **Mono voice** (a track that can play one note at a time): one note,
   written by its name with its octave (`C2`, `F#2`, `Bb1`). Two sounding
   elements may not overlap.
-- **Cue control track:** a cue's name in quotes (`"Start SQ-1"`).
+- **A cue line of a voice track:** a cue's name in quotes, as defined in
+  `cue_definitions` (`"start"`, `"LPF" 64`), with its options, value or
+  function (section 5, "Cues, in rhythm notation").
 - **A rest:** `r`.
 - **The sample function:** `?:q`, `?` in place of what is played. This is
   an element of an uncoupled rhythm line; it takes what it plays from the
@@ -472,7 +476,7 @@ sixteenth"), and the order LilyPond and ABC notation write it in.
   writes its own length and marks (`/:e`, `/:q>`). `/` is never used at
   note level: a note played again is written again (`C2:q C2:q`). A `/`
   with no chord before it is refused, and so is a `/` on a rhythm line or a
-  cue control track.
+  cue line.
   - A beat pulse needs no section of its own: it is a mono voice on a
   `notes midi_note` track, e.g. `| C4:q> C4:q C4:q C4:q |`.
 
@@ -541,7 +545,7 @@ element reads the same wherever it stands. Marks and ties belong to one
 element.
 
 **The colon** separates what an element plays from its length, and is
-always written: `Eb4:sx`, `[D4 F4]:q`, `"Start SQ-1":w`, `r:q`, `/:q`,
+always written: `Eb4:sx`, `[D4 F4]:q`, `"start":w`, `r:q`, `/:q`,
 `I:q`, `?:q`. `Eb4sx` or `Iq` is refused, with the advice to write
 `Eb4:sx` or `I:q`.
 
@@ -611,9 +615,16 @@ track "Bass"
   notes pitched
   clef bass
 
-track "Cues"
-  type cue_control
-  cue "Start SQ-1"  destination "SQ-1"  start
+track "SQ-1"
+  type mono_voice
+  notes midi_note
+  clef treble
+
+cue_definitions
+  cue "start"     start       symbol "fad-play"
+  cue "stop"      stop        symbol "fad-stop"
+  cue "continue"  continue    symbol "fad-forward"
+  cue "program"   program     symbol "fad-preset-a"
 
 section "Count-in"  count-in
   meter 4/4  tempo 120 beats/min
@@ -624,7 +635,7 @@ section "Verse"
   line "Beat"  | C4:q> C4:q C4:q C4:q | C4:q> C4:q C4:q C4:q |
   line "Keys"  | I:q /:q /:q /:q | r:q ii7:h V7:q |
   line "Bass"  | C2:q C2:q C2:q C2:q | r:q D2:h G2:q |
-  line "Cues"  | "Start SQ-1":w | r:w |   --- fires on each pass: passes are not designed (EFS-4.4)
+  line "SQ-1"  cue_line  | "start":w | r:w |   --- sent each time the section plays
 
 song_composition
   key C major  meter 4/4  tempo 120 beats/min
@@ -667,7 +678,7 @@ and so what a receiving device must be able to do.
 | `poly_voice` | Notes and chords to a device that can play several notes at once. | Yes |
 | `mono_voice` | One note at a time, to a mono device (an analogue oscillator, a bass synth). The loader refuses overlapping notes, in hand-written files as well as the editor's. | Yes |
 | `clock_and_transport` | Timing Clock from Play to Stop, and Stop. Exactly one per song. Its output has a port but no channel, because Timing Clock, Start, Continue, Stop and Song Position Pointer carry no channel. | Yes |
-| `cue_control` | Phrase cues, placed in rhythm notation (below). | Yes |
+| `cue_control` | Not a track type: cues are placed on the cue lines of a voice track (below, "Cues, in rhythm notation"). The loader refuses this type. | No |
 | `tempo_control` | Not a track type: a tempo change inside a section is a tempo mark on the lead line (below, "Tempo marks on the lead line"). The loader refuses this type. | No |
 | `meter_control` | Not a track type: a meter change inside a section is a meter mark on the lead line (below, "Meter marks on the lead line"). The loader refuses this type. | No |
 | `musician_voice` | A part composed for a person to read and play, in the clef of that instrument. Sends no MIDI; drawn on its own staff, with marks as interpretation. | Deferred (Jim, 15 Nov 2026). It is written in the `.song` file and rendered; in the visual player it is a first-class track that can be focused and shown with a play head. The display details are settled with the UI. |
@@ -778,9 +789,10 @@ they belong to the key, and the staff does not mark them.)
 `songs/LilyPond/bwv610.song`.)
 
 In the vocabulary a line has a **role** for its track: a voice layer with
-its number, or the placing of a cue control track's cues. More roles, for
-the decorating streams of `docs/Concept/concept_idea.md`, are to come; a
-track can then hold several lines of different roles.
+its number, a sample source, the dynamics line, or a cue line with its
+number. A track may
+hold several lines of different roles. More roles, for the decorating
+streams of `docs/Concept/concept_idea.md`, are to come.
 
 Two voice layers of one track may hold the same pitch at once (BWV 610
 does this seven times between its chorale and inner voices). On one MIDI
@@ -1166,29 +1178,118 @@ through a half note, and `ff` on the last beat.
 
 ### Cues, in rhythm notation
 
-A `cue_control` track declares its cues by name: the message, and the
-*destination* it goes to. The destination is a name, mapped to a port and
-channel in the studio configuration (section 6), so the song stays free of
-ports. The cue is then *placed* by a line in rhythm notation, where an
-element that would carry a note carries a cue name:
+A cue is a MIDI message, or a stream of messages, sent at a point in a
+section. Each cue is defined once for the song, by name, under
+`cue_definitions`. It is then *placed* on a cue line of a voice track, in
+rhythm notation, where an element that would carry a note carries the
+cue's name. `Cue_Spec.md` is the full specification; this section gives
+the syntax and the loader's rules.
 
 ```
-track "Cues"
-  type cue_control
-  cue "Start SQ-1"    destination "SQ-1"  start
-  cue "SQ-1 pattern"  destination "SQ-1"  program 3
-  cue "Reset divider" destination "FH-2"  note 36 velocity 100
+cue_definitions
+  cue "start"     start                                symbol "fad-play"
+  cue "stop"      stop                                 symbol "fad-stop"
+  cue "continue"  continue                             symbol "fad-forward"
+  cue "program"   program 14                           symbol "fad-preset-a"
+  cue "LPF"       cc 74                                symbol "fad-filter-lowpass"
+  cue "LPF open"  cc 74 value 100                      symbol "fad-filter-lowpass"
+  cue "ArpType"   cc 49                                symbol "fad-arpupdown"
+  cue "AroDiv"    cc 50 value 82   delay_cue 20 ms     symbol "fad-arpplayorder"
+
+section "Verse"
+  key C major  meter 4/4
+  line "VolcaFM"               | C4:q E4:q G4:q E4:q |
+  line "VolcaFM"  cue_line     | "ArpType" 40:q r:q "ArpType" 0:q r:q |
+  line "VolcaFM"  cue_line 2   | "AroDiv"(delay_cue:20ms) 82:q r:h. |
 ```
 
-- A cue fires at the start of its element. Counting and repeats are the
-  rhythm's, so no bar numbers are written: `| "Start SQ-1":w | r:w |`.
-- For a `note` cue, the element's written duration is the note's length: a
-  short note is a trigger, a held one a gate (EFS-4.3). For the other
-  messages the duration does not matter.
-- Messages: `note`, `cc`, `program`, and on this track type `start`,
-  `stop`, `continue` (a destination for these needs a port only).
-- A cue whose destination is `track "Keys"` goes to that voice track's own
-  port and channel (EFS-4.3, D-10).
+On beat 1, cue line 1 sends CC 49 value 40 and cue line 2 sends CC 50
+value 82, both on the Volca FM's channel. The CC 50 message is sent
+20 ms after beat 1.
+
+**Cue definitions**
+
+- `cue_definitions` is written once, before the sections (before or
+  between the track blocks). A second block is refused.
+- **A cue is used only through its definition.** A line names the cue; a
+  message written directly on a line (`"cc 74" 64:q`) is refused.
+- **Four fixed names:** `start`, `stop`, `continue` and `program`. Each
+  is defined under its own name with its own message: `start`, `stop` and
+  `continue` send MIDI Start (FA), Stop (FC) and Continue (FB); `program`
+  sends a Program Change on the track's channel. A fixed name cannot be
+  renamed or deleted, and `cue "start"  stop` is refused.
+- **Every other definition is a named `cc` cue,** sending a Control
+  Change on the track's channel. Its name is in quotes, not empty, and
+  unique in the song. It may not be one of the four fixed names or `cc`,
+  and it may not read as a message: a message word (`start`, `stop`,
+  `continue`, `program`, `cc`) followed only by numbers or `value`.
+  `"start pad"` is a name; `"cc 74"` is not. A named program cue
+  (`cue "Organ"  program 3`) is refused: a program change uses `"program"`.
+- **Default value:** a `cc` definition may give a controller value
+  (`value 100`); `program` may give a program number (`program 14`). A
+  definition that gives no value requires every use to write one.
+- **Default delay:** every definition has a default `delay_cue` in ms:
+  0 ms unless the definition writes one (`delay_cue 20 ms`).
+- **Symbol:** every definition names its cue symbol by its fontaudio
+  glyph name (`symbol "fad-play"`), as listed in
+  `assets/fonts/fontaudio/fontaudio.json`. A definition without a symbol
+  is refused.
+- Numbers are whole numbers. A controller value or program number is 0 to
+  127; a value out of range is refused with a message naming the value
+  and its range. There are no note cues: notes are played by voice tracks.
+
+**Cue lines**
+
+- **A cue line is a line type of a voice track,** as the dynamics line
+  is. It names its track and its number after `cue_line`; `cue_line` with
+  no number is line 1. A track has no cue lines in a section until one is
+  written, and may have several.
+- Each cue line is a rhythm of its own: rests and cues, one at a time,
+  filling each bar. Counting and repeats are the rhythm's, so no bar
+  numbers are written. A cue inside repeat signs is sent on each pass,
+  unless it is marked `"1st repeat only"`.
+- **Every cue line of a track goes to that track's port and channel** in
+  the studio (section 6). There is no port or channel per line.
+  `start`, `stop` and `continue` carry no channel; they reach every
+  device listening on the track's port.
+- **The track's studio `delay_trigger` applies to its cue lines,** as to
+  its notes. A cue's `delay_cue` adds to it.
+- **Cues at one instant** on one track's cue lines are sent top line
+  first, so the order of the cue lines sets the order of the messages
+  (for example, a Bank Select before the Program Change it applies to).
+
+**An element on a cue line** is the cue's name in quotes, then
+optionally its options in parentheses, then optionally a value or a
+function, then a colon and a length (`"LPF open":q`, `"LPF" 30:q`,
+`"AroDiv"(delay_cue:20ms) 82:q`). A rest is `r` with its length. A cue is
+sent at the start of its element, plus its delay.
+
+- **Options** follow the name directly and share one pair of parentheses
+  when both are written: `"LPF"("1st repeat only", delay_cue:20ms) 30:q`.
+  - `delay_cue:<n>ms` overrides the definition's default delay for this
+    use. Like `delay_trigger`, it is clock time in ms, not ticks.
+  - `"1st repeat only"` sends the cue on the first pass through a repeat
+    only; a later pass holds a rest there. It is written only in a bar
+    inside repeat signs (`|% … %|`); elsewhere it is refused. When the
+    section plays again, the repeat starts over and the cue is sent again
+    on its first pass.
+- **A value** at the use overrides the definition's default: `"program" 3:q`
+  sends Program Change 3 whatever the definition gives. `start`, `stop`
+  and `continue` take no value.
+- **A function** takes the place of the value on a `cc` cue only: `<` and
+  `>` (a ramp with `start`, `end` and `step`), and `<Rhythm` and
+  `>Rhythm` (a ramp with one value on each note of a named line, with
+  `start`, `end` and `line`). It runs from its element to the same cue's
+  `_stop` element (`"LPF" <_stop:q`), across elements and bars, in the
+  same section; a function with no `_stop` in its section is refused.
+  After the `_stop` the last value sent holds.
+
+  ```
+  line "SQ-1"  cue_line  | "LPF" <(start:20, end:100, step:q):w | r:w | "LPF" <_stop:q r:h. |
+  ```
+
+- Notes, chords, dynamics marks, `/` and `?` on a cue line are refused.
+  `Cue_Spec.md`, section 9, lists every refusal.
 
 ### Meter and tempo changes inside a section
 
@@ -1326,12 +1427,12 @@ track "Bass"
   retrigger_gap 2 ms
   delay_trigger 20 ms
 
-destination "SQ-1"
+track "SQ-1"
   port "To SQ-1"  channel 1
 ```
 
 - **Ports** are declared first, one `port "Name"` line each, before the
-  first `track` or `destination` block; inside a block `port` chooses
+  first `track` block; inside a block `port` chooses
   which declared port the block uses. Ports are the program's named MIDI
   output ports (EFS-3.1). Exactly
   one is the clock output (EFS-2.5): the port of the `clock_and_transport`
@@ -1340,8 +1441,9 @@ destination "SQ-1"
 - **A track block** is matched to the song's track of the same name. It
   gives the port and, except for the clock track, the channel (1 to 16).
   Every track of the song that sends MIDI must have one, or the song does
-  not load, with a message naming the track and the file. A cue control
-  track has no block of its own: its cues go to destinations. A voice
+  not load, with a message naming the track and the file. A voice track's
+  cue lines use the track's block: their cues go to its port and channel.
+  The studio holds nothing else for cues. A voice
   track's block may give a `velocity` line: the track's velocity range,
   its `mezzo_forte` velocity and a velocity for each mark its lines use
   (see `velocity` below). A block for a
@@ -1447,16 +1549,18 @@ destination "SQ-1"
   change with tempo (A-7). Omitted, it is 0 ms, a harmless default: no
   change to the timing. More such device settings are expected as they are found.
   `delay_trigger n ms` sends every event of a voice track (notes on and
-  off) n ms later than its instant, so the track lines up with a device
+  off, and the cues of its cue lines) n ms later than its instant, so the
+  track lines up with a device
   on a slower path. For example, a synthesiser played straight into a
   mixer and a drum played through a computer whose audio return adds
   20 ms: give the synthesiser's track `delay_trigger 20 ms` and the two
   sounds arrive together. Like `retrigger_gap` it is clock time in ms, not
   ticks. It moves only the sending: the score positions, the counter, the
-  display and the Timing Clock are unchanged. It does not apply to the clock
-  and transport track or to cue tracks; the player says so when one has it.
-- **Destinations** are the names cues use. A destination for Start, Stop
-  and Continue needs only a port.
+  display and the Timing Clock are unchanged. A cue's `delay_cue` adds to
+  it (section 5, "Cues, in rhythm notation"). It does not apply to the
+  clock and transport track; the player says so when that track has it.
+- **No destinations.** A `destination` block is refused: cues go to their
+  voice track's port and channel.
 - Staccato sounds for half the written duration, fixed in V1; it can move
   into the configuration if listening shows a device needs another value.
 
@@ -1747,6 +1851,9 @@ Korg SQ-1? *Required, not yet designed.*
   - Stop now sends a Note Off for each sounding note before MIDI Stop
     (Musical Time and Clock, section 8), so a note-driven device (a gate
     from a note) is left with no gate held, whatever its transport does.
+- Finding, 23 Dec 2026: limiting a cue to the first pass of a repeat is
+  now written `"1st repeat only"` (`Cue_Spec.md`, section 3), so that part
+  of the Status above is done. The device profiles remain open.
 - Raised: Jim, 5 Nov 2026.
 
 **Q34 (CLOSED, Jim, 14 Nov 2026 — see Status below):** How does a track send pitch to a device that
@@ -2139,7 +2246,8 @@ composition entry play at: the song's, its section's, or its own?
 - Jim has no clear preference; the option is kept so it is not lost. Nothing is blocked by it.
 - Raised 7 Dec 2026 while building step 1 of the cross-mode transposition (vocabulary crate).
 
-**OPEN_QUESTION Q44 (raised 16 Dec 2026 23:45):** How does a cue send a controller value that changes, such as a ramp of CC 74 from 20 to 100?
+**Q44 (CLOSED, Jim, 23 Dec 2026):** How does a cue send a controller value that changes, such as a ramp of CC 74 from 20 to 100?
+- Conclusion: values are given at the use, and ramps (`<`, `>`, `<Rhythm`, `>Rhythm`) run to a `_stop`, as `Cue_Spec.md` sections 3 and 4 specify.
 - Context: a cue declaration fixes the whole message, controller and value: `cue "cue_74"  destination "SQ1"  cc 74 value 64` always sends 64 ("Cues, in rhythm notation"). A ramp needs a value that changes over time, which a fixed cue cannot describe; one declared cue per value is not workable.
 - Proposal (Claude): follow the dynamics and tempo lines. The declaration names the control only, `cue "Cutoff"  destination "SQ1"  cc 74`; the cue line gives the value where the cue is placed, `| "Cutoff" 64:q r:h. |`; a ramp runs from one value to the next as a hairpin does, `| "Cutoff" 20:h < | "Cutoff" 100:w |`, and the player sends a series of CC 74 messages from 20 to 100 across the bars between. Messages whose value is their meaning (`start`, `stop`, `program 3`, a `note` trigger) keep it in the declaration; `cc 74 value 64` may stay valid as a fixed preset.
 - Still open: the exact syntax; how often a ramp sends a step (each tick, each clock pulse, or a set rate); whether a ramp has only a straight line or also curves.

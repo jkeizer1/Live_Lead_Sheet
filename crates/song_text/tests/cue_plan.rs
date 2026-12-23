@@ -1,4 +1,5 @@
-//! Cues of the second design (`docs/Architecture/Cue_2.md`) realised in a
+//! Cues of the second design (`docs/Architecture/Cue_Spec.md`, section 11)
+//! realised in a
 //! studio: each cue control track sends on the port and channel the studio
 //! gives it, a value at the use replaces or completes the definition's,
 //! plain messages need no definition, and a cue written

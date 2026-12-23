@@ -1,5 +1,7 @@
 # Live Lead Sheet — Data Model
 
+Revision 12 — 23 Dec 2026 (cues as in `Cue_Spec.md`: no cue control track and no studio Destination; the song's Cue Definitions, with name, message, default value, default delay and symbol; cue lines of a voice track; the fields of a placed cue)
+
 Revision 11 — 16 Dec 2026 (a section's meter and a meter mark may be a meter pattern, several meters the bars take in turn; a meter mark has no beat grouping)
 
 Revision 10 — 16 Dec 2026 (a meter mark on the lead line in place of the meter control track and its Meter Pattern)
@@ -29,8 +31,9 @@ left out.
 ```
 Song
 ├── Track                       (1..n)
-│   ├── Voice Layer Name        (0..n, voice tracks)
-│   └── Cue Definition          (1..n, cue control tracks)
+│   └── Voice Layer Name        (0..n, voice tracks)
+├── Cue Definitions             (0..1)
+│   └── Cue Definition          (1..n)
 ├── Song Composition            (exactly 1)
 │   ├── Composition Entry       (1..n)
 │   └── Key and Tempo Change    (0..n)
@@ -45,16 +48,15 @@ Song
 
 Studio Configuration
 ├── Port                        (1..n)
-├── Track Output                (1..n)
-└── Destination                 (0..n)
+└── Track Output                (1..n)
 
 Rhythm Library                  Progression Library
 └── Rhythm (1..n)               └── Progression (1..n)
     └── Rhythm Element              └── Chord
 ```
 
-A song is matched to a studio by track name (Track ↔ Track Output) and
-by destination name (Cue Definition ↔ Destination).
+A song is matched to a studio by track name (Track ↔ Track Output). A
+voice track's cue lines use the track's Track Output.
 
 ## 1. The song (`.song`)
 
@@ -68,21 +70,25 @@ no link to the libraries.
 | Name | `song "Name"` | Identifies the song. | Quoted text | Yes |
 | Chord numeral standard | `chord_numeral_standard` | How a numeral counts scale steps in a minor key; written once, on the line after `song`. | `key_dependent`, `major_referential` | Yes, no default |
 | Tracks | `track` | The instruments and controls of the song. | Track (1.2) | Yes |
+| Cue definitions | `cue_definitions` | The cues the song's cue lines place, each defined once; written before the sections. | Cue Definitions (1.2.4) | No; at most one block |
 | Song composition | `song_composition` | What plays, in what order. | Song Composition (1.3) | Exactly one |
 | Sections | `section` | The music, one passage each. | Section (1.6) | Yes |
 
 ### 1.2 Track
 
 One staff or control stream of the song. The attributes of the type
-follow in 1.2.1 to 1.2.6.
+follow in 1.2.1 to 1.2.3; the song's cue definitions follow in 1.2.4 and
+1.2.5.
 
 | Attribute | Formal name | Purpose | Values | Required |
 |---|---|---|---|---|
 | Name | `track "Name"` | Unique in the song; referred to by lines and by the studio. | Quoted text | Yes |
-| Type | `type` | What the track can do, and so what its receiving device must do. | `poly_voice`, `mono_voice`, `clock_and_transport`, `cue_control` | Yes |
+| Type | `type` | What the track can do, and so what its receiving device must do. | `poly_voice`, `mono_voice`, `clock_and_transport` | Yes |
 | Order | (position in the file) | The order the tracks are rendered on screen. | — | — |
 
-Exactly one track is `clock_and_transport`.
+Exactly one track is `clock_and_transport`. There is no cue track type:
+cues are placed on the cue lines of a voice track (1.7), and `cue_control`
+is refused.
 
 #### 1.2.1 Voice track (`poly_voice`, `mono_voice`)
 
@@ -110,23 +116,32 @@ A name for one independent line on a voice track's staff.
 Sends Timing Clock (F8), Start and Stop. No attributes beyond the Track's.
 Its port is the studio's clock output.
 
-#### 1.2.4 Cue control track (`cue_control`)
+#### 1.2.4 Cue Definitions (`cue_definitions`)
 
-Phrase cues to devices, placed by a cue placement line.
+The song's one block of cue definitions. It belongs to the song, not to a
+track, and is written before the sections (before or between the track
+blocks). A cue is used only through its definition.
 
 | Attribute | Formal name | Purpose | Values | Required |
 |---|---|---|---|---|
-| Cues | `cue` | The cues the track can fire. | Cue Definition (1.2.5) | No |
+| Cues | `cue` | The cues the song's cue lines may place. | Cue Definition (1.2.5) | Yes |
+
+The four fixed names, `start`, `stop`, `continue` and `program`, are
+each defined under their own name with their own message. They cannot be
+renamed or deleted. Every other definition is a named `cc` cue.
 
 #### 1.2.5 Cue Definition
 
-One named message and where it goes.
+One named cue: its message, its symbol, its default value and its
+default delay.
 
 | Attribute | Formal name | Purpose | Values | Required |
 |---|---|---|---|---|
-| Name | `cue "Name"` | Referred to by the cue placement line. | Quoted text | Yes |
-| Destination | `destination "Name"` or `destination track "Name"` | Where the message goes: a studio Destination, or a voice track's own port and channel. | Destination name, or voice track name | Yes |
-| Message | `note n velocity v`, `cc n value v`, `program n`, `start`, `stop`, `continue` | What is sent. | note 0–127, velocity 1–127, controller 0–127, value 0–127, program 0–127 | Yes |
+| Name | `cue "Name"` | Named by the elements of cue lines. | A fixed name, or for a `cc` cue quoted text: not empty, unique in the song, not a fixed name or `cc`, and not read as a message (`"cc 74"`) | Yes |
+| Message | `start`, `stop`, `continue`, `program`, `cc n` | What is sent: MIDI Start, Stop or Continue, a Program Change, or a Control Change on controller n. A fixed name sends its own message. | controller 0–127 | Yes |
+| Default value | `value v` after `cc n`; the number after `program` | The controller value or program number sent when a use gives none. | 0–127; none for `start`, `stop` and `continue` | No; then every use gives one |
+| Default delay | `delay_cue n ms` | How long after its instant the cue is sent, when a use gives no delay. | Duration in ms | No; 0 ms |
+| Symbol | `symbol "<glyph name>"` | The cue symbol rendered in place of the notehead. | A fontaudio glyph name | Yes, no default |
 
 #### Deferred types
 
@@ -211,7 +226,8 @@ One track's music in one section.
 |---|---|---|---|---|
 | Track | `line "Name"` | The track the line belongs to. | A declared track's name | Yes |
 | Voice layer | `voice_layer n` | Which layer of a voice track. | 1, 2, 3, … | No; 1 |
-| Role | `sample_source`, `dynamics`, or none | What the line does for its track (table below). | — | No; a voice layer line |
+| Role | `sample_source`, `dynamics`, `cue_line`, or none | What the line does for its track (table below). | — | No; a voice layer line |
+| Cue line number | `n` after `cue_line` | Which cue line of the track. Cues at one instant on one track's cue lines are sent top line first. | 1, 2, 3, …; unique in the track and section | No; 1 |
 | From lead | `from_lead` | A sample source line that takes the lead line's sample source (roots of chords, notes as written). | Present or absent | No |
 | Bars | `\| … \|` | The line's music. | Bar (1.8) | Yes, unless From lead |
 
@@ -221,7 +237,7 @@ One track's music in one section.
 | Voice layer line, rhythm | Voice | The sample function and a length (`?:q`); what plays comes from the sample source. |
 | Sample source line | Voice | Chords or notes with no lengths, sharing each bar evenly. |
 | Dynamics line | Voice | Dynamics marks with lengths; one per track, covering all its layers. |
-| Cue placement line | Cue control | Cue names with lengths. |
+| Cue line | Voice | Placed cues (1.12) and rests, with lengths; none until one is added, several allowed; every cue goes to the track's port and channel. |
 
 ### 1.8 Bar
 
@@ -289,11 +305,24 @@ One note or rest of a line.
 | Chord an octave away | `vi[+P8]`, `iii[1stInversion -P8]` | `poly_voice`, `notes pitched`, voice layer 1 |
 | Notes | `[D4 F4 A4]` | `poly_voice` |
 | Note name | `C2`, `F#2`, `Bb1` (Pitch, 1.14) | Any voice track |
-| Cue name | `"Start SQ-1"` | Cue placement line |
+| Placed cue | `"LPF" 30`, `"start"` (table below) | Cue line |
 | Dynamics mark | `pp`, `p`, `mp`, `mf`, `f`, `ff`, `<` (crescendo), `>` (diminuendo) | Dynamics line |
 | Rest | `r` | Any line |
 | The sample function | `?:q` | Rhythm line (takes from the sample source) |
 | The chord again | `/:q` | After a chord element, on a `poly_voice` line |
+
+A placed cue is written as the cue's name, then its options in
+parentheses, then a value or a function, then `:` and the length
+(`"AroDiv"(delay_cue:20ms) 82:q`). It is sent at the start of its
+element, plus its delay.
+
+| Attribute | Formal name | Purpose | Values | Required |
+|---|---|---|---|---|
+| Cue | `"Name"` | The cue definition used. | A name in Cue Definitions (1.2.4) | Yes |
+| Delay | `delay_cue:n ms`, in the parentheses | Overrides the definition's default delay for this use. | Duration in ms | No; the definition's |
+| First repeat only | `"1st repeat only"`, in the parentheses | Sends the cue on the first pass through a repeat only. | Present or absent; only in a bar inside a Repeat Group | No; every pass |
+| Value | `n`, after the name | Overrides the definition's default value for this use. | 0–127; none for `start`, `stop` and `continue` | No; the definition's, which must then exist |
+| Function | `<`, `>`, `<Rhythm`, `>Rhythm` with named parameters, after the name; or the cue's `<_stop`, `>_stop`, `<Rhythm_stop`, `>Rhythm_stop` | A ramp in place of the value, from this element to the same cue's `_stop` in the same section. | `cc` cues only; `start`, `end` (0–127) and `step` (a note value or `clock`) or `line` (a line of the section) | No |
 
 ### 1.13 Function Group
 
@@ -332,8 +361,9 @@ song whose track names it covers.
 |---|---|---|---|---|
 | Name | `studio "Name"` | Identifies the studio. | Quoted text | Yes |
 | Ports | `port "Name"` | The program's MIDI output ports. | Port (2.2); declared before any block | Yes |
-| Track outputs | `track "Name"` | Where each track is sent. | Track Output (2.3) | Every song track that sends MIDI |
-| Destinations | `destination "Name"` | Where cues are sent. | Destination (2.4) | Every destination a song's cues name |
+| Track outputs | `track "Name"` | Where each track is sent, its cue lines included. | Track Output (2.3) | Every song track that sends MIDI |
+
+The studio holds nothing else for cues. A `destination` block is refused.
 
 ### 2.2 Port
 
@@ -342,7 +372,7 @@ the studio's job (a MIDI router, `aconnect`).
 
 | Attribute | Formal name | Purpose | Values | Required |
 |---|---|---|---|---|
-| Name | `port "Name"` | Chosen by track outputs and destinations. | Quoted text; unique | Yes |
+| Name | `port "Name"` | Chosen by track outputs. | Quoted text; unique | Yes |
 | Clock output | (derived) | The port of the clock and transport track's output. | Exactly one | — |
 
 ### 2.3 Track Output
@@ -364,19 +394,9 @@ track the song lacks is ignored.
 | Marcato velocity | `marcato n` | An absolute velocity for `>>`, used only at `mf`. | Inside the range | No; relative |
 | Maximum velocity | `maximum n` | The loudest velocity any level or mark sends; the velocity of `ff`. | 1–127, above the minimum | No; 121 |
 | Retrigger gap | `retrigger_gap n ms` | Raises the note off's lead before a touching note on, so a gate drops. | Duration in ms | No; 0 ms |
-| Delay trigger | `delay_trigger n ms` | Sends every event later, to line up with a device on a slower path. | Duration in ms; voice tracks only | No; 0 ms |
+| Delay trigger | `delay_trigger n ms` | Sends every event later, notes and the cues of the track's cue lines, to line up with a device on a slower path. A cue's delay adds to it. | Duration in ms; voice tracks only | No; 0 ms |
 
 The velocities share one `velocity` line, and the words may be written in any order; written from softest to loudest, the line reads as the track's scale. The loader refuses a velocity outside the range, or values that do not rise from softest to loudest: `minimum`, `still_softer`, `softer`, `mezzo_forte`, `accent`, `marcato`, `maximum`, where two may be equal (Song Notation, section 6).
-
-### 2.4 Destination
-
-Where a named cue destination goes.
-
-| Attribute | Formal name | Purpose | Values | Required |
-|---|---|---|---|---|
-| Name | `destination "Name"` | Named by cue definitions. | Quoted text | Yes |
-| Port | `port "Name"` | The port it sends on. | A declared port | Yes |
-| Channel | `channel n` | The MIDI channel. | 1–16 | No, for Start, Stop and Continue only |
 
 ## 3. The libraries (`.library`)
 

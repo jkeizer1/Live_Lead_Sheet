@@ -1,5 +1,5 @@
 //! Enter on a cue line's bar in the Section Editor: the cue dialog
-//! (`docs/Architecture/Cue_2.md`, section 10). On the left, a menu of the
+//! (`docs/Architecture/Cue_Spec.md`, section 11). On the left, a menu of the
 //! song's cue definitions, a "+ New cue" row and the plain messages; a
 //! definition is added, changed or deleted in that menu, without leaving
 //! the dialog. On the right, the fields that set up the chosen cue in the

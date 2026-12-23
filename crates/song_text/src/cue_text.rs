@@ -1,4 +1,5 @@
-//! Cues as the song writes them (`docs/Architecture/Cue_2.md`): a line of
+//! Cues as the song writes them (`docs/Architecture/Cue_Spec.md`, section
+//! 11, as built before that specification): a line of
 //! `cue_definitions` (`cue "LPF"  cc 74`), and a cue placed on a cue
 //! control track's line, before its colon (`"LPF" 30`, `"cc 74" 64`,
 //! `"Organ"("1st repeat only")`).

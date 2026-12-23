@@ -1,5 +1,8 @@
 # Live Lead Sheet — Architecture
 
+Revision 30 — 23 Dec 2026
+D-10 and D-11 note that cues now follow `Cue_Spec.md`.
+
 Revision 29 — 16 Dec 2026
 A meter change inside a section is a mark on the lead line; the meter
 control track type is gone.
@@ -443,6 +446,11 @@ count (CLAUDE.md). Against it:
 **D-10 Voice tracks and control tracks; the count-in is part of the
 score.** Decided by Jim, 4 Nov 2026.
 
+*Note.* Cues now follow `Cue_Spec.md`: cue lines belong to voice tracks
+and go to their port and channel; there is no cue control track, no cue
+destination and no note cue. The phrase cue statements below are kept as
+the record of this decision.
+
 *Why.* The count-in and the beat clock were player behaviour outside the
 score: a count-in lay before 0 ticks with no score positions. Each fix
 added a player state, a control or an open decision (O-2, O-3, O-13).
@@ -535,6 +543,11 @@ Clock on several ports (a device reached by two adds them, EFS-8.4).
 
 **D-11 The song is a composition; the studio configuration realises it.**
 Decided by Jim, 5 Nov 2026.
+
+*Note.* Cues now follow `Cue_Spec.md`: the studio holds no cue
+destinations, and a voice track's cue lines use the track's port and
+channel. The cue statements below are kept as the record of this
+decision.
 
 *Why.* The same song should play through different studios, and a
 device's quirks (which octave it calls C0, how long its gate must drop to
@@ -656,7 +669,7 @@ first and set aside (D-9).
 musical time (D-7: `ScorePosition`, `ScoreLength`, `Instant`,
 `Duration`); the ALSA output with the clock measurements (D-8); the
 window, the two shaders and the glyph atlas; one voice track's strip with
-chord symbols, slash rhythm line, hideable pitch staff. The playhead still runs on the computer's own clock,
+chord symbols, slash rhythm line. The playhead still runs on the computer's own clock,
 not the queue's.
 
 **1. ALSA output for D-10.** Declare `queue_clock.rs` (the screen's
