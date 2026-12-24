@@ -1,0 +1,21 @@
+# Canonical test song (deliberately wrong): crates/song_text/src/song_file.rs, test `a_symbol_fontaudio_does_not_publish_is_refused`.
+# The cue "start" names the symbol "fad-plya", a typing slip for fad-play. The loader must refuse it: the symbol is not in fontaudio's glyph list.
+song "T"
+chord_numeral_standard key_dependent
+cue_definitions
+  cue "start" start symbol "fad-plya"
+track "Clock"
+  type clock_and_transport
+track "SQ-1"
+  type mono_voice
+  notes midi_note
+  clef treble
+  lead
+section "A"  key C major
+  meter 4/4  tempo 120 beats/min
+  line "SQ-1"  cue_line | r:w |
+
+song_composition
+  key C major  meter 4/4  tempo 100 beats/min
+  "A"
+song_composition_close

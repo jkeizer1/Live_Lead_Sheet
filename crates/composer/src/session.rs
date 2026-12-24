@@ -12,7 +12,7 @@ use std::collections::BTreeSet;
 use vocabulary::key::Key;
 use vocabulary::progression::Progression;
 use vocabulary::rhythm_pattern::RhythmPattern;
-use vocabulary::song::{Section, Song, Track, TrackKind};
+use vocabulary::song::{CueLineNumber, LineRole, Section, Song, Track, TrackKind};
 use vocabulary::time_signature::TimeSignature;
 
 use crate::apply::RhythmBars;
@@ -22,6 +22,7 @@ use crate::arrange_editor::{
 use crate::arrange_writer::write_arrange_edit;
 use crate::arrangement::{ArrangeRow, SectionRow, arrangement_rows};
 use crate::composed_bars::BarsAsComposed;
+use crate::cue_edit::rhythm_on_cue_line;
 use crate::differing_repeat_signs;
 use crate::edits::{
     duplicate_entry, move_entry, set_entry_key, set_entry_repeat, set_entry_tempo,
@@ -33,9 +34,9 @@ use crate::message_log::SaidMessage;
 use crate::note_edits::{LengthKey, MarkKey};
 use crate::section_lines::CueLine;
 use crate::session_music::{
-    Step, Target, apply_progression, apply_rhythm, bass_from_roots, cycle_accent, is_sampled,
-    make_coupled, make_sampled, move_contents, move_to_chord_tones, new_section_from_progression,
-    toggle_rest,
+    FIRST_LAYER, Step, Target, apply_progression, apply_rhythm, bass_from_roots, cycle_accent,
+    is_sampled, make_coupled, make_sampled, move_contents, move_to_chord_tones,
+    new_section_from_progression, toggle_rest,
 };
 use crate::song_document::{SongDocument, read_song};
 use crate::song_source::{EntryKeyChoice, SongSource};
@@ -45,6 +46,8 @@ mod bar_editing;
 mod cue_dialog;
 #[cfg(test)]
 mod cue_dialog_tests;
+#[cfg(test)]
+mod cue_line_tests;
 mod dynamics_dialog;
 #[cfg(test)]
 mod dynamics_tests;
@@ -69,8 +72,8 @@ mod triplet_tests;
 
 pub use bar_editing::Clip;
 pub use cue_dialog::{
-    CueDialog, CueField, CueFocus, CueMenuItem, CueMessageKind, CueTarget, DEFINITION_ROWS,
-    DefinitionEdit, DefinitionRow, LENGTH_BASES,
+    CueDialog, CueField, CueFocus, CueMessageKind, CuePlacement, CueTarget, DefinitionEdit,
+    DefinitionRow, ListButton, NotesFocus, NotesWindow, SYMBOL_GRID_COLUMNS,
 };
 pub use dynamics_dialog::{
     DynamicsDialog, DynamicsRow, DynamicsTarget, MOST_BARS_OVER, level_choices,
@@ -197,6 +200,28 @@ pub struct Selection {
     /// Which line of the section editor is selected: the voice track's
     /// notes, or a cue line.
     pub line: SelectedLine,
+    /// The selected line itself is selected, not a note (Alt+Home, or a
+    /// click on its name): Alt+↑ or Alt+↓ move it; ← or → return to the
+    /// notes (EFS-5.14). On a notes line this selects the track.
+    pub line_itself: bool,
+}
+
+/// Which of a voice track's lines, as the screen draws them one under
+/// another: its notes, its dynamics line, or one of its cue lines.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum TrackLine {
+    Notes,
+    Dynamics,
+    /// The cue line's number, from 1.
+    Cue(u8),
+}
+
+/// A line of the Section Editor hidden with H (EFS-1.5). Not composed:
+/// never written to the song.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct HiddenLine {
+    pub track_name: String,
+    pub line: TrackLine,
 }
 
 /// A line of the section editor that ↑ and ↓ select.
@@ -204,6 +229,8 @@ pub struct Selection {
 pub enum SelectedLine {
     /// The selected voice track's notes.
     Notes,
+    /// The selected voice track's dynamics line in the section.
+    Dynamics,
     /// The section's cue line, by its place among them
     /// (`section_lines::cue_lines`).
     Cue(usize),
@@ -385,6 +412,32 @@ pub enum Command {
     /// the Section Editor), at once, also while playing. Not written to the
     /// song.
     ToggleLineMute,
+    /// H in the Section Editor: the selected line hidden, or shown again
+    /// (EFS-1.5). Not written to the song.
+    ToggleLineHidden,
+    /// Alt+Home in the Section Editor: the selected line itself selected,
+    /// not a note (EFS-5.14).
+    SelectLineItself,
+    /// A click on a line's name in the Section Editor: line `line` of voice
+    /// track `track` itself selected (EFS-5.14).
+    SelectLine {
+        track: usize,
+        line: SelectedLine,
+    },
+    /// `*` in the Section Editor (`Cue_Spec.md`, section 6): the Cue Apply
+    /// Dialog on a cue line; on a voice track's note, its first cue line at
+    /// the note, or the dialog when the track has no cue line.
+    ApplyCue,
+    /// A click on an element of a cue line in the Section Editor: the cue
+    /// line at `place` among the section's cue lines selected, and its
+    /// element `element` in bar `bar` of entry `entry`.
+    SelectCueElement {
+        entry: usize,
+        bar: usize,
+        track: usize,
+        place: usize,
+        element: usize,
+    },
     MoveEntry(i16),
     /// The selected entry composed again after itself (`"`).
     DuplicateEntry,
@@ -472,6 +525,10 @@ pub struct Session {
     /// control for this session only, never written to the song file, so a
     /// song opens with nothing muted.
     muted_tracks: BTreeSet<String>,
+    /// The lines hidden with H in the Section Editor (EFS-1.5): a screen
+    /// control for this session only, never written to the song file, so a
+    /// song opens with every line shown.
+    hidden_lines: BTreeSet<HiddenLine>,
     /// The row under the cursor in each library: progressions, rhythms.
     cursors: [usize; 2],
     message: Option<Message>,
@@ -634,12 +691,14 @@ impl Session {
                 last_element: 0,
                 pass_number: 1,
                 line: SelectedLine::Notes,
+                line_itself: false,
             },
             cursors: [0, 0],
             staff_bar_width_steps: 0,
             // Scrolled to the top: the first tracks in the song's order.
             staff_first_scrolled_track: 0,
             muted_tracks: BTreeSet::new(),
+            hidden_lines: BTreeSet::new(),
             message: None,
             messages_said_count: 0,
             said: Vec::new(),
@@ -1101,8 +1160,81 @@ impl Session {
         }
     }
 
-    /// Carries out one command.
+    /// Carries out one command. When it moves the selection onto a cue of
+    /// a cue line and says nothing itself, the message line shows the cue's
+    /// name, value and hint (`Cue_Spec.md`, section 5).
     pub fn handle(&mut self, command: Command) {
+        let before: (usize, SelectedLine, usize) = (
+            self.selection.entry,
+            self.selection.line,
+            self.selection.element,
+        );
+        let said_before: u64 = self.messages_said_count;
+        self.handle_command(command);
+        let after: (usize, SelectedLine, usize) = (
+            self.selection.entry,
+            self.selection.line,
+            self.selection.element,
+        );
+        if after != before
+            && self.messages_said_count == said_before
+            && let Some(words) = self.selected_cue_words()
+        {
+            self.show(words);
+        }
+    }
+
+    /// The selected cue of a cue line in words: `"ArpDiv" 82: Arp
+    /// division`, or its name and value when its definition gives no hint.
+    #[must_use]
+    pub fn selected_cue_words(&self) -> Option<String> {
+        if self.mode != Mode::SectionEditor || self.cue_dialog.is_some() {
+            return None;
+        }
+        let line: CueLine = self.selected_cue_line()?;
+        let element: usize = self.selection.element.min(self.selection.last_element);
+        let cue = self
+            .timeline
+            .entries
+            .get(self.selection.entry)?
+            .bars
+            .iter()
+            .filter_map(|bar| bar.tracks.get(self.selection.track))
+            .flat_map(|track_bar| track_bar.cue_lines.iter())
+            .filter(|cue_line| cue_line.number == line.number)
+            .flat_map(|cue_line| cue_line.elements.iter())
+            .find(|view| view.line_element_index == element)?
+            .cue
+            .clone()?;
+        let value: String = cue
+            .value
+            .map_or_else(String::new, |value| format!(" {value}"));
+        let hint: Option<String> = self
+            .document
+            .song()
+            .cue_definitions()
+            .iter()
+            .find(|definition| definition.name() == cue.name)
+            .and_then(|definition| definition.hint())
+            .map(|hint| hint.text().to_string());
+        Some(match hint {
+            Some(hint) => format!("\"{}\"{value}: {hint}", cue.name),
+            None => format!("\"{}\"{value}", cue.name),
+        })
+    }
+
+    /// Shows `text` on the message line without putting it in the message
+    /// log: it says where the selection is, which changes with every key.
+    fn show(&mut self, text: String) {
+        self.messages_said_count += 1;
+        self.message = Some(Message {
+            kind: MessageKind::Done,
+            text,
+            number: self.messages_said_count,
+        });
+    }
+
+    fn handle_command(&mut self, command: Command) {
         self.clear_problem();
         if self.operator_command(command) {
             return;
@@ -1723,6 +1855,8 @@ impl Session {
         if let Some(track) = track {
             self.selection.track = track;
             self.selection.line = SelectedLine::Notes;
+            // A note chosen: the notes are selected, not the line itself.
+            self.selection.line_itself = false;
         }
         self.clamp_selection();
         self.selection.element =
@@ -1914,9 +2048,42 @@ impl Session {
     /// element index in the line). A bar written `%` is one place, its
     /// first element: the sign is drawn there, not its notes.
     fn track_elements(&self) -> Vec<(usize, usize)> {
+        self.line_element_starts()
+            .into_iter()
+            .map(|(bar, element, _)| (bar, element))
+            .collect()
+    }
+
+    /// The selected line's elements in the selected entry, as (bar, element
+    /// index in the line, ticks from the bar's start): the track's notes, or
+    /// a selected cue line's cues and rests.
+    fn line_element_starts(&self) -> Vec<(usize, usize, u64)> {
         let Some(entry) = self.timeline.entries.get(self.selection.entry) else {
             return Vec::new();
         };
+        if let Some(cue_line) = self.selected_cue_line() {
+            return entry
+                .bars
+                .iter()
+                .enumerate()
+                .flat_map(|(bar_index, bar)| {
+                    bar.tracks
+                        .get(self.selection.track)
+                        .and_then(|track_bar| {
+                            track_bar
+                                .cue_lines
+                                .iter()
+                                .find(|line| line.number == cue_line.number)
+                        })
+                        .into_iter()
+                        .flat_map(move |line| {
+                            line.elements.iter().map(move |element| {
+                                (bar_index, element.line_element_index, element.offset_ticks)
+                            })
+                        })
+                })
+                .collect();
+        }
         entry
             .bars
             .iter()
@@ -1931,14 +2098,46 @@ impl Session {
                         } else {
                             track_bar.elements.len()
                         };
-                        track_bar
-                            .elements
-                            .iter()
-                            .take(places)
-                            .map(move |element| (bar_index, element.line_element_index))
+                        track_bar.elements.iter().take(places).map(move |element| {
+                            (bar_index, element.line_element_index, element.offset_ticks)
+                        })
                     })
             })
             .collect()
+    }
+
+    /// The selected bar, and the selected element's ticks from the bar's
+    /// start on the selected line (0 when the element is not in that bar).
+    pub(super) fn selected_start(&self) -> (usize, u64) {
+        let bar: usize = self.selection.first_bar;
+        let offset_ticks: u64 = self
+            .line_element_starts()
+            .into_iter()
+            .find(|(element_bar, element, _)| {
+                *element_bar == bar && *element == self.selection.element
+            })
+            .map_or(0, |(_, _, offset_ticks)| offset_ticks);
+        (bar, offset_ticks)
+    }
+
+    /// On the selected line, the element sounding at `offset_ticks` of bar
+    /// `bar`: the last one starting at or before it, or the bar's first.
+    pub(super) fn select_element_at(&mut self, (bar, offset_ticks): (usize, u64)) {
+        let starts: Vec<(usize, usize, u64)> = self.line_element_starts();
+        let chosen: Option<usize> = starts
+            .iter()
+            .filter(|(element_bar, _, start)| *element_bar == bar && *start <= offset_ticks)
+            .map(|(_, element, _)| *element)
+            .next_back()
+            .or_else(|| {
+                starts
+                    .iter()
+                    .find(|(element_bar, _, _)| *element_bar == bar)
+                    .map(|(_, element, _)| *element)
+            });
+        if let Some(element) = chosen {
+            self.select_notes(crate::note_edits::NoteRange::one(element));
+        }
     }
 
     /// The first selected bar of the selected track written `%`, as
@@ -2035,8 +2234,16 @@ impl Session {
             self.drop_preview();
             return;
         };
+        // With a cue line selected in the Section Editor, a rhythm goes to the
+        // cue line; a progression has no chords to give it.
+        let on_cue_line: bool =
+            self.mode == Mode::SectionEditor && self.selected_cue_line().is_some();
         let result: Result<(String, String), String> = match row {
             LibraryRow::Heading(_) => return,
+            LibraryRow::Progression(_) if on_cue_line => Err(String::from(
+                "A progression gives chords to a line of notes; a cue line takes rhythms. Select \
+                 the notes (Up), or choose a rhythm (Rhythms tab)",
+            )),
             LibraryRow::Progression(index) => {
                 let Some(progression) = self.libraries.progression(index).cloned() else {
                     return;
@@ -2051,7 +2258,13 @@ impl Session {
                 let Some(pattern) = self.libraries.rhythm(index).cloned() else {
                     return;
                 };
-                if fits {
+                if fits && on_cue_line {
+                    let rhythm: RhythmBars = RhythmBars::of_pattern(&pattern);
+                    self.with_line_target(|target| {
+                        rhythm_on_cue_line(target, &rhythm)
+                            .map(|text| (text, format!("Rhythm \"{}\"", pattern.name())))
+                    })
+                } else if fits {
                     let rhythm: RhythmBars = RhythmBars::of_pattern(&pattern);
                     self.with_target(|target| {
                         apply_rhythm(target, &rhythm)
@@ -2150,6 +2363,15 @@ impl Session {
                 let held: String = self
                     .held_description()
                     .map_or_else(String::new, |held: String| format!(" — {held}"));
+                // A selected cue line is what a key or a library rhythm
+                // changes, so the header names it.
+                if let Some(line) = self.selected_cue_line() {
+                    let elements: String = notes.replace("note", "element");
+                    return format!(
+                        "Editing: {} cue line {}, \"{section}\" {bars}, {elements}{held}",
+                        line.track_name, line.number
+                    );
+                }
                 format!("Editing: {track} line ({form}), \"{section}\" {bars}, {notes}{held}")
             }
             Mode::SongHarmony => {
@@ -2217,8 +2439,9 @@ impl Session {
         self.target_track().map(Track::name)
     }
 
-    /// An edit of the selected track in the selected bars; refused in a
-    /// view of the section in the other mode (`Target::writable`).
+    /// An edit of the selected track's notes (voice layer 1) in the
+    /// selected bars, whichever of its lines is selected; refused in a view
+    /// of the section in the other mode (`Target::writable`).
     fn with_target<T>(
         &self,
         operation: impl FnOnce(&Target<'_>) -> Result<T, String>,
@@ -2229,9 +2452,38 @@ impl Session {
         })
     }
 
-    /// The selected track in the selected bars, to read only.
+    /// The selected track's notes in the selected bars, to read only.
     fn with_target_to_read<T>(
         &self,
+        operation: impl FnOnce(&Target<'_>) -> Result<T, String>,
+    ) -> Result<T, String> {
+        self.target_of_role(FIRST_LAYER, operation)
+    }
+
+    /// A note or bar edit of the selected line itself: the track's notes,
+    /// or the selected cue line (`Cue_Spec.md`, section 6).
+    fn with_line_target<T>(
+        &self,
+        operation: impl FnOnce(&Target<'_>) -> Result<T, String>,
+    ) -> Result<T, String> {
+        self.with_line_target_to_read(|target: &Target<'_>| {
+            target.writable()?;
+            operation(target)
+        })
+    }
+
+    /// The selected line, to read only.
+    fn with_line_target_to_read<T>(
+        &self,
+        operation: impl FnOnce(&Target<'_>) -> Result<T, String>,
+    ) -> Result<T, String> {
+        self.target_of_role(self.selected_role()?, operation)
+    }
+
+    /// The selected track's line in role `role`, in the selected bars.
+    fn target_of_role<T>(
+        &self,
+        role: LineRole,
         operation: impl FnOnce(&Target<'_>) -> Result<T, String>,
     ) -> Result<T, String> {
         let section: &Section = self
@@ -2248,8 +2500,23 @@ impl Session {
             first_bar: self.selection.first_bar,
             bar_count: self.selection.bar_count(),
             track,
+            role,
         };
         operation(&target)
+    }
+
+    /// Which line of the selected track the note and bar edits change: a
+    /// selected cue line, otherwise the notes (voice layer 1).
+    fn selected_role(&self) -> Result<LineRole, String> {
+        if self.mode != Mode::SectionEditor {
+            return Ok(FIRST_LAYER);
+        }
+        match self.selected_cue_line() {
+            Some(line) => CueLineNumber::new(line.number)
+                .map(LineRole::CueLine)
+                .map_err(|error| error.to_string()),
+            None => Ok(FIRST_LAYER),
+        }
     }
 
     // ---- Musical edits -----------------------------------------------------
@@ -2333,6 +2600,7 @@ impl Session {
             first_bar: self.selection.first_bar,
             bar_count: self.selection.bar_count(),
             track,
+            role: FIRST_LAYER,
         };
         target.writable()?;
         operation(&target)
@@ -2489,7 +2757,8 @@ impl Session {
     }
 
     /// M in the Section Editor: the selected line's track muted for
-    /// playback, or playing again. A cue line mutes its cue control track.
+    /// playback, or playing again. A cue line mutes its voice track, notes
+    /// and cues together.
     /// Nothing is written to the song. The window hands the muted tracks to
     /// the player: at once while it plays, else with the next Play.
     fn toggle_line_mute(&mut self) {

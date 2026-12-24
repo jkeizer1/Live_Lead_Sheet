@@ -17,6 +17,9 @@ pub enum GlyphFont {
     Bravura,
     /// Chord symbols, numerals and labels.
     DejaVuSans,
+    /// Cue symbols, known by fontaudio's glyph names (`Cue_Spec.md`,
+    /// section 5).
+    FontAudio,
 }
 
 impl GlyphFont {
@@ -24,6 +27,7 @@ impl GlyphFont {
         match name {
             "bravura" => Some(GlyphFont::Bravura),
             "dejavu_sans" => Some(GlyphFont::DejaVuSans),
+            "fontaudio" => Some(GlyphFont::FontAudio),
             _ => None,
         }
     }
@@ -32,6 +36,7 @@ impl GlyphFont {
         match self {
             GlyphFont::Bravura => "bravura",
             GlyphFont::DejaVuSans => "dejavu_sans",
+            GlyphFont::FontAudio => "fontaudio",
         }
     }
 }
@@ -62,6 +67,8 @@ pub struct GlyphAtlas {
     /// One byte per pixel, row by row from the top.
     pub image: Vec<u8>,
     glyphs: HashMap<(GlyphFont, char), AtlasGlyph>,
+    /// Each cue symbol's codepoint, by its fontaudio glyph name.
+    cue_symbols: HashMap<String, char>,
 }
 
 impl GlyphAtlas {
@@ -87,6 +94,7 @@ impl GlyphAtlas {
         let mut width_pixels: Option<u32> = None;
         let mut height_pixels: Option<u32> = None;
         let mut glyphs: HashMap<(GlyphFont, char), AtlasGlyph> = HashMap::new();
+        let mut cue_symbols: HashMap<String, char> = HashMap::new();
         for (index, line) in table_text.lines().enumerate() {
             let line_number: usize = index + 1;
             let bad = |reason: &str| RenderError::AtlasUnreadable {
@@ -113,7 +121,7 @@ impl GlyphAtlas {
                     "glyph",
                     font,
                     codepoint,
-                    _name,
+                    name,
                     x,
                     y,
                     width,
@@ -146,6 +154,11 @@ impl GlyphAtlas {
                     if glyphs.insert((font, codepoint), glyph).is_some() {
                         return Err(bad("glyph listed twice"));
                     }
+                    if font == GlyphFont::FontAudio
+                        && cue_symbols.insert((*name).to_string(), codepoint).is_some()
+                    {
+                        return Err(bad("cue symbol name listed twice"));
+                    }
                 }
                 _ => return Err(bad("not a line the atlas table has")),
             }
@@ -158,21 +171,7 @@ impl GlyphAtlas {
         let spread_pixels: f32 = spread_pixels.ok_or_else(|| missing("spread_pixels"))?;
         let width_pixels: u32 = width_pixels.ok_or_else(|| missing("atlas_width_pixels"))?;
         let height_pixels: u32 = height_pixels.ok_or_else(|| missing("atlas_height_pixels"))?;
-        for ((font, codepoint), glyph) in &glyphs {
-            if glyph.x_pixels + glyph.width_pixels > width_pixels
-                || glyph.y_pixels + glyph.height_pixels > height_pixels
-            {
-                return Err(RenderError::AtlasUnreadable {
-                    line_number: 0,
-                    reason: format!(
-                        "glyph {} U+{:04X} lies outside the {width_pixels} × {height_pixels} \
-                         pixel image",
-                        font.table_name(),
-                        u32::from(*codepoint)
-                    ),
-                });
-            }
-        }
+        check_glyphs_fit(&glyphs, width_pixels, height_pixels)?;
         let image: Vec<u8> = pgm_pixels(image_bytes, width_pixels, height_pixels)?;
         Ok(GlyphAtlas {
             pixels_per_em,
@@ -181,7 +180,23 @@ impl GlyphAtlas {
             height_pixels,
             image,
             glyphs,
+            cue_symbols,
         })
+    }
+
+    /// The codepoint of the cue symbol named `glyph_name` (`fad-play`).
+    ///
+    /// # Errors
+    ///
+    /// When the atlas has no such symbol: the song reader refuses a name
+    /// fontaudio does not publish, so the atlas is older than the font.
+    pub fn cue_symbol(&self, glyph_name: &str) -> Result<char, RenderError> {
+        self.cue_symbols
+            .get(glyph_name)
+            .copied()
+            .ok_or_else(|| RenderError::CueSymbolMissing {
+                glyph_name: glyph_name.to_string(),
+            })
     }
 
     /// A glyph's table entry.
@@ -311,6 +326,30 @@ impl GlyphAtlas {
 
 /// The pixel bytes of a binary PGM image ("P5", one byte per pixel), checked
 /// against the size the table states.
+/// Every glyph's field lies inside the image.
+fn check_glyphs_fit(
+    glyphs: &HashMap<(GlyphFont, char), AtlasGlyph>,
+    width_pixels: u32,
+    height_pixels: u32,
+) -> Result<(), RenderError> {
+    for ((font, codepoint), glyph) in glyphs {
+        if glyph.x_pixels + glyph.width_pixels > width_pixels
+            || glyph.y_pixels + glyph.height_pixels > height_pixels
+        {
+            return Err(RenderError::AtlasUnreadable {
+                line_number: 0,
+                reason: format!(
+                    "glyph {} U+{:04X} lies outside the {width_pixels} × {height_pixels} \
+                     pixel image",
+                    font.table_name(),
+                    u32::from(*codepoint)
+                ),
+            });
+        }
+    }
+    Ok(())
+}
+
 fn pgm_pixels(bytes: &[u8], width_pixels: u32, height_pixels: u32) -> Result<Vec<u8>, RenderError> {
     let bad = |reason: String| RenderError::AtlasUnreadable {
         line_number: 0,
@@ -360,6 +399,11 @@ mod tests {
         );
         assert!(atlas.glyph(GlyphFont::DejaVuSans, '♭').is_ok());
         assert!(atlas.glyph(GlyphFont::DejaVuSans, '°').is_ok());
+        // A cue symbol by its fontaudio name.
+        let play: char = atlas.cue_symbol("fad-play").unwrap();
+        assert_eq!(play, '\u{F169}');
+        assert!(atlas.glyph(GlyphFont::FontAudio, play).is_ok());
+        assert!(atlas.cue_symbol("fad-plya").is_err());
     }
 
     #[test]

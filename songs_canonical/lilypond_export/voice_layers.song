@@ -2,8 +2,6 @@
 # Three voice layers on the Manual; layers 1 and 2 share the upper staff, layer 3 lies below middle C.
 song "T"
 chord_numeral_standard key_dependent
-cue_definitions
-  cue "Go" start
 track "Clock"
   type clock_and_transport
 track "Manual"
@@ -15,8 +13,6 @@ track "Bass"
   type mono_voice
   notes pitched
   clef bass
-track "Cues"
-  type cue_control
 section "A"
   key C major  meter 4/4  tempo 60 beats/min
   line "Manual"  voice_layer 1  | G4:h F4:h |

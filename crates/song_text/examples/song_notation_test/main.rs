@@ -206,7 +206,7 @@ fn check_coverage(song: &Song, studio: &StudioConfiguration, studio_file: &str) 
     let unmet: Vec<UnmetNeed> = studio.unmet_needs(song);
     if unmet.is_empty() {
         println!(
-            "The studio covers every track of \"{}\", cue tracks included.",
+            "The studio covers every track of \"{}\", cue lines included.",
             song.name()
         );
         return true;
@@ -278,7 +278,6 @@ fn describe_track(track: &Track) -> String {
             )
         }
         TrackKind::ClockAndTransport => String::from("clock and transport"),
-        TrackKind::CueControl => String::from("cue control (the studio gives its port)"),
     }
 }
 
@@ -398,7 +397,10 @@ fn print_line(track: &Track, line: &Line, several: bool, section: &Section) {
         LineRole::Dynamics => {
             println!("  {}, dynamics:", line.track_name());
         }
-        LineRole::VoiceLayer(_) | LineRole::CuePlacement => {
+        LineRole::CueLine(number) => {
+            println!("  {}, cue line {}:", line.track_name(), number.value());
+        }
+        LineRole::VoiceLayer(_) => {
             println!("  {}:", line.track_name());
         }
     }

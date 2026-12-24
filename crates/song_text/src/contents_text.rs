@@ -367,7 +367,8 @@ pub fn parse_voice_contents(
 ) -> Result<ElementContents, String> {
     if text.starts_with('"') {
         return Err(String::from(
-            "a quoted name is a cue; cues belong on a cue control track",
+            "a quoted name is a cue; cues belong on a cue line, e.g. line \"Keys\" cue_line | \
+             \"start\":w |",
         ));
     }
     if text.starts_with('[') {

@@ -9,7 +9,6 @@ use crate::function_text::{
     selection_has_function, selection_is_one_function, selection_text, wrap_in_function,
 };
 use crate::note_edits::{NoteRange, make_triplet};
-use crate::section_lines::{CueLine, set_cue_bar, toggle_cue_rest};
 use crate::session::MessageKind;
 use crate::text_field::TextField;
 use crate::work_music::put_typed_elements;
@@ -44,13 +43,12 @@ pub enum TextEntry {
         range: NoteRange,
     },
     /// E: the selected elements' text, each function in them whole. What
-    /// is typed replaces the selected elements, `range`.
-    ElementText { field: TextField, range: NoteRange },
-    /// E on a cue line: the selected bar's cues and rests, as written.
-    CueBarText {
+    /// is typed replaces the selected elements, `range`. `cue_line` when
+    /// they are a cue line's cues and rests.
+    ElementText {
         field: TextField,
-        line: CueLine,
-        played_bar: usize,
+        range: NoteRange,
+        cue_line: bool,
     },
 }
 
@@ -75,12 +73,15 @@ impl TextEntry {
             TextEntry::FunctionContents { .. } => {
                 "Notes inside the function's ( ) (Enter writes it, Esc drops it):"
             }
-            TextEntry::ElementText { .. } => {
+            TextEntry::ElementText {
+                cue_line: false, ..
+            } => {
                 "Selected notes as text; what you type replaces them (Enter writes it, Esc drops \
                  it):"
             }
-            TextEntry::CueBarText { .. } => {
-                "Cue bar, e.g. \"cc 74 value 64\":q r:h. (Enter writes it, Esc drops it):"
+            TextEntry::ElementText { cue_line: true, .. } => {
+                "Selected cues as text, e.g. \"LPF\" 64:q r:h; what you type replaces them (Enter \
+                 writes it, Esc drops it):"
             }
         }
     }
@@ -92,8 +93,7 @@ impl TextEntry {
             TextEntry::FunctionChooser { .. } => None,
             TextEntry::EuclidSteps { field }
             | TextEntry::FunctionContents { field, .. }
-            | TextEntry::ElementText { field, .. }
-            | TextEntry::CueBarText { field, .. } => Some(field),
+            | TextEntry::ElementText { field, .. } => Some(field),
         }
     }
 
@@ -102,8 +102,7 @@ impl TextEntry {
             TextEntry::FunctionChooser { .. } => None,
             TextEntry::EuclidSteps { field }
             | TextEntry::FunctionContents { field, .. }
-            | TextEntry::ElementText { field, .. }
-            | TextEntry::CueBarText { field, .. } => Some(field),
+            | TextEntry::ElementText { field, .. } => Some(field),
         }
     }
 }
@@ -152,7 +151,7 @@ impl Session {
         // choosing any function then says what is wrong with the line.
         let can_remove: bool = self.held.is_none()
             && self
-                .with_target_to_read(|target| {
+                .with_line_target_to_read(|target| {
                     selection_has_function(target, range.first, range.last)
                 })
                 .unwrap_or(false);
@@ -171,7 +170,7 @@ impl Session {
         }
         let range: NoteRange = self.note_range();
         let what: &str = "Function removed; plain notes in its place";
-        match self.with_target(|target| remove_functions(target, range.first, range.last)) {
+        match self.with_line_target(|target| remove_functions(target, range.first, range.last)) {
             Ok((text, _)) => self.take(text, what),
             Err(why) => self.say(MessageKind::Problem, format!("{what}: not done. {why}.")),
         }
@@ -195,10 +194,11 @@ impl Session {
             }
         };
         self.select_notes(range);
-        match self.with_target(|target| selection_text(target, range.first, range.last)) {
+        match self.with_line_target(|target| selection_text(target, range.first, range.last)) {
             Ok(text) => self.open_entry(TextEntry::ElementText {
                 field: TextField::new(&text),
                 range,
+                cue_line: self.selected_cue_line().is_some(),
             }),
             Err(why) => self.say(MessageKind::Problem, format!("{why}.")),
         }
@@ -284,7 +284,7 @@ impl Session {
                     return Some(TextEntry::EuclidSteps { field });
                 };
                 let (hits, steps): (usize, usize) = (*hits, *steps);
-                let result: Result<String, String> = self.with_target(|target| {
+                let result: Result<String, String> = self.with_line_target(|target| {
                     wrap_in_function(
                         target,
                         range.first,
@@ -302,12 +302,16 @@ impl Session {
                 function,
                 range,
             } => self.write_function_contents(field, function, range),
-            TextEntry::ElementText { field, range } => {
+            TextEntry::ElementText {
+                field,
+                range,
+                cue_line,
+            } => {
                 let typed: String = field.text().trim().to_string();
                 let what: String = format!("Written as typed: {typed}");
                 let before: String = self.document.text().to_string();
                 let held_before: Option<super::note_editing::HeldLine> = self.held.clone();
-                match self.with_target_to_read(|target| {
+                match self.with_line_target_to_read(|target| {
                     selection_is_one_function(target, range.first, range.last)
                 }) {
                     // Notes, or notes and functions: what is typed replaces
@@ -319,7 +323,7 @@ impl Session {
                     // One function or euclid: the whole function as text,
                     // which must still fit the bar.
                     Ok(true) => {
-                        let result: Result<String, String> = self.with_target(|target| {
+                        let result: Result<String, String> = self.with_line_target(|target| {
                             replace_element_token(target, range.first, &typed)
                         });
                         self.keep_text(result, &what);
@@ -328,35 +332,10 @@ impl Session {
                 }
                 if self.document.text() == before && self.held == held_before {
                     // Not accepted: keep the text to fix.
-                    return Some(TextEntry::ElementText { field, range });
-                }
-                None
-            }
-            TextEntry::CueBarText {
-                field,
-                line,
-                played_bar,
-            } => {
-                let typed: String = field.text().trim().to_string();
-                let before: String = self.document.text().to_string();
-                let result: Result<String, String> = self.cue_section_name().and_then(|name| {
-                    set_cue_bar(
-                        self.document.text(),
-                        self.document.source(),
-                        (&name, &line, played_bar),
-                        &typed,
-                    )
-                });
-                self.keep_text(
-                    result,
-                    &format!("Cue bar {} written: {typed}", played_bar + 1),
-                );
-                if self.document.text() == before {
-                    // Not accepted: keep the text to fix.
-                    return Some(TextEntry::CueBarText {
+                    return Some(TextEntry::ElementText {
                         field,
-                        line,
-                        played_bar,
+                        range,
+                        cue_line,
                     });
                 }
                 None
@@ -375,7 +354,7 @@ impl Session {
     ) -> Option<TextEntry> {
         let typed: String = field.text().trim().to_string();
         let before: String = self.document.text().to_string();
-        let result: Result<String, String> = self.with_target(|target| {
+        let result: Result<String, String> = self.with_line_target(|target| {
             wrap_in_function(
                 target,
                 range.first,
@@ -436,7 +415,9 @@ impl Session {
         // A fit asks what goes inside its parentheses, starting from the
         // selected notes as written.
         let range: NoteRange = self.note_range();
-        match self.with_target(|target| function_contents_text(target, range.first, range.last)) {
+        match self
+            .with_line_target(|target| function_contents_text(target, range.first, range.last))
+        {
             Ok(text) => {
                 let next: TextEntry = TextEntry::FunctionContents {
                     field: TextField::new(&text),
@@ -472,48 +453,6 @@ impl Session {
         self.edit_notes("Selected notes made a triplet", |_, work, range| {
             make_triplet(work, range)
         });
-    }
-
-    /// E on a cue line: the selected bar's text, to edit.
-    pub(super) fn edit_cue_bar(&mut self, line: CueLine) {
-        let played_bar: usize = self.selection.first_bar;
-        let bars: Result<Vec<String>, String> = self.section_cue_bars(&line);
-        match bars.and_then(|bars: Vec<String>| {
-            bars.get(played_bar)
-                .cloned()
-                .ok_or_else(|| format!("bar {} is not in the section", played_bar + 1))
-        }) {
-            Ok(text) => self.open_entry(TextEntry::CueBarText {
-                field: TextField::new(&text),
-                line,
-                played_bar,
-            }),
-            Err(why) => self.say(MessageKind::Problem, format!("{why}.")),
-        }
-    }
-
-    /// R on a cue line: the selected bar's first rest made a cue, or its
-    /// first cue a rest.
-    pub(super) fn toggle_cue_rest_here(&mut self, line: &CueLine) {
-        let played_bar: usize = self.selection.first_bar;
-        let result: Result<String, String> = self.cue_section_name().and_then(|name| {
-            toggle_cue_rest(
-                self.document.text(),
-                self.document.source(),
-                self.document.song(),
-                (&name, line, played_bar),
-            )
-        });
-        self.keep_text(
-            result,
-            &format!("Cue bar {}: rest and cue changed over", played_bar + 1),
-        );
-    }
-
-    fn cue_section_name(&self) -> Result<String, String> {
-        self.selected_section()
-            .map(|section| section.name().to_string())
-            .ok_or_else(|| String::from("no section is selected"))
     }
 
     /// Takes a new text, or says why there is none.

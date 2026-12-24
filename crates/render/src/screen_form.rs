@@ -1453,7 +1453,7 @@ fn dialog_button(
 }
 
 /// A dialog button as drawn, without taking clicks.
-fn draw_button_face(
+pub(crate) fn draw_button_face(
     canvas: &mut Canvas<'_>,
     area: ScreenRect,
     label: &str,
@@ -2192,14 +2192,59 @@ pub(crate) fn draw_field(
     field: &TextField,
     focused: bool,
 ) -> Result<(), RenderError> {
-    canvas.fill(box_area, colors::panel());
+    draw_field_sized(canvas, box_area, unit, field, (focused, 1.3 * unit))
+}
+
+/// `draw_field` with its text `em` pixels high, for a box smaller than a
+/// form's.
+pub(crate) fn draw_field_sized(
+    canvas: &mut Canvas<'_>,
+    box_area: ScreenRect,
+    unit: f32,
+    field: &TextField,
+    (focused, em): (bool, f32),
+) -> Result<(), RenderError> {
+    draw_field_on(
+        canvas,
+        box_area,
+        unit,
+        field,
+        (focused, em, colors::panel()),
+    )
+}
+
+/// `draw_field_sized`, filled while it has the cursor: the eye goes to the
+/// one thing being edited.
+pub(crate) fn draw_field_filled_when_focused(
+    canvas: &mut Canvas<'_>,
+    box_area: ScreenRect,
+    unit: f32,
+    field: &TextField,
+    (focused, em): (bool, f32),
+) -> Result<(), RenderError> {
+    let background: [f32; 4] = if focused {
+        colors::selection_fill()
+    } else {
+        colors::panel()
+    };
+    draw_field_on(canvas, box_area, unit, field, (focused, em, background))
+}
+
+/// A text field on `background`, with its cursor when it has the keyboard.
+fn draw_field_on(
+    canvas: &mut Canvas<'_>,
+    box_area: ScreenRect,
+    unit: f32,
+    field: &TextField,
+    (focused, em, background): (bool, f32, [f32; 4]),
+) -> Result<(), RenderError> {
+    canvas.fill(box_area, background);
     let edge: [f32; 4] = if focused {
         colors::focus_edge()
     } else {
         colors::border()
     };
     canvas.frame(box_area, 1.0, edge);
-    let em: f32 = 1.3 * unit;
     let baseline: f32 = f32::midpoint(box_area.top_y_pixels, box_area.bottom_y_pixels)
         + TEXT_CAP_HEIGHT_EMS * em / 2.0;
     let text_left: f32 = box_area.left_x_pixels + unit;

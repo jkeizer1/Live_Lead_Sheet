@@ -1,10 +1,10 @@
-//! Adding and removing a section's cue lines (EFS-5.14). Each edit takes
+//! Adding and removing a section's cue lines, each a line of a voice track
+//! (`Cue_Spec.md`, sections 2 and 6). Each edit takes
 //! the song text and gives the new text, changing only the text lines it is
 //! about; the document reads the result back before it accepts it.
 
 use song_text::line_places::{BarPlace, LinePlaces, bar_layout};
-use vocabulary::cue::CueDefinition;
-use vocabulary::song::{Song, Track, TrackKind};
+use vocabulary::song::{Song, Track};
 
 use crate::dynamics_edit::rest_line_like_voice;
 use crate::edits::TextLines;
@@ -12,78 +12,201 @@ use crate::line_edit::{PartInText, TextEdit, apply_edits, bars_texts, parts_of};
 use crate::session_music::Target;
 use crate::song_source::{LineSource, SectionSource, SongSource};
 
-/// A section's line on a cue control track, named by its track.
+/// One of a voice track's cue lines in a section (`Cue_Spec.md`, section
+/// 2), named by its track and its number.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CueLine {
     pub track_name: String,
+    /// Counted from 1, as `cue_line n` writes it.
+    pub number: u8,
 }
 
 impl CueLine {
-    /// How the menu and the messages name it: `cue line on "Cues"`.
+    /// How the menu and the messages name it: `"VolcaFM" cue line 2`.
     #[must_use]
     pub fn label(&self) -> String {
-        format!("cue line on \"{}\"", self.track_name)
+        format!("\"{}\" cue line {}", self.track_name, self.number)
+    }
+
+    /// The words that open its line in the song: `line "VolcaFM"  cue_line 2`.
+    #[must_use]
+    pub fn head(&self) -> String {
+        format!("line \"{}\"  cue_line {}", self.track_name, self.number)
+    }
+
+    fn is_written_as(&self, written: &LineSource) -> bool {
+        written.track_name == self.track_name && written.cue_line == Some(self.number)
     }
 }
 
-/// The song's cue control tracks, in order: each one's line, and whether
-/// the section has it.
-fn cue_tracks(song: &Song, section: &SectionSource) -> Vec<(CueLine, bool)> {
+/// The cue lines the section has: by the order of the song's tracks, and
+/// within a track by number.
+#[must_use]
+pub fn cue_lines(song: &Song, source: &SongSource, section_name: &str) -> Vec<CueLine> {
+    let Some(section) = source.section(section_name) else {
+        return Vec::new();
+    };
     song.tracks()
         .iter()
-        .filter(|track: &&Track| matches!(track.kind(), TrackKind::CueControl))
-        .map(|track: &Track| {
-            let has_line: bool = section
-                .lines
-                .iter()
-                .any(|line: &LineSource| line.track_name == track.name());
-            (
-                CueLine {
-                    track_name: track.name().to_string(),
-                },
-                has_line,
-            )
-        })
+        .flat_map(|track: &Track| track_cue_lines(section, track.name()))
         .collect()
 }
 
-/// The cue lines the section has, in the order of the song's tracks.
-#[must_use]
-pub fn cue_lines(song: &Song, source: &SongSource, section_name: &str) -> Vec<CueLine> {
-    source
-        .section(section_name)
-        .map_or_else(Vec::new, |section: &SectionSource| {
-            cue_tracks(song, section)
-                .into_iter()
-                .filter_map(|(line, has_line): (CueLine, bool)| has_line.then_some(line))
-                .collect()
+/// The cue lines of `track_name` in `section`, by number.
+fn track_cue_lines(section: &SectionSource, track_name: &str) -> Vec<CueLine> {
+    let mut lines: Vec<CueLine> = section
+        .lines
+        .iter()
+        .filter(|written: &&LineSource| written.track_name == track_name)
+        .filter_map(|written: &LineSource| {
+            written.cue_line.map(|number: u8| CueLine {
+                track_name: track_name.to_string(),
+                number,
+            })
         })
+        .collect();
+    lines.sort_by_key(|line: &CueLine| line.number);
+    lines
 }
 
-/// The cue lines Ins offers in the section: one for each cue control
-/// track that has no line there.
-#[must_use]
-pub fn cue_lines_to_add(song: &Song, source: &SongSource, section_name: &str) -> Vec<CueLine> {
-    source
+/// The cue line Ins adds for `track_name` in the section (`Cue_Spec.md`,
+/// section 6): the number after its last cue line, or 1.
+///
+/// # Errors
+///
+/// When the section is not in the text, or the track already has cue line
+/// 255.
+pub fn next_cue_line(
+    source: &SongSource,
+    section_name: &str,
+    track_name: &str,
+) -> Result<CueLine, String> {
+    let section: &SectionSource = source
         .section(section_name)
-        .map_or_else(Vec::new, |section: &SectionSource| {
-            cue_tracks(song, section)
-                .into_iter()
-                .filter_map(|(line, has_line): (CueLine, bool)| (!has_line).then_some(line))
-                .collect()
-        })
+        .ok_or_else(|| format!("the song has no section \"{section_name}\""))?;
+    let number: u8 = match track_cue_lines(section, track_name).last() {
+        Some(last) => last
+            .number
+            .checked_add(1)
+            .ok_or_else(|| format!("\"{track_name}\" has as many cue lines as it can take"))?,
+        None => 1,
+    };
+    Ok(CueLine {
+        track_name: track_name.to_string(),
+        number,
+    })
 }
 
-/// The text with `line` added to the target's section (EFS-5.14): the bars
-/// and repeat signs of the target track's line, a rest in every bar, under
-/// the section's last line.
+/// The text with `line` added to the target's section (`Cue_Spec.md`,
+/// section 6): the bars and repeat signs of the target track's line, a rest
+/// in every bar, under the track's other lines.
 ///
 /// # Errors
 ///
 /// When the section or a line to copy the bars from is not in the text.
 pub fn add_cue_line(target: &Target<'_>, line: &CueLine) -> Result<String, String> {
-    let head: String = format!("line \"{}\"", line.track_name);
-    rest_line_like_voice(target, &head, None)
+    rest_line_like_voice(target, &line.head(), Some(&line.track_name))
+}
+
+/// The cue line above (`up`) or below `line` among its track's cue lines in
+/// the section: the one Alt+↑ or Alt+↓ swaps it with (EFS-5.14).
+///
+/// # Errors
+///
+/// When the section is not in the text, or `line` is already the first or
+/// last of its track's cue lines there.
+pub fn neighbour_cue_line(
+    source: &SongSource,
+    section_name: &str,
+    line: &CueLine,
+    up: bool,
+) -> Result<CueLine, String> {
+    let section: &SectionSource = source
+        .section(section_name)
+        .ok_or_else(|| format!("the song has no section \"{section_name}\""))?;
+    let lines: Vec<CueLine> = track_cue_lines(section, &line.track_name);
+    let at: usize = lines
+        .iter()
+        .position(|other: &CueLine| other == line)
+        .ok_or_else(|| format!("\"{section_name}\" has no {}", line.label()))?;
+    let other: Option<&CueLine> = if up {
+        at.checked_sub(1)
+            .and_then(|before: usize| lines.get(before))
+    } else {
+        lines.get(at + 1)
+    };
+    other.cloned().ok_or_else(|| {
+        format!(
+            "{} is already the {} of its track's cue lines",
+            line.label(),
+            if up { "first" } else { "last" }
+        )
+    })
+}
+
+/// The text with the numbers of cue lines `first` and `second` of one
+/// track in section `section_name` swapped: each line's `cue_line n` takes
+/// the other's number, so the order of the cues sent at one instant
+/// changes (EFS-5.14). The bars stay where they are written.
+///
+/// # Errors
+///
+/// When either line is not in the text, or its first text line holds no
+/// `cue_line` after the track's name.
+pub fn swap_cue_line_numbers(
+    text: &str,
+    source: &SongSource,
+    section_name: &str,
+    (first, second): (&CueLine, &CueLine),
+) -> Result<String, String> {
+    let first_written: &LineSource = written_line(source, section_name, first)?;
+    let second_written: &LineSource = written_line(source, section_name, second)?;
+    let mut lines: TextLines = TextLines::of(text);
+    for (written, number) in [
+        (first_written, second.number),
+        (second_written, first.number),
+    ] {
+        let line: &mut String = lines
+            .lines
+            .get_mut(written.first_index)
+            .ok_or_else(|| String::from("a cue line is past the end of the song"))?;
+        *line = with_cue_line_number(line, number)?;
+    }
+    Ok(lines.joined())
+}
+
+/// A `line "Keys"  cue_line …` text line with its cue line written
+/// `cue_line number`; the words before and the bars after stay as written.
+fn with_cue_line_number(line: &str, number: u8) -> Result<String, String> {
+    let not_a_cue_line = || format!("\"{}\" is not a cue line", line.trim());
+    // The track's name is in quotes; `cue_line` follows it, before the bars.
+    let name_end: usize = line
+        .match_indices('"')
+        .nth(1)
+        .map(|(at, _)| at + 1)
+        .ok_or_else(not_a_cue_line)?;
+    let bars_at: usize = line[name_end..]
+        .find('|')
+        .map_or(line.len(), |at: usize| name_end + at);
+    let keyword_at: usize = line[name_end..bars_at]
+        .find("cue_line")
+        .map(|at: usize| name_end + at)
+        .ok_or_else(not_a_cue_line)?;
+    let after_keyword: usize = keyword_at + "cue_line".len();
+    // A number written after the keyword is replaced; a bare `cue_line`
+    // takes one.
+    let rest: &str = &line[after_keyword..bars_at];
+    let number_end: usize = match rest.split_whitespace().next() {
+        Some(word) if word.parse::<u8>().is_ok() => {
+            after_keyword + (rest.len() - rest.trim_start().len()) + word.len()
+        }
+        _ => after_keyword,
+    };
+    Ok(format!(
+        "{}cue_line {number}{}",
+        &line[..keyword_at],
+        &line[number_end..]
+    ))
 }
 
 /// The section's line `line`, as written.
@@ -97,7 +220,7 @@ fn written_line<'a>(
         .ok_or_else(|| format!("the song has no section \"{section_name}\""))?
         .lines
         .iter()
-        .find(|written: &&LineSource| written.track_name == line.track_name)
+        .find(|written: &&LineSource| line.is_written_as(written))
         .ok_or_else(|| format!("\"{section_name}\" has no {}", line.label()))
 }
 
@@ -120,8 +243,8 @@ pub fn remove_cue_line(
 }
 
 /// The text with bar `played_bar` (as played, from 0) of the section's cue
-/// line `line` written as `bar_text` (`"Start":q r:h.`, or a plain message,
-/// `"cc 74 value 64":q`). The document reads the result back before it
+/// line `line` written as `bar_text` (`"start":q r:h.`, `"LPF" 64:q r:h.`).
+/// The document reads the result back before it
 /// accepts it, which refuses a cue the song does not define.
 ///
 /// # Errors
@@ -148,25 +271,6 @@ pub fn set_cue_bar(
         text: format!(" {} ", bar_text.trim()),
     };
     apply_edits(text, vec![edit])
-}
-
-/// The text with the bars of the section's cue line `line` from
-/// `first_played` (as played, from 0) on written as `bars`, one for each
-/// (Ctrl+V on a cue line: pasted bars replace as many bars). The document
-/// reads the result back before it accepts it.
-///
-/// # Errors
-///
-/// When the bars run past the section's end, or two of them would be
-/// written into one bar played again by repeat signs and differ.
-pub fn set_cue_bars(
-    text: &str,
-    source: &SongSource,
-    (section_name, line, first_played): (&str, &CueLine, usize),
-    bars: &[String],
-) -> Result<String, String> {
-    let written: &LineSource = written_line(source, section_name, line)?;
-    set_bars_text(text, written, first_played, bars)
 }
 
 /// The text with the bars of the line `written` from `first_played` (as
@@ -222,54 +326,6 @@ pub(crate) fn set_bars_text(
         })
         .collect();
     apply_edits(text, edits)
-}
-
-/// R on a cue line: the first element of bar `played_bar` changed over. A
-/// rest becomes the song's first defined cue, of the same length; a cue
-/// becomes a rest.
-///
-/// # Errors
-///
-/// When the bar cannot be read, or the song defines no cue.
-pub fn toggle_cue_rest(
-    text: &str,
-    source: &SongSource,
-    song: &Song,
-    (section_name, line, played_bar): (&str, &CueLine, usize),
-) -> Result<String, String> {
-    let bar_text: String = cue_bars_as_played(text, source, section_name, line)?
-        .get(played_bar)
-        .cloned()
-        .ok_or_else(|| format!("bar {} is not in the section", played_bar + 1))?;
-    let first_cue: Option<String> = song
-        .cue_definitions()
-        .first()
-        .map(|cue: &CueDefinition| cue.name().to_string());
-    let trimmed: &str = bar_text.trim();
-    let changed: String = if let Some(after_rest) = trimmed.strip_prefix("r:") {
-        let name: String = first_cue.ok_or_else(|| {
-            String::from(
-                "the song defines no cue. Press E and type a message, e.g. \"cc 74 value 64\":q",
-            )
-        })?;
-        format!("\"{name}\":{after_rest}")
-    } else if let Some(after_quote) = trimmed.strip_prefix('"') {
-        let (_, after_name): (&str, &str) = after_quote
-            .split_once('"')
-            .ok_or_else(|| format!("bar {}: a cue name has no closing quote", played_bar + 1))?;
-        // The length follows the colon, after any `("1st repeat only")` and
-        // values.
-        let (_, length): (&str, &str) = after_name
-            .split_once(':')
-            .ok_or_else(|| format!("bar {}: the cue has no length", played_bar + 1))?;
-        format!("r:{length}")
-    } else {
-        return Err(format!(
-            "bar {} does not start with a rest or a cue. Press E to change it",
-            played_bar + 1
-        ));
-    };
-    set_cue_bar(text, source, (section_name, line, played_bar), &changed)
 }
 
 /// Whether bar `played_bar` (as played, from 0) of the section's cue line

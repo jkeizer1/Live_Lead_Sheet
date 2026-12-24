@@ -1,6 +1,6 @@
 # lilypond_export_test
 
-Revision 2 — 8 Nov 2026 (findings: Demo corrected, BWV 610 with its sharps)
+Revision 3 — 23 Dec 2026 (cue lines of voice tracks replace the cue control track)
 
 ## What it proves
 
@@ -27,7 +27,8 @@ What the page shows:
 - a track with no line in a section resting for its bars;
 - the lead track's chords as Roman numerals above voice layer 1, where the
   chord changes;
-- a cue control track as a one-line rhythm staff with each cue's name;
+- each cue line of a voice track as a one-line rhythm staff under the
+  track's staves, named "<track> cue line n", with each cue's name;
 - accents, marcato, staccato, ties, and legato as slurs.
 
 Limitations, by design for now:
@@ -74,3 +75,5 @@ workspace; not yet run on Jim's machine):
 
 - 8 Nov 2026, revision 1: first version.
 - 8 Nov 2026, revision 2: findings updated after Demo's `vi` and the comment rule.
+- 23 Dec 2026, revision 3: a voice track's cue lines are drawn, one rhythm
+  staff each; the cue control track is gone (`Cue_Spec.md`).

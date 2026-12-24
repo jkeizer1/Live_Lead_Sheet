@@ -1022,7 +1022,6 @@ mod tests {
             TrackType::PolyVoice,
             TrackType::MonoVoice,
             TrackType::ClockAndTransport,
-            TrackType::CueControl,
         ]
         .into_iter()
         .map(|candidate: TrackType| {
@@ -1120,18 +1119,18 @@ mod tests {
         assert!(view.picker().is_none());
         view.list_mut().select(4);
         // T opens the choice of types, showing the track's own type
-        // (poly_voice, the first); three steps right is cue_control, and
-        // Enter takes it.
+        // (poly_voice, the first); two steps right is clock_and_transport,
+        // and Enter takes it.
         view.key(SettingsKey::Type);
         assert_eq!(view.picker().unwrap().what, "Type");
-        for _ in 0..3 {
+        for _ in 0..2 {
             view.key(SettingsKey::Right);
         }
         assert_eq!(
             command(view.key(SettingsKey::Enter)),
             SettingsCommand::SetType {
                 track_index: 2,
-                new_type: TrackType::CueControl
+                new_type: TrackType::ClockAndTransport
             }
         );
         assert!(view.picker().is_none());

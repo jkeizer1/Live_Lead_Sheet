@@ -26,6 +26,8 @@
 //! | `text` | opens the selected element's text to edit (E) |
 //! | `leave` | Ctrl+Right: with a bar held, asks before leaving it |
 //! | `convert` | changes the selected line between coupled and sampled (twice: ask, then do) |
+//! | `hide` | hides the selected line, or shows it again (H in F3) |
+//! | `itself` | selects the selected line itself, not a note (Alt+Home in F3) |
 //! | `barwidth=N` | the staff's bars N steps wider (negative: narrower, more across) |
 //! | `playing=TICKS` | draws the playhead at TICKS from the song's start |
 //! | `empty` | the screen with no song open |
@@ -43,6 +45,7 @@
 //! | `confirm` | asks the quit question |
 //! | `f1=KEYS` | F1 keys, comma separated: `up`, `down`, `left`, `right`, `enter`, `esc`, `plus`, `minus`, `delete`, `tab`, `new`, `entry`, `key` (the key dialog, K), `tempo` (the tempo dialog, T), `section` (the section settings form, S), `deletesection` |
 //! | `type=TEXT` | types TEXT into the open F1 dialog |
+//! | `png=LEFT,TOP,WIDTH,HEIGHT` | anywhere: that part of the frame is also written to `scratch/screen_preview.png` |
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -104,6 +107,15 @@ fn run() -> Result<(), String> {
     } else {
         (2560, 1440)
     };
+    // `png=LEFT,TOP,WIDTH,HEIGHT`, anywhere: that part of the frame is also
+    // written as a PNG.
+    let png_region: Option<PngRegion> = match arguments
+        .iter()
+        .position(|argument: &String| argument.starts_with("png="))
+    {
+        Some(at) => Some(PngRegion::read(&arguments.remove(at))?),
+        None => None,
+    };
     let song_path: Option<String> = arguments
         .first()
         .and_then(|first| first.strip_prefix("song="))
@@ -139,7 +151,31 @@ fn run() -> Result<(), String> {
     shell.set_can_save(true);
     let mut song_shown: bool = true;
     let mut repair: Option<Repair> = None;
+    let atlas: GlyphAtlas = GlyphAtlas::embedded().map_err(|e| e.to_string())?;
+    // As the window does after each key: a frame is drawn, and where the
+    // staff's tracks scroll to is written back to the session.
+    let settle = |session: &mut Session, shell: &Shell, play: &PlayView| -> Result<(), String> {
+        // Preview sizes are far below 2^24, so the conversion to f32 is exact.
+        #[allow(clippy::cast_precision_loss)]
+        let frame: Frame = draw_screen(
+            &Content::Song(session),
+            shell,
+            None,
+            play,
+            &atlas,
+            width_pixels as f32,
+            height_pixels as f32,
+        )
+        .map_err(|e| e.to_string())?;
+        if let Some(first) = frame.staff_first_scrolled_track {
+            session.staff_first_scrolled_track = first;
+        }
+        Ok(())
+    };
     for argument in &arguments {
+        if song_shown && repair.is_none() {
+            settle(&mut session, &shell, &play)?;
+        }
         let command: Option<Command> = match argument.as_str() {
             "empty" => {
                 song_shown = false;
@@ -291,7 +327,7 @@ fn run() -> Result<(), String> {
                     .iter()
                     .map(|track| match track.kind() {
                         vocabulary::song::TrackKind::Voice { clef, .. } => Some(*clef),
-                        _ => None,
+                        vocabulary::song::TrackKind::ClockAndTransport => None,
                     })
                     .collect();
                 let studio = if argument == "settings_studio_none" {
@@ -320,7 +356,7 @@ fn run() -> Result<(), String> {
                         .iter()
                         .map(|track| match track.kind() {
                             vocabulary::song::TrackKind::Voice { notes, .. } => Some(*notes),
-                            _ => None,
+                            vocabulary::song::TrackKind::ClockAndTransport => None,
                         })
                         .collect(),
                     type_options: options,
@@ -409,16 +445,18 @@ fn run() -> Result<(), String> {
             other if other.starts_with("down=") => {
                 for _ in 0..number(other, "down=")? {
                     session.handle(Command::Down);
+                    settle(&mut session, &shell, &play)?;
                 }
                 None
             }
             other if other.starts_with("up=") => {
                 for _ in 0..number(other, "up=")? {
                     session.handle(Command::Up);
+                    settle(&mut session, &shell, &play)?;
                 }
                 None
             }
-            // Ins: in F3 the line menu; in the cue dialog's menu, a new cue.
+            // Ins: in F3 the line menu.
             "ins" => Some(Command::OpenLineMenu),
             other if other.starts_with("right=") => {
                 for _ in 0..number(other, "right=")? {
@@ -427,6 +465,10 @@ fn run() -> Result<(), String> {
                 None
             }
             "convert" => Some(Command::ConvertLineForm),
+            // H in F3: the selected line hidden or shown again.
+            "hide" => Some(Command::ToggleLineHidden),
+            // Alt+Home in F3: the selected line itself selected.
+            "itself" => Some(Command::SelectLineItself),
             other if other.starts_with("extend=") => {
                 for _ in 0..number(other, "extend=")? {
                     session.handle(Command::ExtendRight);
@@ -503,7 +545,6 @@ fn run() -> Result<(), String> {
             session.handle(command);
         }
     }
-    let atlas: GlyphAtlas = GlyphAtlas::embedded().map_err(|e| e.to_string())?;
     // Preview sizes are far below 2^24, so the conversion to f32 is exact.
     #[allow(clippy::cast_precision_loss)]
     let frame: Frame = draw_screen(
@@ -544,6 +585,12 @@ fn run() -> Result<(), String> {
         frame.hits.len(),
         path.display()
     );
+    if let Some(region) = png_region {
+        let png_path: PathBuf =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scratch/screen_preview.png");
+        image.write_png(&png_path, region)?;
+        println!("wrote {}", png_path.display());
+    }
     if let Some(message) = session.message() {
         println!("Message: {}", message.text);
     }
@@ -657,13 +704,159 @@ impl Image {
             format!("P6\n{} {}\n255\n", self.width_pixels, self.height_pixels).into_bytes();
         for pixel in &self.pixels {
             for channel in pixel {
-                // 0 ≤ sRGB × 255 ≤ 255.
-                #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-                bytes.push((to_srgb(*channel).clamp(0.0, 1.0) * 255.0).round() as u8);
+                bytes.push(srgb_byte(*channel));
             }
         }
         std::fs::write(path, bytes).map_err(|e| format!("Writing {}: {e}", path.display()))
     }
+
+    /// The pixels of `region` as a PNG: 8-bit RGB, the image data in
+    /// stored (uncompressed) deflate blocks, which every PNG reader takes.
+    fn write_png(&self, path: &Path, region: PngRegion) -> Result<(), String> {
+        let right: u32 = region
+            .left
+            .saturating_add(region.width)
+            .min(self.width_pixels);
+        let bottom: u32 = region
+            .top
+            .saturating_add(region.height)
+            .min(self.height_pixels);
+        if right <= region.left || bottom <= region.top {
+            return Err(format!(
+                "png={},{},{},{}: the region lies outside the {} × {} frame",
+                region.left,
+                region.top,
+                region.width,
+                region.height,
+                self.width_pixels,
+                self.height_pixels
+            ));
+        }
+        // Each row: filter type 0 (none), then its pixels.
+        let mut raw: Vec<u8> = Vec::new();
+        for row in region.top..bottom {
+            raw.push(0);
+            for column in region.left..right {
+                let index: usize = usize::try_from(
+                    u64::from(row) * u64::from(self.width_pixels) + u64::from(column),
+                )
+                .map_err(|e| e.to_string())?;
+                for channel in self.pixels[index] {
+                    raw.push(srgb_byte(channel));
+                }
+            }
+        }
+        let mut header: Vec<u8> = Vec::new();
+        header.extend_from_slice(&(right - region.left).to_be_bytes());
+        header.extend_from_slice(&(bottom - region.top).to_be_bytes());
+        // 8 bits a channel, colour type 2 (RGB), deflate, no filter set, no
+        // interlace.
+        header.extend_from_slice(&[8, 2, 0, 0, 0]);
+        let mut bytes: Vec<u8> = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+        push_chunk(&mut bytes, *b"IHDR", &header);
+        push_chunk(&mut bytes, *b"IDAT", &zlib_stored(&raw));
+        push_chunk(&mut bytes, *b"IEND", &[]);
+        std::fs::write(path, bytes).map_err(|e| format!("Writing {}: {e}", path.display()))
+    }
+}
+
+/// The part of the frame `png=LEFT,TOP,WIDTH,HEIGHT` asks for, in pixels.
+#[derive(Debug, Clone, Copy)]
+struct PngRegion {
+    left: u32,
+    top: u32,
+    width: u32,
+    height: u32,
+}
+
+impl PngRegion {
+    fn read(argument: &str) -> Result<PngRegion, String> {
+        let numbers: Vec<u32> = argument["png=".len()..]
+            .split(',')
+            .map(|text: &str| text.trim().parse::<u32>())
+            .collect::<Result<Vec<u32>, _>>()
+            .map_err(|_| format!("{argument:?}: write png=LEFT,TOP,WIDTH,HEIGHT in pixels"))?;
+        match numbers.as_slice() {
+            [left, top, width, height] => Ok(PngRegion {
+                left: *left,
+                top: *top,
+                width: *width,
+                height: *height,
+            }),
+            _ => Err(format!(
+                "{argument:?}: write png=LEFT,TOP,WIDTH,HEIGHT in pixels"
+            )),
+        }
+    }
+}
+
+/// A linear-light channel as an sRGB byte.
+fn srgb_byte(channel: f32) -> u8 {
+    // 0 ≤ sRGB × 255 ≤ 255.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let byte: u8 = (to_srgb(channel).clamp(0.0, 1.0) * 255.0).round() as u8;
+    byte
+}
+
+/// One PNG chunk: its length, type, data and the CRC-32 of type and data.
+fn push_chunk(bytes: &mut Vec<u8>, kind: [u8; 4], data: &[u8]) {
+    // A chunk of a preview region is far below 4 GiB.
+    #[allow(clippy::cast_possible_truncation)]
+    let length: u32 = data.len() as u32;
+    bytes.extend_from_slice(&length.to_be_bytes());
+    let mut checked: Vec<u8> = kind.to_vec();
+    checked.extend_from_slice(data);
+    bytes.extend_from_slice(&checked);
+    bytes.extend_from_slice(&crc32(&checked).to_be_bytes());
+}
+
+/// `data` in a zlib stream of stored deflate blocks (RFC 1950 and 1951),
+/// each at most 65535 bytes.
+fn zlib_stored(data: &[u8]) -> Vec<u8> {
+    // Deflate, 32 KiB window, no dictionary; 0x7801 is a multiple of 31.
+    let mut stream: Vec<u8> = vec![0x78, 0x01];
+    let blocks: Vec<&[u8]> = data.chunks(65_535).collect();
+    for (index, block) in blocks.iter().enumerate() {
+        let last: u8 = u8::from(index + 1 == blocks.len());
+        stream.push(last);
+        // A block is at most 65535 bytes, so its length fits in 16 bits.
+        #[allow(clippy::cast_possible_truncation)]
+        let length: u16 = block.len() as u16;
+        stream.extend_from_slice(&length.to_le_bytes());
+        stream.extend_from_slice(&(!length).to_le_bytes());
+        stream.extend_from_slice(block);
+    }
+    if blocks.is_empty() {
+        stream.extend_from_slice(&[1, 0, 0, 0xFF, 0xFF]);
+    }
+    stream.extend_from_slice(&adler32(data).to_be_bytes());
+    stream
+}
+
+/// The CRC-32 PNG chunks carry (ISO 3309), bit by bit.
+fn crc32(data: &[u8]) -> u32 {
+    let mut crc: u32 = 0xFFFF_FFFF;
+    for byte in data {
+        crc ^= u32::from(*byte);
+        for _ in 0..8 {
+            crc = if crc & 1 == 1 {
+                (crc >> 1) ^ 0xEDB8_8320
+            } else {
+                crc >> 1
+            };
+        }
+    }
+    !crc
+}
+
+/// The Adler-32 checksum that ends a zlib stream.
+fn adler32(data: &[u8]) -> u32 {
+    let (mut a, mut b): (u32, u32) = (1, 0);
+    for byte in data {
+        a = (a + u32::from(*byte)) % 65_521;
+        b = (b + a) % 65_521;
+    }
+    (b << 16) | a
 }
 
 fn pixel_range(from: f32, to: f32) -> std::ops::Range<i64> {

@@ -19,10 +19,10 @@ use composer::composed_bars::{BarsAsComposed, ComposedRepeat, PLAYS_WITHOUT_NUMB
 use composer::composition_edits::beats_per_minute_text;
 use composer::key_signature::KeySignature;
 use composer::section_lines::CueLine;
-use composer::session::{Mode, SelectedLine, Session};
+use composer::session::{Mode, SelectedLine, Session, TrackLine};
 use composer::timeline::{
-    BarView, DynamicView, ElementView, EntryView, TempoMarkView, Timeline, TimelinePlace,
-    TrackBarView, TrackView,
+    BarView, CueElementView, CueLineBarView, DynamicView, ElementView, EntryView, TempoMarkView,
+    Timeline, TimelinePlace, TrackBarView, TrackView,
 };
 use note_spelling::note_value::{BaseValue, NoteValue};
 use vocabulary::dynamics::{DynamicLevel, DynamicMark};
@@ -128,8 +128,21 @@ const SECOND_STAFF_SPACES: f32 = 11.0;
 /// lines (`BELOW_STAFF_SPACES`), and where its letters stand in it when no
 /// note in view reaches down into it.
 const DYNAMICS_ROW_SPACES: f32 = 3.0;
-/// A cue line's row in the Section Editor, in units.
-const CONTROL_ROW_UNITS: f32 = 2.6;
+/// A dynamics line's own row, below its track's hidden notes line.
+const DYNAMICS_ALONE_ROW_SPACES: f32 = 5.0;
+/// A line hidden with H: one short row for its name and a dashed line.
+const HIDDEN_ROW_UNITS: f32 = 2.2;
+/// A cue line's row below its track: room above the line for each cue's
+/// symbol and value, the line, and room below it for the stems going down.
+const CUE_ROW_SPACES: f32 = 9.0;
+/// From the top of a cue line's row to its line.
+const CUE_LINE_BELOW_ROW_TOP_SPACES: f32 = 4.4;
+/// The height of a cue symbol's ink: small, above its note.
+const CUE_SYMBOL_SPACES: f32 = 1.2;
+/// From the line up to the middle of a cue's symbol: clear of the notehead.
+const CUE_SYMBOL_ABOVE_LINE_SPACES: f32 = 1.9;
+/// The size of the value above a cue symbol.
+const CUE_VALUE_EM_SPACES: f32 = 1.0;
 const DYNAMICS_BASELINE_BELOW_STAFF_SPACES: f32 = 5.5;
 /// The dynamics letters' highest point above their baseline: Bravura's `f`
 /// (dynamicForte) reaches 1.776 staff spaces at a SMuFL em of 4 staff
@@ -636,6 +649,19 @@ pub fn draw(
                 .is_some_and(|track_bar| track_bar.has_dynamics)
         })
     };
+    // A line hidden with H is one short dashed row (EFS-1.5); the room goes
+    // to the other lines.
+    let hidden = |track_index: usize, line: TrackLine| -> bool {
+        session.is_line_hidden(&timeline.tracks[track_index].name, line)
+    };
+    // The dynamics row is drawn with its track unless it is hidden; then a
+    // dashed row stands below the track.
+    let dynamics_drawn = |track_index: usize| -> bool {
+        dynamics_in_view(track_index) && !hidden(track_index, TrackLine::Dynamics)
+    };
+    let dynamics_dashed = |track_index: usize| -> bool {
+        dynamics_in_view(track_index) && hidden(track_index, TrackLine::Dynamics)
+    };
     // Each track's octave signs in view, placed clear of its notes.
     let x_of = |column: usize, offset_ticks: u64| -> f32 {
         element_x(
@@ -663,7 +689,7 @@ pub fn draw(
     let dynamics_depths: Vec<f32> = (0..timeline.tracks.len())
         .map(|track_index: usize| {
             let clef: Clef = timeline.tracks[track_index].clef;
-            if clef == Clef::Grand || !dynamics_in_view(track_index) {
+            if clef == Clef::Grand || !dynamics_drawn(track_index) {
                 DYNAMICS_BASELINE_BELOW_STAFF_SPACES
             } else {
                 let notes: Option<f32> =
@@ -680,7 +706,7 @@ pub fn draw(
     let track_height = |track_index: usize| -> f32 {
         let second: f32 = if timeline.tracks[track_index].clef == Clef::Grand {
             SECOND_STAFF_SPACES
-        } else if dynamics_in_view(track_index) {
+        } else if dynamics_drawn(track_index) {
             DYNAMICS_ROW_SPACES + dynamics_depths[track_index]
                 - DYNAMICS_BASELINE_BELOW_STAFF_SPACES
         } else {
@@ -730,33 +756,53 @@ pub fn draw(
     let keys_height: f32 = keys.as_ref().map_or(0.0, |keys: &SectionKeys| {
         (keys.height(unit) - (chord_row + 0.5 * unit)).max(0.0)
     });
-    // In the Section Editor, the section's cue lines, a row each above the
-    // voice tracks: for each bar as played, the cue line's bar as written.
-    let control_rows: Vec<(CueLine, Result<Vec<String>, String>)> =
-        if session.mode == Mode::SectionEditor {
-            session
-                .section_cue_lines()
-                .into_iter()
-                .map(|line: CueLine| {
-                    let bars: Result<Vec<String>, String> = session.section_cue_bars(&line);
-                    (line, bars)
-                })
-                .collect()
+    // Each track's cue lines in view, by number, a row each below the track
+    // (`Cue_Spec.md`, section 5).
+    let cue_numbers_by_track: Vec<Vec<u8>> = (0..timeline.tracks.len())
+        .map(|track_index: usize| cue_numbers_in_view(timeline, &shown, track_index))
+        .collect();
+    // A hidden notes line is a dashed row in place of the track. The
+    // dynamics line has a row of its own below the track when it is hidden
+    // (a dashed row), or when the notes are hidden and it is not.
+    let dynamics_row_height = |track_index: usize| -> f32 {
+        if dynamics_dashed(track_index) {
+            HIDDEN_ROW_UNITS * unit
+        } else if dynamics_drawn(track_index) && hidden(track_index, TrackLine::Notes) {
+            DYNAMICS_ALONE_ROW_SPACES * space
         } else {
-            Vec::new()
+            0.0
+        }
+    };
+    let notes_height = |track_index: usize| -> f32 {
+        let notes: f32 = if hidden(track_index, TrackLine::Notes) {
+            HIDDEN_ROW_UNITS * unit
+        } else {
+            track_height(track_index)
         };
-    let control_rows_height: f32 = count_as_f32(control_rows.len()) * CONTROL_ROW_UNITS * unit;
-    let budget: f32 = area.bottom_y_pixels
-        - area.top_y_pixels
-        - chord_row
-        - 2.0 * unit
-        - keys_height
-        - control_rows_height;
+        notes + dynamics_row_height(track_index)
+    };
+    let cue_row_height = |track_index: usize, number: u8| -> f32 {
+        if hidden(track_index, TrackLine::Cue(number)) {
+            HIDDEN_ROW_UNITS * unit
+        } else {
+            CUE_ROW_SPACES * space
+        }
+    };
+    let cue_rows_height = |track_index: usize| -> f32 {
+        cue_numbers_by_track[track_index]
+            .iter()
+            .map(|number: &u8| cue_row_height(track_index, *number))
+            .sum()
+    };
+    let budget: f32 =
+        area.bottom_y_pixels - area.top_y_pixels - chord_row - 2.0 * unit - keys_height;
     let selected_track: usize = session.selection.track;
     // The tracks scroll one at a time as the selection leaves the view, the
     // lead with the others (EFS-1.12: tracks that do not fit are hidden,
     // never dropped silently; the scroll marks, drawn last, say so).
-    let heights_pixels: Vec<f32> = (0..timeline.tracks.len()).map(track_height).collect();
+    let heights_pixels: Vec<f32> = (0..timeline.tracks.len())
+        .map(|track_index: usize| notes_height(track_index) + cue_rows_height(track_index))
+        .collect();
     let in_view: TracksInView = tracks_in_view(
         &heights_pixels,
         selected_track,
@@ -1026,59 +1072,200 @@ pub fn draw(
         unit,
     )?;
     let mut track_top: f32 = top + chord_row + 0.5 * unit;
-    // The section's bars in view, as (column, bar as played): a control
-    // line's row shows that bar's text in that column.
-    let section_columns: Vec<(usize, usize)> = shown
-        .iter()
-        .enumerate()
-        .filter(|(_, strip_bar): &(usize, &StripBar)| strip_bar.entry == session.selection.entry)
-        .map(|(column, strip_bar): (usize, &StripBar)| (column, strip_bar.bar))
-        .collect();
-    for (place, (line, bars)) in control_rows.iter().enumerate() {
-        let selected: bool = session.selection.line == SelectedLine::Cue(place);
-        if selected {
-            // Raised as a selected voice track is, the section's bars
-            // tinted the same.
-            let height: f32 = CONTROL_ROW_UNITS * unit - 0.3 * unit;
-            canvas.fill(
-                rect(
-                    area.left_x_pixels,
-                    track_top,
-                    area.right_x_pixels - area.left_x_pixels,
-                    height,
-                ),
-                colors::panel_raised(),
-            );
-            tint_section_bars(canvas, track_top, height, colors::section_fill_raised());
+    // A selected cue line leaves no voice track selected; only the Section
+    // Editor selects lines.
+    let selected_cue_line: Option<CueLine> = if session.mode == Mode::SectionEditor {
+        session.selected_cue_line()
+    } else {
+        None
+    };
+    // A selected cue line or dynamics line leaves the track's notes
+    // unselected.
+    let off_notes: bool =
+        session.mode == Mode::SectionEditor && session.selection.line != SelectedLine::Notes;
+    let dynamics_selected = |track_index: usize| -> bool {
+        session.mode == Mode::SectionEditor
+            && session.selection.line == SelectedLine::Dynamics
+            && track_index == selected_track
+    };
+    // The selected line itself is selected, not a note (Alt+Home): its name
+    // is framed.
+    let line_itself: bool = session.mode == Mode::SectionEditor && session.selection.line_itself;
+    let section_cue_lines: Vec<CueLine> = if session.mode == Mode::SectionEditor {
+        session.section_cue_lines()
+    } else {
+        Vec::new()
+    };
+    let row_place = |top_y: f32| -> CueRowPlace {
+        CueRowPlace {
+            top_y,
+            left_x: area.left_x_pixels,
+            right_x: area.right_x_pixels,
+            music_left,
+            bar_width,
+            unit,
+            space,
         }
-        draw_control_row(
-            canvas,
-            (line, bars),
-            ControlRowPlace {
-                top_y: track_top,
-                left_x: area.left_x_pixels,
-                right_x: area.right_x_pixels,
-                music_left,
-                bar_width,
-                unit,
-                space,
-            },
-            &section_columns,
-            &spacings,
-            (selected, session.is_track_muted(&line.track_name)),
-        )?;
-        track_top += CONTROL_ROW_UNITS * unit;
-    }
-    // A selected cue line leaves no voice track selected.
-    let control_selected: bool = matches!(session.selection.line, SelectedLine::Cue(_));
+    };
+    // A track's cue lines, a row each below it, line 1 first; returns where
+    // the next track starts.
+    let draw_cue_rows = |canvas: &mut Canvas, track_index: usize, mut row_top: f32| {
+        let track_name: &str = &timeline.tracks[track_index].name;
+        for number in &cue_numbers_by_track[track_index] {
+            let selected: bool = selected_cue_line.as_ref().is_some_and(|line: &CueLine| {
+                line.track_name == track_name && line.number == *number
+            });
+            let row_height: f32 = cue_row_height(track_index, *number);
+            if selected {
+                // Raised as a selected voice track is, the section's bars
+                // tinted the same.
+                canvas.fill(
+                    rect(
+                        area.left_x_pixels,
+                        row_top,
+                        area.right_x_pixels - area.left_x_pixels,
+                        row_height - 0.3 * space,
+                    ),
+                    colors::panel_raised(),
+                );
+                tint_section_bars(
+                    canvas,
+                    row_top,
+                    row_height - 0.3 * space,
+                    colors::section_fill_raised(),
+                );
+            }
+            let cue_place: Option<usize> = section_cue_lines
+                .iter()
+                .position(|line: &CueLine| line.track_name == track_name && line.number == *number);
+            if hidden(track_index, TrackLine::Cue(*number)) {
+                draw_hidden_row(
+                    canvas,
+                    row_place(row_top),
+                    &format!("{track_name} cue line {number}"),
+                    (selected, selected && line_itself),
+                )?;
+            } else {
+                let selection: Option<CueSelection> =
+                    (selected && !line_itself).then_some(CueSelection {
+                        entry: session.selection.entry,
+                        first: session
+                            .selection
+                            .element
+                            .min(session.selection.last_element),
+                        last: session
+                            .selection
+                            .element
+                            .max(session.selection.last_element),
+                        bar: session.selection.first_bar,
+                    });
+                draw_cue_row(
+                    canvas,
+                    row_place(row_top),
+                    (timeline, &shown, &spacings),
+                    (track_index, *number, cue_place),
+                    (selection, selected, selected && line_itself),
+                )?;
+            }
+            if let Some(place) = cue_place {
+                canvas.hit(
+                    rect(area.left_x_pixels, row_top, header_width, row_height),
+                    HitTarget::CueLineName {
+                        track: track_index,
+                        place,
+                    },
+                );
+            }
+            row_top += row_height;
+        }
+        Ok::<f32, RenderError>(row_top)
+    };
+    // A raised band across the view, for a selected line's row.
+    let raise_row = |canvas: &mut Canvas, row_top: f32, row_height: f32| {
+        canvas.fill(
+            rect(
+                area.left_x_pixels,
+                row_top,
+                area.right_x_pixels - area.left_x_pixels,
+                row_height,
+            ),
+            colors::panel_raised(),
+        );
+        tint_section_bars(canvas, row_top, row_height, colors::section_fill_raised());
+    };
+    // A track's dynamics line in a row of its own below the track: a dashed
+    // row when hidden, or the line alone when the notes are hidden. Returns
+    // where the next row starts.
+    let draw_dynamics_row = |canvas: &mut Canvas, track_index: usize, row_top: f32| {
+        let row_height: f32 = dynamics_row_height(track_index);
+        if row_height <= 0.0 {
+            return Ok::<f32, RenderError>(row_top);
+        }
+        let selected: bool = dynamics_selected(track_index);
+        if selected {
+            raise_row(canvas, row_top, row_height - 0.3 * space);
+        }
+        if dynamics_dashed(track_index) {
+            draw_hidden_row(
+                canvas,
+                row_place(row_top),
+                &format!("{} dynamics", timeline.tracks[track_index].name),
+                (selected, selected && line_itself),
+            )?;
+        } else {
+            draw_dynamics_alone(
+                canvas,
+                row_place(row_top),
+                row_height,
+                (timeline, &shown, &spacings),
+                track_index,
+                (selected, selected && line_itself),
+            )?;
+        }
+        canvas.hit(
+            rect(area.left_x_pixels, row_top, header_width, row_height),
+            HitTarget::DynamicsName(track_index),
+        );
+        Ok(row_top + row_height)
+    };
     for track_index in shown_tracks {
         let track: &TrackView = &timeline.tracks[track_index];
         let form: FormsInView = forms[track_index];
         let height: f32 = track_height(track_index);
         let selected: bool = (session.mode == Mode::SongHarmony && track.lead)
-            || (session.mode != Mode::SongHarmony
-                && track_index == selected_track
-                && !control_selected);
+            || (session.mode != Mode::SongHarmony && track_index == selected_track && !off_notes);
+        if hidden(track_index, TrackLine::Notes) {
+            if selected {
+                canvas.fill(
+                    rect(
+                        area.left_x_pixels,
+                        track_top,
+                        area.right_x_pixels - area.left_x_pixels,
+                        HIDDEN_ROW_UNITS * unit - 0.3 * space,
+                    ),
+                    colors::panel_raised(),
+                );
+            }
+            draw_hidden_row(
+                canvas,
+                row_place(track_top),
+                &track.name,
+                (selected, selected && line_itself),
+            )?;
+            canvas.hit(
+                rect(
+                    area.left_x_pixels,
+                    track_top,
+                    header_width,
+                    HIDDEN_ROW_UNITS * unit,
+                ),
+                HitTarget::Track(track_index),
+            );
+            track_top += HIDDEN_ROW_UNITS * unit;
+            track_top = draw_dynamics_row(canvas, track_index, track_top)?;
+            track_top = draw_cue_rows(canvas, track_index, track_top)?;
+            continue;
+        }
         if selected {
             canvas.fill(
                 rect(
@@ -1109,6 +1296,14 @@ pub fn draw(
                 colors::text_soft()
             },
         )?;
+        if selected && line_itself {
+            frame_name(
+                canvas,
+                (area.left_x_pixels + 0.5 * unit, track_top + 1.3 * unit),
+                &track.name,
+                1.1 * unit,
+            );
+        }
         canvas.hit(
             rect(area.left_x_pixels, track_top, header_width, height),
             HitTarget::Track(track_index),
@@ -1193,6 +1388,13 @@ pub fn draw(
                 }
             })
             .collect();
+        // The dynamics line drawn with the track: "dynamics" in the header
+        // at its row, raised when it is the selected line.
+        let dynamics_with_track: bool = dynamics_drawn(track_index);
+        let (dynamics_baseline_y, dynamics_middle_y): (f32, f32) = dynamics_row_y(&layout);
+        if dynamics_with_track && dynamics_selected(track_index) {
+            raise_row(canvas, dynamics_middle_y - 1.8 * space, 3.4 * space);
+        }
         draw_track(
             canvas,
             &layout,
@@ -1205,7 +1407,27 @@ pub fn draw(
             play,
             place,
         )?;
+        if dynamics_with_track {
+            let selected: bool = dynamics_selected(track_index);
+            draw_dynamics_name(
+                canvas,
+                (area.left_x_pixels + 0.5 * unit, dynamics_baseline_y),
+                0.9 * unit,
+                (selected, selected && line_itself),
+            )?;
+            canvas.hit(
+                rect(
+                    area.left_x_pixels,
+                    dynamics_middle_y - 1.5 * space,
+                    header_width,
+                    3.0 * space,
+                ),
+                HitTarget::DynamicsName(track_index),
+            );
+        }
         track_top += height;
+        track_top = draw_dynamics_row(canvas, track_index, track_top)?;
+        track_top = draw_cue_rows(canvas, track_index, track_top)?;
     }
     // Last, so no bar's tint or track covers them.
     if some_tracks_hidden {
@@ -1238,8 +1460,8 @@ struct TracksInView {
 /// The lead is the first track like any other and scrolls away with them.
 /// The run moves only when the selected track would leave it, so Down on
 /// the last track in view brings in the next and drops the top one, and Up
-/// on the top one does the opposite. When the run reaches the last track,
-/// it fills any room left with the tracks above it.
+/// on the top one does the opposite. Any room left below the run is filled
+/// with the tracks above it.
 fn tracks_in_view(
     heights_pixels: &[f32],
     selected_track: usize,
@@ -1279,12 +1501,13 @@ fn tracks_in_view(
         }
         end = run_end(first);
     }
-    if end == track_count {
-        let mut used_pixels: f32 = heights_pixels[first..end].iter().sum();
-        while first > 0 && used_pixels + heights_pixels[first - 1] <= budget_pixels {
-            first -= 1;
-            used_pixels += heights_pixels[first];
-        }
+    // Room left (the run reached the last track, or the next track is too
+    // tall for what is left) goes to the tracks above the run, so a line
+    // hidden and shown again never leaves the view emptier than it need be.
+    let mut used_pixels: f32 = heights_pixels[first..end].iter().sum();
+    while first > 0 && used_pixels + heights_pixels[first - 1] <= budget_pixels {
+        first -= 1;
+        used_pixels += heights_pixels[first];
     }
     TracksInView {
         shown: (first..end).collect(),
@@ -1689,13 +1912,21 @@ fn element_x(
 /// notes that sound together line up on every staff. A bar held over full
 /// on one track spreads them all over its longer time.
 fn spacing_of(bar: &BarView) -> BarSpacing {
-    let starts_ticks: Vec<u64> = bar
+    let mut starts_ticks: Vec<u64> = bar
         .tracks
         .iter()
         .filter(|track_bar: &&TrackBarView| track_bar.has_line)
         .flat_map(|track_bar: &TrackBarView| track_bar.elements.iter())
         .map(|element: &ElementView| element.offset_ticks)
         .collect();
+    // The cue lines' elements line up with the notes too.
+    starts_ticks.extend(
+        bar.tracks
+            .iter()
+            .flat_map(|track_bar: &TrackBarView| track_bar.cue_lines.iter())
+            .flat_map(|line: &CueLineBarView| line.elements.iter())
+            .map(|element: &CueElementView| element.offset_ticks),
+    );
     let span_ticks: u64 = bar
         .tracks
         .iter()
@@ -1939,7 +2170,10 @@ fn draw_track(
     }
     draw_ties_and_slurs(canvas, &placed, right - 0.5 * space, colors::note());
     draw_octave_signs(canvas, layout, &layout.octave_signs)?;
-    draw_dynamics(canvas, layout, timeline, shown, spacings, track_index)?;
+    // A hidden dynamics line is a dashed row below the track instead.
+    if !session.is_line_hidden(&timeline.tracks[track_index].name, TrackLine::Dynamics) {
+        draw_dynamics(canvas, layout, timeline, shown, spacings, track_index)?;
+    }
     let end_x: f32 = right;
     if let Some(last) = repeats
         .last()
@@ -2601,9 +2835,30 @@ fn draw_barlines(canvas: &mut Canvas<'_>, layout: &TrackLayout, x: f32, double: 
     }
 }
 
-/// Where a cue line's row goes.
+/// The numbers of `track_index`'s cue lines in the bars in view, line 1
+/// first: a section without one of them leaves that row empty in its bars.
+fn cue_numbers_in_view(timeline: &Timeline, shown: &[StripBar], track_index: usize) -> Vec<u8> {
+    let mut numbers: Vec<u8> = shown
+        .iter()
+        .filter_map(|strip_bar: &StripBar| {
+            timeline
+                .entries
+                .get(strip_bar.entry)
+                .and_then(|entry: &EntryView| entry.bars.get(strip_bar.bar))
+                .and_then(|bar: &BarView| bar.tracks.get(track_index))
+        })
+        .flat_map(|track_bar: &TrackBarView| track_bar.cue_lines.iter())
+        .map(|line: &CueLineBarView| line.number)
+        .collect();
+    numbers.sort_unstable();
+    numbers.dedup();
+    numbers
+}
+
+/// Where a cue line's row, or a hidden line's dashed row, goes: below its
+/// track.
 #[derive(Debug, Clone, Copy)]
-struct ControlRowPlace {
+struct CueRowPlace {
     top_y: f32,
     left_x: f32,
     right_x: f32,
@@ -2613,85 +2868,331 @@ struct ControlRowPlace {
     space: f32,
 }
 
-/// A cue line's row in the Section Editor (EFS-5.14): its track's name and
-/// "cues" in the header, and over the first note of each bar in view the
-/// line's bar written for that bar as played. Where the line's bars cannot
-/// be read, the reason in its place. The caller raises the selected row.
-fn draw_control_row(
+/// A frame round a line's name, its text drawn from `(x, baseline)`: the
+/// line itself is selected (EFS-5.14).
+fn frame_name(canvas: &mut Canvas<'_>, (x, baseline): (f32, f32), name: &str, em: f32) {
+    let width: f32 = canvas.text_width(name, em);
+    canvas.frame(
+        rect(
+            x - 0.4 * em,
+            baseline - 1.1 * em,
+            width + 0.8 * em,
+            1.5 * em,
+        ),
+        2.0,
+        colors::focus_edge(),
+    );
+}
+
+/// A line hidden with H (EFS-1.5): one short row, its name at the start
+/// and a dashed line across the music. The caller raises the selected row;
+/// `itself` frames the name.
+fn draw_hidden_row(
     canvas: &mut Canvas<'_>,
-    (line, bars): (&CueLine, &Result<Vec<String>, String>),
-    place: ControlRowPlace,
-    section_columns: &[(usize, usize)],
-    spacings: &[BarSpacing],
-    (selected, muted): (bool, bool),
+    place: CueRowPlace,
+    name: &str,
+    (selected, itself): (bool, bool),
 ) -> Result<(), RenderError> {
     let unit: f32 = place.unit;
-    let name_color: [f32; 4] = if selected {
-        colors::text()
-    } else {
-        colors::text_soft()
-    };
-    let kind: &str = "cues";
-    canvas.text(
-        &line.track_name,
-        place.left_x + 0.5 * unit,
-        place.top_y + 1.2 * unit,
-        1.1 * unit,
-        Align::Left,
-        name_color,
+    let baseline: f32 = place.top_y + 1.35 * unit;
+    let name_x: f32 = place.left_x + 0.5 * unit;
+    canvas.text_fitted(
+        name,
+        name_x,
+        baseline,
+        0.95 * unit,
+        place.music_left - name_x - 0.5 * unit,
+        if selected {
+            colors::text()
+        } else {
+            colors::text_soft()
+        },
     )?;
-    canvas.text(
-        kind,
-        place.left_x + 0.5 * unit,
-        place.top_y + 2.1 * unit,
-        0.8 * unit,
-        Align::Left,
-        colors::text_faint(),
-    )?;
-    // Muted for playback (M in F3), beside "cues" under the name.
-    if muted {
-        canvas.text(
-            "muted",
-            place.left_x + 0.5 * unit + canvas.text_width("cues  ", 0.8 * unit),
-            place.top_y + 2.1 * unit,
-            0.8 * unit,
-            Align::Left,
-            colors::muted_line(),
-        )?;
+    if itself {
+        frame_name(canvas, (name_x, baseline), name, 0.95 * unit);
     }
-    let bars: &Vec<String> = match bars {
-        Ok(bars) => bars,
-        Err(why) => {
-            canvas.text_fitted(
-                why,
-                place.music_left,
-                place.top_y + 1.5 * unit,
-                1.0 * unit,
-                place.right_x - place.music_left - unit,
-                colors::problem(),
-            )?;
-            return Ok(());
-        }
+    let line_y: f32 = baseline - 0.35 * unit;
+    let mut x: f32 = place.music_left;
+    while x < place.right_x - unit {
+        let dash_end_x: f32 = (x + 0.6 * unit).min(place.right_x - unit);
+        canvas.line((x, line_y), (dash_end_x, line_y), 1.0, colors::text_faint());
+        x += 1.2 * unit;
+    }
+    Ok(())
+}
+
+/// "dynamics" in a track's header, at its dynamics row's baseline: brighter
+/// when the line is selected, framed when the line itself is.
+fn draw_dynamics_name(
+    canvas: &mut Canvas<'_>,
+    at: (f32, f32),
+    em: f32,
+    (selected, itself): (bool, bool),
+) -> Result<(), RenderError> {
+    canvas.text(
+        "dynamics",
+        at.0,
+        at.1,
+        em,
+        Align::Left,
+        if selected {
+            colors::text()
+        } else {
+            colors::text_soft()
+        },
+    )?;
+    if itself {
+        frame_name(canvas, at, "dynamics", em);
+    }
+    Ok(())
+}
+
+/// A track's dynamics line in a row of its own, below its hidden notes
+/// line: "dynamics" in the header and the marks, as print engraves them,
+/// across the row's middle.
+fn draw_dynamics_alone(
+    canvas: &mut Canvas<'_>,
+    place: CueRowPlace,
+    row_height: f32,
+    (timeline, shown, spacings): (&Timeline, &[StripBar], &[BarSpacing]),
+    track_index: usize,
+    selection: (bool, bool),
+) -> Result<(), RenderError> {
+    let space: f32 = place.space;
+    // A staff placed above the row, so the dynamics row of a single staff
+    // (`dynamics_row_y`) falls on the row's middle.
+    let middle_y: f32 = place.top_y + row_height / 2.0;
+    let bottom_y: f32 = middle_y - (DYNAMICS_BASELINE_BELOW_STAFF_SPACES - 0.6) * space;
+    let layout: TrackLayout = TrackLayout {
+        top_y: place.top_y,
+        source_y: None,
+        rhythm_y: None,
+        staves: vec![Staff {
+            clef: Clef::Treble,
+            bottom_y,
+            space,
+        }],
+        dynamics_baseline_below_staff_spaces: DYNAMICS_BASELINE_BELOW_STAFF_SPACES,
+        octave_signs: Vec::new(),
+        signatures: Vec::new(),
+        space,
+        music_left: place.music_left,
+        bar_width: place.bar_width,
+        header_left: place.left_x,
     };
-    for (column, bar_index) in section_columns {
-        let Some(bar_text) = bars.get(*bar_index) else {
+    let (baseline_y, _): (f32, f32) = dynamics_row_y(&layout);
+    draw_dynamics_name(
+        canvas,
+        (place.left_x + 0.5 * place.unit, baseline_y),
+        0.9 * place.unit,
+        selection,
+    )?;
+    draw_dynamics(canvas, &layout, timeline, shown, spacings, track_index)
+}
+
+/// The selected elements of a selected cue line: entry, the first and last
+/// element index in the line, and the first selected bar as played.
+#[derive(Debug, Clone, Copy)]
+struct CueSelection {
+    entry: usize,
+    first: usize,
+    last: usize,
+    bar: usize,
+}
+
+impl CueSelection {
+    /// Whether element `index`, drawn in `strip_bar`, is selected. One
+    /// element is marked only in its selected bar, as a selected note is.
+    fn marks(self, strip_bar: &StripBar, index: usize) -> bool {
+        strip_bar.entry == self.entry
+            && (self.first..=self.last).contains(&index)
+            && (strip_bar.bar == self.bar || self.first != self.last)
+    }
+}
+
+/// A cue line's row (`Cue_Spec.md`, section 5): "cue line n" in the
+/// header, and in each bar in view that has the line, a one-line staff with
+/// its rests and its cues. A cue is a note in standard notation (notehead,
+/// stem, flags and dots of its note value), with the cue's small symbol
+/// above it and the value it sends above that. Stems go down, so the room
+/// above the note stays clear for the symbol. The caller raises the
+/// selected row; `selection` marks its selected elements. Each element
+/// takes a click (`cue_place`: the line's place among the section's cue
+/// lines).
+fn draw_cue_row(
+    canvas: &mut Canvas<'_>,
+    place: CueRowPlace,
+    (timeline, shown, spacings): (&Timeline, &[StripBar], &[BarSpacing]),
+    (track_index, number, cue_place): (usize, u8, Option<usize>),
+    (selection, row_selected, itself): (Option<CueSelection>, bool, bool),
+) -> Result<(), RenderError> {
+    let space: f32 = place.space;
+    let line_y: f32 = place.top_y + CUE_LINE_BELOW_ROW_TOP_SPACES * space;
+    let name: String = format!("cue line {number}");
+    let name_at: (f32, f32) = (place.left_x + 0.5 * place.unit, line_y + 0.35 * place.unit);
+    canvas.text(
+        &name,
+        name_at.0,
+        name_at.1,
+        0.9 * place.unit,
+        Align::Left,
+        if row_selected {
+            colors::text()
+        } else {
+            colors::text_soft()
+        },
+    )?;
+    if itself {
+        frame_name(canvas, name_at, &name, 0.9 * place.unit);
+    }
+    for (column, strip_bar) in shown.iter().enumerate() {
+        let Some(cue_line) = timeline
+            .entries
+            .get(strip_bar.entry)
+            .and_then(|entry: &EntryView| entry.bars.get(strip_bar.bar))
+            .and_then(|bar: &BarView| bar.tracks.get(track_index))
+            .and_then(|track_bar: &TrackBarView| {
+                track_bar
+                    .cue_lines
+                    .iter()
+                    .find(|line: &&CueLineBarView| line.number == number)
+            })
+        else {
             continue;
         };
-        let bar_left: f32 = place.music_left + count_as_f32(*column) * place.bar_width;
-        let x: f32 = element_x(
-            bar_left,
-            place.bar_width,
-            place.space,
-            &spacings[*column],
-            0,
+        let bar_left: f32 = place.music_left + count_as_f32(column) * place.bar_width;
+        // Each element's column: the selected ones marked as a selected
+        // note is, and each taking a click.
+        for element in &cue_line.elements {
+            let x: f32 = element_x(
+                bar_left,
+                place.bar_width,
+                space,
+                &spacings[column],
+                element.offset_ticks,
+            );
+            let column_rect: ScreenRect = rect(
+                x - 0.6 * space,
+                place.top_y,
+                2.6 * space,
+                CUE_ROW_SPACES * space - 0.3 * space,
+            );
+            if selection.is_some_and(|selection: CueSelection| {
+                selection.marks(strip_bar, element.line_element_index)
+            }) {
+                canvas.fill(column_rect, colors::selection_fill());
+                canvas.frame(column_rect, 1.0, colors::selection_edge());
+            }
+            if let Some(cue_place) = cue_place {
+                canvas.hit(
+                    column_rect,
+                    HitTarget::CueElement {
+                        entry: strip_bar.entry,
+                        bar: strip_bar.bar,
+                        track: track_index,
+                        place: cue_place,
+                        element: element.line_element_index,
+                    },
+                );
+            }
+        }
+        // The line across the bar, with a short barline at each end.
+        canvas.line(
+            (bar_left, line_y),
+            (bar_left + place.bar_width, line_y),
+            1.0,
+            colors::staff_line(),
         );
-        canvas.text_fitted(
-            bar_text,
-            x,
-            place.top_y + 1.5 * unit,
-            1.0 * unit,
-            bar_left + place.bar_width - x - 0.4 * unit,
-            name_color,
+        for x in [bar_left, bar_left + place.bar_width] {
+            canvas.line(
+                (x, line_y - 1.2 * space),
+                (x, line_y + 1.2 * space),
+                THIN_BARLINE_PIXELS,
+                colors::staff_line(),
+            );
+        }
+        for element in &cue_line.elements {
+            let x: f32 = element_x(
+                bar_left,
+                place.bar_width,
+                space,
+                &spacings[column],
+                element.offset_ticks,
+            );
+            draw_cue_element(canvas, element, (x, line_y), space)?;
+        }
+    }
+    Ok(())
+}
+
+/// One element of a cue line at `x` on the line at `line_y`: a rest, or a
+/// cue's symbol with its stem, flags, dots and value.
+fn draw_cue_element(
+    canvas: &mut Canvas<'_>,
+    element: &CueElementView,
+    (x, line_y): (f32, f32),
+    space: f32,
+) -> Result<(), RenderError> {
+    let base: Option<BaseValue> = element.value.map(NoteValue::base);
+    // Bravura's em is 4 staff spaces.
+    let em: f32 = 4.0 * space;
+    let Some(cue) = &element.cue else {
+        draw_rest(canvas, base, x, line_y, em, colors::text_soft())?;
+        return draw_dots(
+            canvas,
+            element.value,
+            x + 1.6 * space,
+            line_y - 0.5 * space,
+            em,
+            space,
+            colors::text_soft(),
+        );
+    };
+    let color: [f32; 4] = colors::note();
+    // The note as on any line: its notehead on the line, a stem down with
+    // the value's flags, and its dots in the space above the line.
+    let head: char = match base {
+        Some(BaseValue::Whole) => NOTEHEAD_WHOLE,
+        Some(BaseValue::Half) => NOTEHEAD_HALF,
+        _ => NOTEHEAD_BLACK,
+    };
+    canvas.music(head, x, line_y, em, color)?;
+    if base != Some(BaseValue::Whole) {
+        // As a stem down leaves a notehead on a staff: from its left side,
+        // half a space shorter than a staff's, as the rhythm line's are.
+        let stem_x: f32 = x + 0.6;
+        let stem_end_y: f32 = line_y + (stem_length_spaces(base) - 0.5) * space;
+        canvas.line((stem_x, line_y), (stem_x, stem_end_y), 1.5, color);
+        draw_flag(canvas, base, stem_x, stem_end_y, em, false, color)?;
+    }
+    draw_dots(
+        canvas,
+        element.value,
+        x + (NOTEHEAD_SPACES + 0.35) * space,
+        line_y - 0.5 * space,
+        em,
+        space,
+        color,
+    )?;
+    // Above the note, clear of it: the cue's small symbol, and above that
+    // the value it sends.
+    let center_x: f32 = x + 0.5 * NOTEHEAD_SPACES * space;
+    let symbol_height: f32 = CUE_SYMBOL_SPACES * space;
+    let symbol_center_y: f32 = line_y - CUE_SYMBOL_ABOVE_LINE_SPACES * space;
+    canvas.cue_symbol(
+        &cue.glyph_name,
+        (center_x, symbol_center_y),
+        symbol_height,
+        color,
+    )?;
+    if let Some(value) = cue.value {
+        canvas.text(
+            &value.to_string(),
+            center_x,
+            symbol_center_y - 0.5 * symbol_height - 0.35 * space,
+            CUE_VALUE_EM_SPACES * space,
+            Align::Center,
+            colors::text_soft(),
         )?;
     }
     Ok(())
@@ -3503,7 +4004,11 @@ fn element_selected(
         .selection
         .element
         .max(session.selection.last_element);
+    // While a cue line, or the line itself, is selected the selection is on
+    // it, not on the notes.
     session.mode == Mode::SectionEditor
+        && session.selection.line == SelectedLine::Notes
+        && !session.selection.line_itself
         && strip_bar.entry == session.selection.entry
         && track_index == session.selection.track
         && (first..=last).contains(&element.line_element_index)
@@ -3995,6 +4500,19 @@ mod tests {
         assert_eq!(end.first_scrolled_track, 2);
         // Scrolled past the end, the room is filled from above.
         assert_eq!(in_view(5, 5).shown, vec![2, 3, 4, 5]);
+    }
+
+    #[test]
+    fn room_left_after_a_line_is_shown_again_goes_to_the_track_above() {
+        // Bass (track 1) at the top of the run, then hidden: the tall track
+        // under it fits too.
+        let hidden: TracksInView = tracks_in_view(&[30.0, 5.0, 60.0], 1, 1, 65.0);
+        assert_eq!(hidden.shown, vec![1, 2]);
+        // Bass shown again: the tall track no longer fits under it, and the
+        // room left takes Keys above it.
+        let shown: TracksInView =
+            tracks_in_view(&[30.0, 30.0, 60.0], 1, hidden.first_scrolled_track, 65.0);
+        assert_eq!(shown.shown, vec![0, 1]);
     }
 
     #[test]

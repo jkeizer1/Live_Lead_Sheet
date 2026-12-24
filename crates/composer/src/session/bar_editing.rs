@@ -10,6 +10,7 @@ use vocabulary::transposition::Transposition;
 use super::{BarInsertPlace, Command, Operator, Session};
 use crate::apply::played;
 use crate::bar_again_edit::bars_again_text;
+use crate::cue_edit::cue_for_rhythm;
 use crate::function_text::{
     CopiedToken, Replacement, copied_tokens, copied_words, cycle_octave_annotation, replace_in_bar,
     selection_text,
@@ -17,13 +18,13 @@ use crate::function_text::{
 use crate::line_edit::{WorkElement, WorkLine, line_source};
 use crate::line_text::{NoteSpelling, WrittenBar, WrittenElement, WrittenSound, bar_text_in_place};
 use crate::note_edits::{NoteRange, clear_broken_ties, fit_bar};
-use crate::section_bars::{BarChange, change_section_bars, rest_bar_text};
-use crate::section_lines::{CueLine, set_cue_bars};
+use crate::section_bars::{BarChange, change_section_bars};
 use crate::session::MessageKind;
 use crate::session_music::{
-    FIRST_LAYER, Target, chord_place_of, is_sampled, plays_midi_notes, spelling_for, target_for,
+    Target, chord_place_of, is_sampled, plays_midi_notes, spelling_for, target_for,
 };
 use crate::work_music::work_line_of;
+use vocabulary::cue::PlacedCue;
 
 /// What Ctrl+C or Ctrl+X copied, to paste into another line, section or
 /// song.
@@ -31,12 +32,11 @@ use crate::work_music::work_line_of;
 pub enum Clip {
     /// Notes or bars of a line of notes.
     Notes(NoteClip),
-    /// Bars of a cue line, each as written between its barlines
-    /// (`"LVL" 40:q r:q r:h`).
-    CueBars(Vec<String>),
+    /// Cues and rests, or bars, of a cue line: pasted only on a cue line.
+    Cues(NoteClip),
 }
 
-/// Notes or bars copied from a line of notes.
+/// Notes or bars copied from a line of notes, or cues from a cue line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NoteClip {
     /// The copied elements, bar by bar; a copy of notes inside one bar has
@@ -343,7 +343,7 @@ impl Session {
     /// The selected line's bars as written and as played, with its repeat
     /// groups, read from the song text. Every line of a section has the same
     /// bars, so this is the section's shape.
-    fn selected_layout(&self) -> Result<LinePlaces, String> {
+    pub(super) fn selected_layout(&self) -> Result<LinePlaces, String> {
         self.with_target_to_read(|target| {
             let written = line_source(target.source, target.section.name(), target.track.name())
                 .ok_or_else(|| {
@@ -464,11 +464,7 @@ impl Session {
     /// The work copy of the selected line: the held one, or as read.
     fn selected_work(&self, target: &Target<'_>) -> Result<WorkLine, String> {
         match &self.held {
-            Some(held)
-                if held.entry == self.selection.entry && held.track == self.selection.track =>
-            {
-                Ok(held.work.clone())
-            }
+            Some(held) if self.held_here() => Ok(held.work.clone()),
             _ => work_line_of(target),
         }
     }
@@ -487,7 +483,8 @@ impl Session {
             }
         }
         let range: NoteRange = self.note_range();
-        let copied: Result<(NoteClip, String), String> = self.with_target(|target| {
+        let on_cue_line: bool = self.selected_cue_line().is_some();
+        let copied: Result<(NoteClip, String), String> = self.with_line_target(|target| {
             let work: WorkLine = self.selected_work(target)?;
             let spelling: NoteSpelling = spelling_for(target.section, target.track);
             let (first_bar, first_place) = work
@@ -522,9 +519,7 @@ impl Session {
                     "copy notes of one bar, or whole bars (Alt+Shift+Right)",
                 ));
             }
-            let held_here: bool = self.held.as_ref().is_some_and(|held| {
-                held.entry == self.selection.entry && held.track == self.selection.track
-            });
+            let held_here: bool = self.held_here();
             let CopiedText { text, tokens } = copied_text(
                 target,
                 &work,
@@ -552,46 +547,70 @@ impl Session {
             ))
         });
         match copied {
-            Ok((clip, text)) => {
-                let what: String = if clip.whole_bars {
-                    format!("{} bars copied", clip.bars.len())
-                } else {
-                    format!("{} notes copied", clip.bars.first().map_or(0, Vec::len))
-                };
-                self.clip = Some(Clip::Notes(clip));
-                self.clipboard_text = Some(text);
-                if cut {
-                    // Cut removes, as Delete does (EFS-5.15): the notes
-                    // after move earlier.
-                    self.edit_notes("Selected notes cut", |_, work, range| {
-                        crate::note_edits::delete(work, range, false).map(NoteRange::one)
-                    });
-                } else {
-                    self.say(MessageKind::Done, format!("{what}."));
-                }
-            }
+            Ok((clip, text)) => self.keep_copy(clip, text, (on_cue_line, cut)),
             Err(why) => self.say(MessageKind::Problem, format!("Not copied. {why}.")),
         }
     }
 
-    fn paste_notes(&mut self) {
-        let clip: NoteClip = match self.clip.clone() {
-            Some(Clip::Notes(clip)) => clip,
-            Some(Clip::CueBars(_)) => {
-                self.say(
-                    MessageKind::Problem,
-                    String::from("The copy is bars of a cue line. Paste them on a cue line."),
-                );
-                return;
-            }
-            None => {
-                self.say(
-                    MessageKind::Problem,
-                    String::from("Nothing is copied. Select notes and press Ctrl+C first."),
-                );
-                return;
-            }
+    /// Keeps what Ctrl+C or Ctrl+X copied, as notes or as cues, and with
+    /// `cut` removes it from the line.
+    fn keep_copy(&mut self, clip: NoteClip, text: String, (on_cue_line, cut): (bool, bool)) {
+        let elements: &str = if on_cue_line {
+            "cues and rests"
+        } else {
+            "notes"
         };
+        let what: String = if clip.whole_bars {
+            format!("{} bars copied", clip.bars.len())
+        } else {
+            format!(
+                "{} {elements} copied",
+                clip.bars.first().map_or(0, Vec::len)
+            )
+        };
+        self.clip = Some(if on_cue_line {
+            Clip::Cues(clip)
+        } else {
+            Clip::Notes(clip)
+        });
+        self.clipboard_text = Some(text);
+        if cut {
+            // Cut removes, as Delete does (EFS-5.15): the notes after move
+            // earlier.
+            self.edit_notes("Selected notes cut", |_, work, range| {
+                crate::note_edits::delete(work, range, false).map(NoteRange::one)
+            });
+        } else {
+            self.say(MessageKind::Done, format!("{what}."));
+        }
+    }
+
+    /// The copy, when it can be pasted on the selected line: notes on a
+    /// line of notes, cues on a cue line, and notes on a cue line as their
+    /// rhythm (true). Otherwise says why, and `None`.
+    fn clip_for_selected_line(&mut self) -> Option<(NoteClip, bool)> {
+        let on_cue_line: bool = self.selected_cue_line().is_some();
+        let why: &str = match (self.clip.clone(), on_cue_line) {
+            (Some(Clip::Notes(clip)), false) | (Some(Clip::Cues(clip)), true) => {
+                return Some((clip, false));
+            }
+            (Some(Clip::Notes(clip)), true) => return Some((clip, true)),
+            (Some(Clip::Cues(_)), false) => "The copy is cues. Paste them on a cue line.",
+            (None, _) => "Nothing is copied. Select notes and press Ctrl+C first.",
+        };
+        self.say(MessageKind::Problem, String::from(why));
+        None
+    }
+
+    fn paste_notes(&mut self) {
+        let Some((mut clip, rhythm_only)) = self.clip_for_selected_line() else {
+            return;
+        };
+        // Notes pasted on a cue line give it their rhythm, element by
+        // element, so their functions are not written as functions there.
+        if rhythm_only {
+            clip.tokens = None;
+        }
         let holds_function: bool = clip.tokens.as_ref().is_some_and(|bars| {
             bars.iter()
                 .flatten()
@@ -602,75 +621,91 @@ impl Session {
             return;
         }
         let whole_bars: bool = clip.whole_bars;
-        self.edit_notes(
-            if whole_bars {
-                "Copied bars pasted"
+        let what: &str = match (rhythm_only, whole_bars) {
+            (true, true) => "The copied bars' rhythm pasted as cues",
+            (true, false) => "The copied notes' rhythm pasted as cues after the selected element",
+            (false, true) => "Copied bars pasted",
+            (false, false) => "Copied notes pasted after the selected note",
+        };
+        self.edit_notes(what, |target, work, range| {
+            // On a cue line each copied note is a cue: the first in the bars
+            // it goes to, or the one R would place there.
+            let rhythm_cue: Option<PlacedCue> = if rhythm_only {
+                let first_bar: usize = work
+                    .locate(range.first)
+                    .map_or(0, |(bar_index, _)| bar_index);
+                Some(cue_for_rhythm(
+                    target.song.cue_definitions(),
+                    work,
+                    first_bar..first_bar + clip.bars.len(),
+                )?)
             } else {
-                "Copied notes pasted after the selected note"
-            },
-            |target, work, range| {
-                let bars: Vec<Vec<WrittenElement>> = clip
-                    .bars
-                    .iter()
-                    .enumerate()
-                    .map(|(offset, bar)| {
-                        bar.iter()
-                            .map(|element| pasted(target, &clip, element, offset))
-                            .collect::<Result<Vec<WrittenElement>, String>>()
-                    })
-                    .collect::<Result<_, String>>()?;
-                let as_new = |elements: Vec<WrittenElement>| -> Vec<WorkElement> {
-                    elements
-                        .into_iter()
-                        .map(|written| WorkElement {
-                            written,
-                            origin: None,
+                None
+            };
+            let bars: Vec<Vec<WrittenElement>> = clip
+                .bars
+                .iter()
+                .enumerate()
+                .map(|(offset, bar)| {
+                    bar.iter()
+                        .map(|element| match &rhythm_cue {
+                            Some(cue) => Ok(as_cue(element, cue)),
+                            None => pasted(target, &clip, element, offset),
                         })
-                        .collect()
-                };
-                if whole_bars {
-                    let (first_bar, _) = work
-                        .locate(range.first)
-                        .ok_or_else(|| String::from("no bar is selected"))?;
-                    if first_bar + bars.len() > work.bars.len() {
+                        .collect::<Result<Vec<WrittenElement>, String>>()
+                })
+                .collect::<Result<_, String>>()?;
+            let as_new = |elements: Vec<WrittenElement>| -> Vec<WorkElement> {
+                elements
+                    .into_iter()
+                    .map(|written| WorkElement {
+                        written,
+                        origin: None,
+                    })
+                    .collect()
+            };
+            if whole_bars {
+                let (first_bar, _) = work
+                    .locate(range.first)
+                    .ok_or_else(|| String::from("no bar is selected"))?;
+                if first_bar + bars.len() > work.bars.len() {
+                    return Err(format!(
+                        "{} bars do not fit from bar {} to the section's end",
+                        bars.len(),
+                        first_bar + 1
+                    ));
+                }
+                for (offset, bar) in bars.into_iter().enumerate() {
+                    let bar_index: usize = first_bar + offset;
+                    let ticks: u64 = bar.iter().map(|element| element.length_ticks).sum();
+                    if ticks != work.bar_lengths_ticks[bar_index] {
                         return Err(format!(
-                            "{} bars do not fit from bar {} to the section's end",
-                            bars.len(),
-                            first_bar + 1
+                            "the copied bars are of another meter than bar {}",
+                            bar_index + 1
                         ));
                     }
-                    for (offset, bar) in bars.into_iter().enumerate() {
-                        let bar_index: usize = first_bar + offset;
-                        let ticks: u64 = bar.iter().map(|element| element.length_ticks).sum();
-                        if ticks != work.bar_lengths_ticks[bar_index] {
-                            return Err(format!(
-                                "the copied bars are of another meter than bar {}",
-                                bar_index + 1
-                            ));
-                        }
-                        work.bars[bar_index] = as_new(bar);
-                    }
-                    clear_broken_ties(work);
-                    let first: usize = work.index_of(first_bar, 0);
-                    Ok(NoteRange::one(first))
-                } else {
-                    let (bar_index, place) = work
-                        .locate(range.last)
-                        .ok_or_else(|| String::from("no note is selected"))?;
-                    let notes: Vec<WorkElement> = as_new(bars.into_iter().flatten().collect());
-                    let count: usize = notes.len();
-                    let after: usize = place + 1;
-                    work.bars[bar_index].splice(after..after, notes);
-                    fit_bar(work, bar_index, Some(place + count))?;
-                    clear_broken_ties(work);
-                    let first: usize = work.index_of(bar_index, place + 1);
-                    Ok(NoteRange {
-                        first,
-                        last: first + count - 1,
-                    })
+                    work.bars[bar_index] = as_new(bar);
                 }
-            },
-        );
+                clear_broken_ties(work);
+                let first: usize = work.index_of(first_bar, 0);
+                Ok(NoteRange::one(first))
+            } else {
+                let (bar_index, place) = work
+                    .locate(range.last)
+                    .ok_or_else(|| String::from("no note is selected"))?;
+                let notes: Vec<WorkElement> = as_new(bars.into_iter().flatten().collect());
+                let count: usize = notes.len();
+                let after: usize = place + 1;
+                work.bars[bar_index].splice(after..after, notes);
+                fit_bar(work, bar_index, Some(place + count))?;
+                clear_broken_ties(work);
+                let first: usize = work.index_of(bar_index, place + 1);
+                Ok(NoteRange {
+                    first,
+                    last: first + count - 1,
+                })
+            }
+        });
     }
 
     /// Ctrl+V of a copy that holds a function: written as text, each
@@ -702,7 +737,7 @@ impl Session {
         let anchor_first: usize = self
             .whole_functions(NoteRange::one(range.last))
             .map_or(range.last, |anchor: NoteRange| anchor.first);
-        let result: Result<String, String> = self.with_target(|target| {
+        let result: Result<String, String> = self.with_line_target(|target| {
             let tokens: &Vec<Vec<CopiedToken>> = clip
                 .tokens
                 .as_ref()
@@ -739,15 +774,19 @@ impl Session {
                         ));
                     }
                 }
-                let written =
-                    line_source(target.source, target.section.name(), target.track.name())
-                        .ok_or_else(|| {
-                            format!(
-                                "\"{}\" has no line in \"{}\"",
-                                target.track.name(),
-                                target.section.name()
-                            )
-                        })?;
+                let written = crate::line_edit::line_source_of_role(
+                    target.source,
+                    target.section.name(),
+                    target.track.name(),
+                    target.role,
+                )
+                .ok_or_else(|| {
+                    format!(
+                        "\"{}\" has no line in \"{}\"",
+                        target.track.name(),
+                        target.section.name()
+                    )
+                })?;
                 return crate::section_lines::set_bars_text(
                     target.text,
                     written,
@@ -778,103 +817,6 @@ impl Session {
         }
     }
 
-    /// Ctrl+C or Ctrl+X on a cue line: the selected bars copied as written.
-    /// Cut then writes each of them as rests, since a bar is not removed from
-    /// one line alone.
-    pub(super) fn copy_cue_bars(&mut self, line: &CueLine, cut: bool) {
-        let first: usize = self.selection.first_bar;
-        let last: usize = self.selection.last_bar.max(first);
-        let copied: Result<Vec<String>, String> =
-            self.section_cue_bars(line).and_then(|bars: Vec<String>| {
-                bars.get(first..=last)
-                    .map(<[String]>::to_vec)
-                    .ok_or_else(|| {
-                        format!("bars {} to {} are not in the section", first + 1, last + 1)
-                    })
-            });
-        let bars: Vec<String> = match copied {
-            Ok(bars) => bars,
-            Err(why) => {
-                self.say(MessageKind::Problem, format!("Not copied. {why}."));
-                return;
-            }
-        };
-        let count: usize = bars.len();
-        self.clipboard_text = Some(bars.join(" | "));
-        self.clip = Some(Clip::CueBars(bars));
-        let what: String = format!("{count} bars of the {} copied", line.label());
-        if !cut {
-            self.say(MessageKind::Done, format!("{what}."));
-            return;
-        }
-        let rests: Result<Vec<String>, String> = self
-            .selected_section()
-            .ok_or_else(|| String::from("no section is selected"))
-            .and_then(|section| {
-                (first..=last)
-                    .map(|played: usize| rest_bar_text(section.bar_meters().meter_of_bar(played)))
-                    .collect()
-            });
-        let result: Result<String, String> = rests.and_then(|rests: Vec<String>| {
-            let section_name: String = self
-                .shown_section_name()
-                .ok_or_else(|| String::from("no section is selected"))?;
-            set_cue_bars(
-                self.document.text(),
-                self.document.source(),
-                (&section_name, line, first),
-                &rests,
-            )
-        });
-        let what: String = format!("{count} bars of the {} cut", line.label());
-        match result {
-            Ok(text) => self.take(text, &what),
-            Err(why) => self.say(MessageKind::Problem, format!("{what}: not done. {why}.")),
-        }
-    }
-
-    /// Ctrl+V on a cue line: copied cue bars replace as many bars from the
-    /// first selected bar on.
-    pub(super) fn paste_cue_bars(&mut self, line: &CueLine) {
-        let bars: Vec<String> = match self.clip.clone() {
-            Some(Clip::CueBars(bars)) => bars,
-            Some(Clip::Notes(_)) => {
-                self.say(
-                    MessageKind::Problem,
-                    String::from(
-                        "The copy is notes. Copy bars of a cue line first, or paste on a line of \
-                         notes.",
-                    ),
-                );
-                return;
-            }
-            None => {
-                self.say(
-                    MessageKind::Problem,
-                    String::from("Nothing is copied. Select bars and press Ctrl+C first."),
-                );
-                return;
-            }
-        };
-        let first: usize = self.selection.first_bar;
-        let what: String = format!("{} copied bars pasted on the {}", bars.len(), line.label());
-        let result: Result<String, String> = self
-            .shown_section_name()
-            .ok_or_else(|| String::from("no section is selected"))
-            .and_then(|section_name: String| {
-                set_cue_bars(
-                    self.document.text(),
-                    self.document.source(),
-                    (&section_name, line, first),
-                    &bars,
-                )
-            });
-        match result {
-            Ok(text) => self.take(text, &what),
-            Err(why) => self.say(MessageKind::Problem, format!("{what}: not done. {why}.")),
-        }
-    }
-
     // ---- Octave annotation and functions --------------------------------
 
     fn octave_annotation(&mut self) {
@@ -898,9 +840,9 @@ impl Session {
     /// into: a function is deleted whole, as a note is (EFS-5.15),
     /// and is never taken apart into plain notes.
     pub(super) fn whole_functions(&self, range: NoteRange) -> Result<NoteRange, String> {
-        self.with_target(|target| {
+        self.with_line_target(|target| {
             let Some(line) =
-                crate::session_music::line_of(target.section, target.track.name(), FIRST_LAYER)
+                crate::session_music::line_of(target.section, target.track.name(), target.role)
             else {
                 return Ok(range);
             };
@@ -1005,6 +947,22 @@ struct CopiedText {
     tokens: Option<Vec<Vec<CopiedToken>>>,
 }
 
+/// A copied note pasted on a cue line: a cue of its length, `cue`; a rest
+/// stays a rest. A cue carries no marks and is not tied.
+fn as_cue(element: &WrittenElement, cue: &PlacedCue) -> WrittenElement {
+    WrittenElement {
+        sound: if element.sound == WrittenSound::Rest {
+            WrittenSound::Rest
+        } else {
+            WrittenSound::Plays(ElementContents::Cue(cue.clone()))
+        },
+        length_ticks: element.length_ticks,
+        marks: vocabulary::rhythm_pattern::ElementMarks::NONE,
+        tied_to_next: false,
+        octave_shift_octaves: 0,
+    }
+}
+
 /// What a copied element plays in the target line (EFS-5.15): pitched
 /// notes keep their scale steps and octaves from the new section's tonic,
 /// each tonic placed by its line's clef; between a pitched and a `midi_note` line notes keep the pitches they
@@ -1017,7 +975,8 @@ fn pasted(
     bar_offset: usize,
 ) -> Result<WrittenElement, String> {
     let mut written: WrittenElement = element.clone();
-    if written.sound == WrittenSound::Rest {
+    // A cue is pasted as copied: it has no pitch to move.
+    if written.sound == WrittenSound::Rest || target.on_cue_line() {
         return Ok(written);
     }
     if is_sampled(target.section, target.track.name()) {

@@ -1,12 +1,13 @@
-# Read by crates/composer (session/cue_dialog_tests.rs, the tests of the cue dialog: Enter on a cue line's bar in F3).
-# One section of four written bars: bar 1 holds Organ and Start, bar 2 rests, bar 3 is inside repeat signs (played twice) and rests, bar 4 rests.
+# Read by crates/composer (session/cue_dialog_tests.rs, the tests of the Cue Apply Dialog: * or Enter on a cue line's element in F3, and * on a note).
+# One section of four written bars: SQ-1 plays quarter notes in bar 2; its cue line holds LPF 30 and start in bar 1, and rests elsewhere; bar 3 is inside repeat signs (played twice). Keys has no cue line. LVL has a default value and delay; LPF and program have none.
 song "Cue dialog"
 chord_numeral_standard key_dependent
 
 cue_definitions
-  cue "Start"  start
-  cue "Organ"  program 3
-  cue "LPF"    cc 74
+  cue "start"    start    symbol "fad-play"
+  cue "program"  program  symbol "fad-preset-a"
+  cue "LPF"      cc 74    symbol "fad-filter-lowpass"
+  cue "LVL"      cc 7 value 100  delay_cue 20 ms  symbol "fad-speaker"
 
 track "Clock"
   type clock_and_transport
@@ -17,13 +18,16 @@ track "Keys"
   clef treble
   lead
 
-track "SQ-1 cues"
-  type cue_control
+track "SQ-1"
+  type mono_voice
+  notes midi_note
+  clef treble
 
 section "Verse"  key C major
   meter 4/4
-  line "SQ-1 cues"  | "Organ":h "Start":h | r:w |% r:w %| r:w |
-  line "Keys"  | I:w | V:w |% I:w %| I:w |
+  line "Keys"  | I:w | V:w |% I:w %| I:q I:q I:h |
+  line "SQ-1"  | C4:w | C4:q C4:q C4:h |% C4:w %| C4:w |
+  line "SQ-1"  cue_line  | "LPF" 30:h "start":h | r:w |% r:w %| r:w |
 
 song_composition
   key C major  meter 4/4  tempo 100 beats/min

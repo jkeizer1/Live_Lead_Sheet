@@ -1,5 +1,7 @@
 # Live Lead Sheet — Song Notation
 
+Revision 62 — 23 Dec 2026 (section 5, cue definitions: a `hint` of at most 20 characters and a `cue_notes` block per cue; the example cue is ArpDiv)
+
 Revision 61 — 23 Dec 2026 (cues as in `Cue_Spec.md`: cue lines of a voice track, `cue_line n`; `cue_definitions` with the four fixed names and named `cc` cues; `cue_control` and studio `destination` blocks refused; a voice track's `delay_trigger` applies to its cue lines; Q44 closed; Q19 notes "1st repeat only")
 
 Revision 60 — 22 Dec 2026 (`notes midi_note`: never transposed is the one difference from `notes pitched`; a chord the editor puts on such a track is written as its notes; such a track may be sampled)
@@ -1194,13 +1196,23 @@ cue_definitions
   cue "LPF"       cc 74                                symbol "fad-filter-lowpass"
   cue "LPF open"  cc 74 value 100                      symbol "fad-filter-lowpass"
   cue "ArpType"   cc 49                                symbol "fad-arpupdown"
-  cue "AroDiv"    cc 50 value 82   delay_cue 20 ms     symbol "fad-arpplayorder"
+  cue "ArpDiv"    cc 50 value 82   delay_cue 20 ms     symbol "fad-arpplayorder"  hint "Arp division"
+
+cue_notes "ArpDiv"
+  The Korg Volca FM arpeggiator division is controlled via MIDI CC 50,
+  the 0–127 range divided into 11 rhythmic subdivisions:
+
+  Division    Decimal CC Range
+  1/12        0 – 11
+  1/8         12 – 23
+  ...
+cue_notes_close
 
 section "Verse"
   key C major  meter 4/4
   line "VolcaFM"               | C4:q E4:q G4:q E4:q |
   line "VolcaFM"  cue_line     | "ArpType" 40:q r:q "ArpType" 0:q r:q |
-  line "VolcaFM"  cue_line 2   | "AroDiv"(delay_cue:20ms) 82:q r:h. |
+  line "VolcaFM"  cue_line 2   | "ArpDiv"(delay_cue:20ms) 82:q r:h. |
 ```
 
 On beat 1, cue line 1 sends CC 49 value 40 and cue line 2 sends CC 50
@@ -1237,6 +1249,15 @@ value 82, both on the Volca FM's channel. The CC 50 message is sent
 - Numbers are whole numbers. A controller value or program number is 0 to
   127; a value out of range is refused with a message naming the value
   and its range. There are no note cues: notes are played by voice tracks.
+- **Hint:** a definition may end with a short hint in quotes, at most 20
+  characters (`hint "Arp division"`). A longer hint is refused.
+- **Notes:** a definition may have notes, any text over as many lines as
+  needed, in a `cue_notes "<name>"` block that ends with
+  `cue_notes_close`. The blocks come after `cue_definitions`, at most one
+  per cue, and each names a defined cue. The block's lines are kept as
+  written, less their common indent; nothing inside is read as notation,
+  so `#`, `|` and `---` there are text, not a comment or a barline. A
+  block with no `cue_notes_close` is refused.
 
 **Cue lines**
 
@@ -1261,7 +1282,7 @@ value 82, both on the Volca FM's channel. The CC 50 message is sent
 **An element on a cue line** is the cue's name in quotes, then
 optionally its options in parentheses, then optionally a value or a
 function, then a colon and a length (`"LPF open":q`, `"LPF" 30:q`,
-`"AroDiv"(delay_cue:20ms) 82:q`). A rest is `r` with its length. A cue is
+`"ArpDiv"(delay_cue:20ms) 82:q`). A rest is `r` with its length. A cue is
 sent at the start of its element, plus its delay.
 
 - **Options** follow the name directly and share one pair of parentheses

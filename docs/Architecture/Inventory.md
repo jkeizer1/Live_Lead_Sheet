@@ -1,5 +1,11 @@
 # Inventory — F3 marks to-do list
 
+**Revision 22 — 23 Dec 2026** (Item 22: the other F3 dialogs follow EFS-5.18, added)
+
+**Revision 21 — 23 Dec 2026** (Item 21: a hidden line takes no edits, added)
+
+**Revision 20 — 23 Dec 2026** (Item 20: deleting a track still in use, added)
+
 **Revision 19 — 20 Dec 2026** (Item 10: edits heard while playing, done)
 
 **Revision 18 — 20 Dec 2026** (Item 9: live muting, deferred)
@@ -53,6 +59,20 @@
 - [defer until I can reproduce it reliably ] **Item 16** S1Arp section, bar two. The first note is not always played by the Volca FM.
     - It is unclear if this is the Volca FM or whether something like the cues on beat 1 are interfering with note - ons.
     - Needs triage to find cause
+- [ ] **Item 20** Deleting a track that a section still uses (F6, Shift+Delete)
+    - Today the delete is refused: "Remove the song's use of the track, then retry".
+    - Q13 in `Cue_Spec.md` (closed 23 Dec 2026): deleting something in use warns that uses exist, then deletes them on confirmation, with no list of each use.
+    - To decide: whether the track delete follows Q13, so that on confirmation the track goes with its lines in every section.
+    - Raised 23 Dec 2026, kept apart from the cue work.
+- [ ] **Item 21** A hidden line (H in F3) takes no edits
+    - Today the edit keys still change a hidden line: notes on a hidden notes line, and R, E, Ctrl+X or Ctrl+V on a hidden cue line. The musician cannot see what changes.
+    - To do: refuse every edit on a hidden line, with a message that says to press H to show it first. Selecting it with ↑ or ↓, H, Alt+Home and moving it with Alt+↑ or Alt+↓ still work.
+    - EFS-1.5 (hiding a line) does not say this yet; carry it into the EFS when it is built.
+    - Raised 23 Dec 2026.
+- [ ] **Item 22** F3's other dialogs follow EFS-5.18 (only the item under the cursor is filled)
+    - The tempo mark (B T), section tempo (T), dynamics (B Y) and meter (B M) dialogs always fill their first button (Accept), through `draw_hint_and_buttons` in `crates/render/src/screen_form.rs`. Their choice chips may keep the chosen choice filled too; not yet checked.
+    - The Cue Apply Dialog already follows EFS-5.18 (`draw_button_row` in `screen_cue_dialog.rs`).
+    - Raised 23 Dec 2026.
 
 
 ## Done

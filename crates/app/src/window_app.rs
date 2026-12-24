@@ -10,7 +10,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use composer::message_log::{LoggedMessage, MessageList, MessageLog, SaidMessage, TimeOfDay};
 use composer::repair::{Problem, RepairTarget};
-use composer::session::{Command, MessageKind};
+use composer::session::{Command, MessageKind, Mode, SelectedLine};
 use composer::shell::{Confirmation, MenuCommand, Pending, Shell, ShellKey, ShellRequest};
 use render::canvas::{Frame, HitTarget, MessageSource};
 use render::glyph_atlas::GlyphAtlas;
@@ -177,6 +177,42 @@ impl WindowApp {
         open_window.log_repair_problems();
         Ok(open_window)
     }
+}
+
+/// A click on a line's name or a cue line's element: the command that
+/// selects it. In the Section Editor a click on a line's name selects the
+/// line itself (EFS-5.14); elsewhere a track's name selects the track.
+/// `None` for any other target.
+fn line_click_command(target: HitTarget, mode: Mode) -> Option<Command> {
+    Some(match target {
+        HitTarget::Track(track) if mode == Mode::SectionEditor => Command::SelectLine {
+            track,
+            line: SelectedLine::Notes,
+        },
+        HitTarget::Track(track) => Command::SelectTrack(track),
+        HitTarget::CueLineName { track, place } => Command::SelectLine {
+            track,
+            line: SelectedLine::Cue(place),
+        },
+        HitTarget::DynamicsName(track) => Command::SelectLine {
+            track,
+            line: SelectedLine::Dynamics,
+        },
+        HitTarget::CueElement {
+            entry,
+            bar,
+            track,
+            place,
+            element,
+        } => Command::SelectCueElement {
+            entry,
+            bar,
+            track,
+            place,
+            element,
+        },
+        _ => return None,
+    })
 }
 
 fn window_title(song_path: Option<&PathBuf>) -> String {
@@ -441,6 +477,15 @@ impl OpenWindow {
             }
             Action::OpenSongSettings => {
                 self.open_song_settings();
+                false
+            }
+            Action::PasteText => {
+                if let Some(workspace) = self.workspace.as_mut() {
+                    match crate::clipboard::paste() {
+                        Ok(text) => workspace.session.type_text(&text),
+                        Err(problem) => workspace.session.say(MessageKind::Problem, problem),
+                    }
+                }
                 false
             }
         }
@@ -1019,11 +1064,20 @@ impl OpenWindow {
         let Some(workspace) = self.workspace.as_mut() else {
             return false;
         };
+        if let Some(command) = line_click_command(target, workspace.session.mode) {
+            workspace.handle(command);
+            return false;
+        }
         let command: Command = match target {
+            // Taken above, here or by `line_click_command`.
             HitTarget::Shell(_)
             | HitTarget::Repair(_)
             | HitTarget::CopyMessage(_)
-            | HitTarget::MessageRow(_) => return false,
+            | HitTarget::MessageRow(_)
+            | HitTarget::Track(_)
+            | HitTarget::CueLineName { .. }
+            | HitTarget::DynamicsName(_)
+            | HitTarget::CueElement { .. } => return false,
             HitTarget::Arrange(target) => Command::ArrangeClick { target, double },
             HitTarget::Mode(mode) => Command::SetMode(mode),
             HitTarget::LibraryTab(tab) => Command::SetTab(tab),
@@ -1034,7 +1088,6 @@ impl OpenWindow {
             HitTarget::Meter(row) => Command::MeterClick(row),
             HitTarget::Cue(target) => Command::CueClick(target),
             HitTarget::Bar { entry, bar } => Command::SelectBar { entry, bar },
-            HitTarget::Track(track) => Command::SelectTrack(track),
             HitTarget::Element {
                 entry,
                 bar,

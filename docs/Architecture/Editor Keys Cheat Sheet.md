@@ -1,4 +1,32 @@
 # Live Lead Sheet — Editor Keys
+Revision 69 — 23 Dec 2026 (F3: notes copied onto a cue line give it their rhythm, as cues)
+
+Revision 68 — 23 Dec 2026 (F3: a note made shorter is followed by a rest; the notes after keep their places)
+
+Revision 67 — 23 Dec 2026 (F3: a library rhythm applied with a cue line selected goes to the cue line)
+
+Revision 66 — 23 Dec 2026 (F3, Cue Apply Dialog: Edit and the Delete button act on the chosen cue, marked >)
+
+Revision 65 — 23 Dec 2026 (F3, Cue Definition Dialog: the Hint field, the + and the Notes window; Ctrl+V pastes in F3's dialogs)
+
+Revision 64 — 23 Dec 2026 (F3: ↓ after S returns to the lines, as Enter does; the section settings form is S E)
+
+Revision 63 — 23 Dec 2026 (F3: New or Edit opens the Cue Definition Dialog, with its grid of symbols; > marks the chosen cue)
+
+Revision 62 — 23 Dec 2026 (F3: \* and the Cue Apply Dialog replace the cue dialog of bars)
+
+Revision 61 — 23 Dec 2026 (F3: the note keys compose a cue line's cues and rests; R, E and copy work on the selected cues, not whole bars)
+
+Revision 60 — 23 Dec 2026 (F3: ↑ and ↓ stop on a track's dynamics line, between its notes and its cue lines; H hides it)
+
+Revision 59 — 23 Dec 2026 (F3: H hides or shows the selected line; Alt+Home or a click on a line's name selects the line itself; Alt+↑ or Alt+↓ then move it; ← or → return to the notes)
+
+Revision 58 — 23 Dec 2026 (F3: ↓ from a track's notes reaches its cue lines, drawn below it)
+
+Revision 57 — 23 Dec 2026 (F3: E on a cue line takes cues by their definitions' names only)
+
+Revision 56 — 23 Dec 2026 (F3: Ins inserts the selected voice track's next cue line)
+
 Revision 55 — 22 Dec 2026 (F3: E replaces every selected note; ( trp makes the selected time a triplet, ( replaces a function, ( remove; a function is copied whole; Ctrl+C, Ctrl+X and Ctrl+V on a cue line; R on a MIDI note track takes the lead's chord, as on a pitched track)
 
 Revision 54 — 20 Dec 2026 (M mutes a line in F3, for playback, at once while playing; M no longer leaves an entry out)
@@ -301,7 +329,7 @@ Either may be left empty, not both. Nothing is written until Accept.
 | Delete | D or Delete | The notes after move earlier; a whole function goes. On rests after the last note, the rest of the bar is written again on the beat |
 | Delete, then select the note before | Backspace | |
 | **Lengths** | | |
-| Whole, half, quarter, eighth, sixteenth, thirty-second note | 1 2 4 8 6 3 | `.` adds a dot |
+| Whole, half, quarter, eighth, sixteenth, thirty-second note | 1 2 4 8 6 3 | `.` adds a dot. A shorter note is followed by a rest for the time it gave up, so the notes after keep their places; a longer one takes its time from the rests at the bar's end |
 | Dots: none, one, two, three | . | |
 | Half or twice as long | − or = | |
 | **Pitch** | | |
@@ -344,8 +372,9 @@ Either may be left empty, not both. Nothing is written until Accept.
 | Section key | K | F1's key grid, on the section's key: ← → a fifth, ↑ ↓ major or minor; Enter or a click writes it, the notes and chord numerals moving with it; Esc drops it. F3 comes back when it closes |
 | Section key a fifth up | F | Shift: down |
 | Section tempo | T | The section tempo dialog, below |
-| Section settings form | S Enter | Opens F1's form; F3 comes back when it closes |
+| Section settings form | S E | Opens F1's form; F3 comes back when it closes |
 | Previous or next section | S ← or S → | As Ctrl+← or → in the other modes; may be pressed again (S → →) |
+| Back to the lines after S | Enter or ↓ | |
 | See the section as composed | A click on `Section Key: …` | Its own key, its notes as written, marked `(as composed)` |
 | See an entry that plays the section in another key | A click on a `Transposition: …` line | Shows the first entry that plays the section in that key |
 | Edit where the entry plays the section in the other mode (a `Transposition:` line) | Any edit or copy key | Refused: that view is for looking and listening. To edit, click `Section Key`, or select the section in F1's sections list |
@@ -354,11 +383,93 @@ Either may be left empty, not both. Nothing is written until Accept.
 | Undo the changes to the bar | U | When leaving the bar |
 | Keep editing | Esc | When leaving the bar |
 | **Lines** | | |
-| Insert a cue line in the section | Ins | |
-| Select a cue line | ↑ from the top voice track | |
-| Change a cue bar's first rest to a cue, or its cue to a rest | R on the cue line | The cue is the track's first |
-| Type a cue bar | E on the cue line | e.g. `"cc 74 value 64":q r:h.`; a cue named by its message is declared on the track |
-| Copy, cut or paste cue bars | Ctrl+C, Ctrl+X or Ctrl+V on the cue line | Paste replaces as many bars from the selected bar on; cut leaves rests |
+| Insert the next cue line of the selected voice track | Ins | Goes under the track's last cue line |
+| Select a dynamics line or a cue line | ↓ from its track's notes, or a click on a cue | Below each track's notes: its dynamics line, then its cue lines. ↑ and ↓ keep the beat. Note keys are refused on the dynamics line; B Y changes it |
+| Compose a cue line | The note keys, on the cue line | ← →, lengths, `.`, D, Ctrl+C, Ctrl+X, Ctrl+V and ( work on its cues and rests as on notes. Keys that change pitches or marks are refused |
+| A library rhythm on the selected bars of a cue line | Tab, a rhythm, Enter, with the cue line selected | Each note of the rhythm is a cue: the first in those bars, or the one R would place. A progression is refused there |
+| A voice line's rhythm on a cue line | Ctrl+C on the notes, Ctrl+V on the cue line | As for a library rhythm: each copied note is a cue, each rest a rest |
+| Change a rest to a cue, or a cue to a rest | R on the cue line | The cue is the nearest one before it on the line, or the song's first definition |
+| Type cues over the selected ones | E on the cue line | e.g. `"LPF" 64:q r:h.`; each cue by its definition's name |
+| Apply a cue to the selected cue or rest | \* or Enter on the cue line | The Cue Apply Dialog, below |
+| Go to the cue line at the selected note | \* on a note | The track's first cue line; a rest across the note is split to the note's beat and length, and selected |
+| Place a cue at a note of a track with no cue line | \* on the note | The Cue Apply Dialog; Apply makes the track's cue line 1 |
+| Hide the selected line, or show it again | H | A notes line, a dynamics line or a cue line; a dashed row stands in its place. Not saved; it still plays |
+| Select the line itself, not a note | Alt+Home, or a click on the line's name | On a notes line, the track |
+| Move the selected line up or down | Alt+↑ or Alt+↓ | After Alt+Home. A track among the tracks; a cue line among its track's cue lines. A dynamics line moves with its track |
+| Back to the notes | ← or → | After Alt+Home |
+
+### Key \*: the Cue Apply Dialog
+
+```
+┌ Cue Definitions ─────────────────┬── Cue applied on "SQ-1" ────────┐
+│   start     ▷                    │ Placement                       │
+│   program   A                    │    cue line 1, bar 1            │
+│ > LPF       ⌝   cc 74            │    beat 1, a half note          │
+│   LVL       ▯   cc 7 100         │ LPF                             │
+│                                  │    Value      [ 30 ]            │
+│                                  │    Cue delay  [ 0 ] ms          │
+│                                  │ Writes   "LPF" 30:h             │
+│ [New]  [Edit]  [Delete]          │ [Apply]  [Cancel]               │
+└──────────────────────────────────┴─────────────────────────────────┘
+```
+
+It opens on the selected element. A cue starts chosen with its values; a
+rest starts with the cue R would place. The line sets the place and
+length. > marks the cue chosen for the right panel; the filled box is
+where the cursor is.
+
+| Task | Keys | Result |
+|---|---|---|
+| Move to the other panel | Tab | In the left panel the cursor starts on the chosen cue |
+| Move the cursor in the list | ↑ ↓ | ↓ past the last cue reaches New |
+| Choose the cue under the cursor | Enter, or a second click on it | > moves to it; its value and delay fill the right panel |
+| Move between the fields and buttons | ↑ ↓ on the right | Passes shows only inside repeat signs |
+| Type the value or the delay | Digits, Backspace, Delete | A value or delay equal to the definition's is not written |
+| Every pass or 1st repeat only | ← → on Passes | |
+| Write the cue and close | Enter on a field or on Apply | U undoes it |
+| Make a new cue, or change the chosen one (>) | New or Edit | The Cue Definition Dialog, below |
+| Delete a cue | Delete on the list (the cue under the cursor), or the Delete button (the chosen one) | The first press asks and says where it is placed; the second deletes it and makes its uses rests. The four fixed names cannot be deleted |
+| Close without writing | Esc, or Cancel | |
+
+### New or Edit: the Cue Definition Dialog
+
+```
+ New cue
+   Name            [ Res              ]
+   CC number       [ 71 ]
+   Default value   [    ]  none
+   Default delay   [ 0  ]  ms
+   Symbol          [ fad-filter-rez-lowpass ]  ⌝
+   Hint            [ Resonance          ]  [+]  notes: 3 lines
+   [Update]  [Cancel]
+```
+
+It shows only the fields of its cue: a named cc cue its name, CC number,
+default value, default delay and symbol; start, stop and continue their
+symbol and default delay; program its symbol, default program number and
+default delay. Every cue has a hint and notes. A fixed name has no Name
+field.
+
+| Task | Keys | Result |
+|---|---|---|
+| Move between the fields and buttons | ↑ ↓ | |
+| Type a name or a number | Letters, digits, Backspace, Delete | |
+| Choose the symbol | Enter on Symbol, or a click on it | The grid of symbols: arrows move, Enter or a click picks one, Esc closes the grid |
+| Type or paste the hint | Letters, or Ctrl+V, on Hint | At most 20 characters; the rest of a paste is cut |
+| Open the cue's notes | Enter on +, or a click on it | The Notes window, below |
+| Write the definition | Enter on Update | Writes the notes too. A renamed cue is renamed where it is placed. Refused, with the reason: a name in use, a message for a name, no symbol |
+| Close without writing | Esc, or Cancel | |
+
+**The Notes window** holds the cue's notes, any number of lines.
+
+| Task | Keys | Result |
+|---|---|---|
+| Type, or paste from the clipboard | Letters, or Ctrl+V | A paste of several lines keeps its lines |
+| A new line | Enter | |
+| Move the cursor | ← → ↑ ↓, Home, End | |
+| Move to Done, Cancel and back to the text | Tab | |
+| Keep the notes | Done | Written with the definition by Update |
+| Drop the change | Esc, or Cancel | |
 
 ### Key B T: the tempo mark dialog
 

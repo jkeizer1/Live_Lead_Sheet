@@ -1,5 +1,15 @@
 # Live Lead Sheet — Experience Functional Specification
 
+Revision 53 — 23 Dec 2026 (EFS-5.15: a shorter note keeps its place, a rest after it; EFS-2.6: a track's notes change between pitched and MIDI notes keeping what its lines play)
+
+Revision 52 — 23 Dec 2026 (EFS-4.2: a cue definition's hint, shown while the cue is selected, and its notes, shown in the cue definition dialog only)
+
+Revision 51 — 23 Dec 2026 (EFS-5.12: a line of only rests takes its section's repeat signs, without a message; Esc writes a cue sent on the 1st repeat only on the first time through, without the option)
+
+Revision 50 — 23 Dec 2026 (EFS-5.18: in a dialog, only the item under the cursor is filled; a chosen value has a quieter mark)
+
+Revision 49 — 23 Dec 2026 (EFS-4.2: a cue is rendered as a standard note with its small cue symbol above it)
+
 Revision 48 — 23 Dec 2026 (cues as in `Cue_Spec.md`: section 4 and EFS-5.7 restated, cue lines of a voice track, no cue control track and no cue destinations, EFS-3.1, EFS-3.8, EFS-6.6; cue lines rendered below their track, EFS-4.2, EFS-5.14; selecting and moving a line or track, EFS-5.14; a cue line takes the keys of any line, with R, E and \*, EFS-5.15; H hides any selected line in place of the pitch staff control, EFS-1.5; no note cues, EFS-3.5, EFS-4.5; M silences only the selected line, EFS-5.16; section 4 renamed "Phrase cues")
 
 Revision 47 — 22 Dec 2026 (EFS-5.15 restated in plain words: E replaces the selected notes, ( trp makes the selected time a triplet, ( replaces a function, ( remove leaves plain notes, a function is copied whole, copy and paste on a cue line; a MIDI note track is edited as a pitched track and only never transposed, EFS-2.6; a triplet rendered with one curve and a 3, and no key signature on a MIDI note track's staff, EFS-1.5)
@@ -254,7 +264,12 @@ on a MIDI note track: a track whose notes are MIDI notes the receiver uses
 (to make a gate, or to select a sample), so they are never transposed. A
 track says whether its notes are pitched or MIDI notes. Never being
 transposed is the only difference: in every other way a MIDI note track is
-composed and edited as a pitched track is (EFS-5.15). A
+composed and edited as a pitched track is (EFS-5.15). A track's notes can
+be changed from one kind to the other at any time, keeping what its lines
+play: MIDI notes made pitched keep their note names, and entries in
+another key then move them; pitched notes made MIDI notes have each chord
+numeral written as the notes it plays in its section's own key, and
+entries in another key then play them unmoved. A
 beat pulse plays its notes on the elements of its rhythm, for clock
 dividers and devices that follow notes better than MIDI clock. The song
 writes the notes and the accents like any voice (`| C4:q> C4:q C4:q C4:q |`), one
@@ -408,12 +423,18 @@ added, and may have several, so that several cues for one device can be
 sent at one instant. `Cue_Spec.md` gives the full specification.
 
 **EFS-4.2** A track's cue lines are rendered below its notes line, under
-its dynamics line, one under another. A cue is rendered as a cue symbol:
-the symbol its definition names, drawn in place of the notehead with the
-stem and flags of its note value. The cue's value (controller value or
-program number) is rendered in small text above the symbol. Cue names are
+its dynamics line, one under another. A cue is rendered as a note in
+standard notation, with the notehead, stem, flags and dots of its note
+value, and above it, drawn small, the cue symbol its definition names. The
+cue's value (controller value or program number) is rendered in small text
+above the symbol. Cue names are
 not rendered as text on the line, and the delay is not rendered. A cue is
-listed in the cues panel (EFS-1.11).
+listed in the cues panel (EFS-1.11). A cue's definition may give a hint of
+at most 20 characters, which says what the cue does or what its values
+mean; while a cue is selected on a cue line, the message line shows its
+name, value and hint. A definition may also keep notes of any length,
+such as a device's table of value ranges, typed or pasted into the cue
+definition dialog and shown only there.
 
 **EFS-4.3** In V1 a cue sends a control change, a program change, or
 Start, Stop or Continue. A control change cue may instead send a ramp: a
@@ -570,7 +591,13 @@ what is composed:
   which time through is playing (`2 of 3`).
 - A section whose lines place their repeat signs differently, so that
   one line repeats bars another line writes out in full, cannot be
-  rendered once as composed. On opening or reloading the song, the
+  rendered once as composed. A line that holds only rests is not such a
+  line: when the lines that play something agree, the line of rests is
+  given their bars and repeat signs, without a message, since its rests
+  sound the same either way. This covers a track added after the section
+  was composed. Writing the signs out instead would take them from every
+  line of the section, the cue lines too, where a cue sent on the 1st
+  repeat only needs them. On opening or reloading the song, the
   message line names each such section. The section editor renders it
   bar by bar as it plays, shows each line's repeat signs in red on that
   line's staff only, and tints red the bars where a line's repeat plays
@@ -580,7 +607,9 @@ what is composed:
   lines whose repeat signs differ. Play is refused, naming the sections,
   until each is settled; stopping always works. Esc in the section editor
   settles the section: in every line that has repeat signs, it replaces
-  the signs with the bars written out, meter and tempo marks included. Nothing that plays changes, every
+  the signs with the bars written out, meter and tempo marks included; a
+  cue sent on the 1st repeat only is written on the first time through,
+  without that option, and a rest on the later ones. Nothing that plays changes, every
   bar on the staff is then a bar of the song file, and editing and
   playing work again. Esc is an ordinary edit: unsaved until Save, and
   undo brings the signs back.
@@ -692,12 +721,16 @@ listed in the Editor Keys Cheat Sheet.
   function, the notes after it move later. The time comes from the rests
   after the bar's last note. Rests between notes are never used, because
   that would change the music.
-- **Freed time goes to the end of the bar.** When a note is deleted or
-  shortened, the notes after it move earlier. Rests fill the end of the
-  bar, written on the beat: after a quarter note on beat 1 of 4/4,
-  `r:q r:h`, not `r:h.`. The next bar does not move. Deleting a rest after
-  the bar's last note writes the rests from that point to the bar's end
-  again, on the beat.
+- **A shorter note keeps its place.** When a note is shortened, a rest
+  follows it for the time it gave up, joined to any rests already after it
+  and written on the beat, so the notes after it keep their places: two
+  half notes in 4/4, the first made a quarter note, give `C:q r:q D:h`.
+- **Freed time from a deletion goes to the end of the bar.** When a note is
+  deleted, the notes after it move earlier. Rests fill the end of the bar,
+  written on the beat: after a quarter note on beat 1 of 4/4, `r:q r:h`,
+  not `r:h.`. The next bar does not move. Deleting a rest after the bar's
+  last note writes the rests from that point to the bar's end again, on
+  the beat.
 - **An over-full bar is held in the editor and not written to the file.**
   When the rests at the end run out, the notes past the bar's end are drawn
   in red, and they can still be selected, shortened, moved or deleted. The
@@ -784,6 +817,10 @@ from its next start, and a note sounding when its pitch changes ends at
 once rather than hang. An edit that adds or removes bars or plays, or
 changes a tempo, is heard from the next Play, and the message line says
 so.
+
+**EFS-5.18 Dialog Box Design Pattern** in a dialog, only the item under
+  the cursor is filled, buttons included.
+  A chosen value is shown by a quieter mark, such as > or an outline.
 
 ## 6. Song file and library files
 

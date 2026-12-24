@@ -6,7 +6,7 @@
 //! Replacing them changes nothing that plays: the song file's reader writes
 //! the signs out the same way when it reads the song.
 
-use song_text::repeat_signs::write_out_repeat_signs;
+use song_text::repeat_signs::{without_first_repeat_only, write_out_repeat_signs};
 
 use crate::composed_bars::BarsAsComposed;
 use crate::line_edit::{PartInText, TextEdit, apply_edits, parts_of};
@@ -138,13 +138,18 @@ fn written_out_parts(text: &str, line: &LineSource) -> Result<Vec<TextEdit>, Str
             offset,
             bars,
         } = part;
-        let written: String = write_out_repeat_signs(&bars).map_err(|message: String| {
-            format!(
-                "the line of \"{}\", text line {}: {message}",
-                line.track_name,
-                text_index + 1
-            )
-        })?;
+        // Written out, a bar plays once: a cue sent on the first repeat only
+        // is sent on the first pass and rests on the later ones, and keeps
+        // no `"1st repeat only"`, which belongs inside repeat signs.
+        let written: String = write_out_repeat_signs(&bars)
+            .map(|written: String| without_first_repeat_only(&written))
+            .map_err(|message: String| {
+                format!(
+                    "the line of \"{}\", text line {}: {message}",
+                    line.track_name,
+                    text_index + 1
+                )
+            })?;
         if written != bars {
             edits.push(TextEdit {
                 text_index,
@@ -230,5 +235,28 @@ mod tests {
             Vec::<String>::new()
         );
         assert_eq!(play_refusal(&after), None);
+    }
+
+    #[test]
+    fn a_cue_sent_on_the_first_repeat_only_survives_the_bars_written_out() {
+        const WITH_CUE: &str = include_str!(
+            "../../../songs_canonical/differing_repeat_signs/differing_repeat_signs_with_cue.song"
+        );
+        let (written, _): (String, Vec<String>) =
+            write_out_section_repeat_signs(WITH_CUE, &SongSource::read(WITH_CUE), "Differ")
+                .unwrap();
+        // Sent on the first pass, a rest on the second, and no "1st repeat
+        // only" left outside repeat signs.
+        assert!(
+            written.contains(
+                "line \"Keys\"  cue_line 1  | r:w | \"start\":w | r:w | r:w | r:w | r:w |"
+            ),
+            "{written}"
+        );
+        assert!(read_song("written", &written).is_ok(), "{written}");
+        // Nothing that plays changes.
+        let before: Timeline = timeline_of(WITH_CUE);
+        let after: Timeline = timeline_of(&written);
+        assert_eq!(bars_of(&before, "Differ"), bars_of(&after, "Differ"));
     }
 }

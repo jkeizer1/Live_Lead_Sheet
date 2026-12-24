@@ -1,16 +1,19 @@
 # Canonical test song (deliberately wrong): crates/song_text/src/song_file.rs, test `start_stop_and_continue_take_no_value`.
-# "Start" is defined as start, and its use writes a value. The loader must refuse it: Start carries no value.
+# The cue "start" is used with a value. The loader must refuse it: Start carries no value.
 song "T"
 chord_numeral_standard key_dependent
 cue_definitions
-  cue "Start" start
+  cue "start" start symbol "fad-play"
 track "Clock"
   type clock_and_transport
-track "Cues"
-  type cue_control
+track "SQ-1"
+  type mono_voice
+  notes midi_note
+  clef treble
+  lead
 section "A"  key C major
   meter 4/4  tempo 120 beats/min
-  line "Cues" | "Start" 30:w |
+  line "SQ-1"  cue_line | "start" 30:w |
 
 song_composition
   key C major  meter 4/4  tempo 100 beats/min

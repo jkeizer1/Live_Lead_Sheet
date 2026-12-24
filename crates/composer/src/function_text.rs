@@ -19,7 +19,7 @@ use crate::line_edit::{
     split_own_text,
 };
 use crate::line_text::{NoteSpelling, WrittenBar, WrittenElement, WrittenSound};
-use crate::session_music::{FIRST_LAYER, SectionPlace, Target, line_of, spelling_for};
+use crate::session_music::{SectionPlace, Target, line_of, spelling_for};
 use crate::song_document::read_song;
 
 /// A function a selection of notes can be wrapped in (Song Notation,
@@ -281,7 +281,7 @@ fn function_of(token_text: &str) -> Option<(FunctionKind, &str)> {
 /// The target's line as read and where it is written.
 fn line_and_places<'a>(target: &Target<'a>) -> Result<(&'a Line, LineInText), String> {
     let section: &Section = target.section;
-    let line: &Line = line_of(section, target.track.name(), FIRST_LAYER).ok_or_else(|| {
+    let line: &Line = line_of(section, target.track.name(), target.role).ok_or_else(|| {
         format!(
             "\"{}\" has no line in \"{}\" yet. Write a note first",
             target.track.name(),
@@ -1081,7 +1081,7 @@ fn check_other_bars(
     let section: &Section = place
         .in_song(&song)
         .ok_or_else(|| String::from("internal error: the section is gone"))?;
-    let line: &Line = line_of(section, target.track.name(), FIRST_LAYER)
+    let line: &Line = line_of(section, target.track.name(), target.role)
         .ok_or_else(|| String::from("internal error: the line is gone"))?;
     let mut expected: Vec<WrittenBar> = bars.to_vec();
     let read: Vec<WrittenBar> = written_bars_of_line(line, section.bar_meters());

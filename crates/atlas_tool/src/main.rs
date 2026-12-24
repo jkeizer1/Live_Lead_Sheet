@@ -9,7 +9,7 @@ use std::process::ExitCode;
 
 use atlas_tool::atlas::{AtlasEntry, PackedAtlas, pack, table_text};
 use atlas_tool::distance_field::{DistanceField, FieldSettings, distance_field};
-use atlas_tool::glyph_list::{AtlasFont, MUSIC_GLYPHS, text_characters};
+use atlas_tool::glyph_list::{AtlasFont, MUSIC_GLYPHS, cue_symbol_glyphs, text_characters};
 use atlas_tool::outline::{FlatOutline, flatten_glyph, glyph_advance_font_units};
 use atlas_tool::pgm::write_pgm;
 use ttf_parser::Face;
@@ -42,8 +42,10 @@ fn run() -> Result<(), String> {
 
     let bravura_bytes: Vec<u8> = read_font(&fonts_folder, AtlasFont::Bravura)?;
     let dejavu_bytes: Vec<u8> = read_font(&fonts_folder, AtlasFont::DejaVuSans)?;
+    let fontaudio_bytes: Vec<u8> = read_font(&fonts_folder, AtlasFont::FontAudio)?;
     let bravura: Face<'_> = parse_font(&bravura_bytes, AtlasFont::Bravura)?;
     let dejavu: Face<'_> = parse_font(&dejavu_bytes, AtlasFont::DejaVuSans)?;
+    let fontaudio: Face<'_> = parse_font(&fontaudio_bytes, AtlasFont::FontAudio)?;
 
     let mut entries: Vec<AtlasEntry> = Vec::new();
     for glyph in MUSIC_GLYPHS {
@@ -56,6 +58,14 @@ fn run() -> Result<(), String> {
     }
     for character in text_characters() {
         entries.push(entry_for(&dejavu, AtlasFont::DejaVuSans, character, "-")?);
+    }
+    for glyph in cue_symbol_glyphs()? {
+        entries.push(entry_for(
+            &fontaudio,
+            AtlasFont::FontAudio,
+            glyph.codepoint,
+            glyph.glyph_name,
+        )?);
     }
 
     let atlas: PackedAtlas = pack(&entries, ATLAS_WIDTH_PIXELS)?;

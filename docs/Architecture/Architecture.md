@@ -1,5 +1,8 @@
 # Live Lead Sheet — Architecture
 
+Revision 31 — 23 Dec 2026
+`xclip` reads the clipboard too, for Ctrl+V in F3's dialogs.
+
 Revision 30 — 23 Dec 2026
 D-10 and D-11 note that cues now follow `Cue_Spec.md`.
 
@@ -218,13 +221,17 @@ is pinned and upgraded only by choice.
 
 **One system tool, not a crate: `xclip`.** `winit` has no clipboard, and
 a clipboard crate would add its X11 dependencies. The program instead
-runs the standard X11 command line tool `xclip -selection clipboard` and
-hands it the text (the app crate's `clipboard` module, the only place that
-does). It is used for one thing: a click on a message copies the whole
-message, so an error can be pasted into a note or a chat. It is a run-time
-need, not a build need: without it everything works, and the click says
-"Cannot copy: xclip is not installed." Wayland would need `wl-copy`
-instead, when Wayland is added.
+runs the standard X11 command line tool `xclip -selection clipboard`,
+handing it the text or reading the text back with `-o` (the app crate's
+`clipboard` module, the only place that does). It copies: a click on a
+message copies the whole message, so an error can be pasted into a note
+or a chat, and copied notes go out as song text. It pastes: Ctrl+V in an
+F3 dialog types the clipboard's text into the field with the cursor, such
+as a device's documentation into a cue's notes. It is a run-time need, not
+a build need: without it everything else works, and the key says "Cannot
+copy: xclip is not installed." or "Cannot paste: xclip is not
+installed." Wayland would need `wl-copy` and `wl-paste` instead, when
+Wayland is added.
 
 **GPU: WebGPU through wgpu.** A modern API at roughly OpenGL's level —
 vertex and fragment shaders in WGSL — over Vulkan on Linux (and Metal or

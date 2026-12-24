@@ -4,8 +4,9 @@ song "F3 marks"
 chord_numeral_standard key_dependent
 
 cue_definitions
-  cue "Go"   start
-  cue "LPF"  cc 74
+  cue "start"    start    symbol "fad-play"
+  cue "program"  program  symbol "fad-preset-a"
+  cue "LPF"      cc 74    delay_cue 20 ms  symbol "fad-filter-lowpass"
 
 track "Clock"
   type clock_and_transport
@@ -20,9 +21,6 @@ track "Bass"
   type mono_voice
   notes pitched
   clef bass
-
-track "Cues"
-  type cue_control
 
 # Bars: 1 accent, 2 marcato, 3 softer, 4 still softer, 5 staccato, 6 legato, 7 marks together.
 section "Articulations"
@@ -40,6 +38,8 @@ section "Ties"
 section "Chords"
   key C major  meter 4/4  tempo 100 beats/min
   line "Keys"  | I:q /:q /:q /:q | /:w | IV:q /:q> /:e' /:e r:q | vi:h vi[+P8]:h | V7:h V7[-P8]:h |
+  line "Bass"  | r:w | r:w | r:w | r:w |
+               | r:w |
 
 # Bars: 1 plain, 2 +8va at the bar's start, 3 still under it, 4 -8va, 5 loco, 6 +8va then loco inside one bar.
 section "Octave signs"
@@ -52,19 +52,25 @@ section "Dynamics levels"
   key C major  meter 4/4  tempo 100 beats/min
   line "Keys"  | I:w | I:w | I:w | I:w | I:w | I:w |
   line "Keys"  dynamics  | pp:w | p:w | mp:w | mf:w | f:w | ff:w |
+  line "Bass"  | r:w | r:w | r:w | r:w |
+               | r:w | r:w |
 
 # Bars: 1 p, 2 a crescendo over the bar, 3 f, 4 a diminuendo over the bar, 5 p, 6 pp < ff inside one bar, 7 ff > pp inside one bar, 8 a crescendo over the second half, ending on 9 at ff.
 section "Dynamics ramps"
   key C major  meter 4/4  tempo 100 beats/min
   line "Keys"  | I:q /:q /:q /:q | I:q /:q /:q /:q | I:q /:q /:q /:q | I:q /:q /:q /:q | I:q /:q /:q /:q | I:q /:q /:q /:q | I:q /:q /:q /:q | I:q /:q /:q /:q | I:w |
   line "Keys"  dynamics  | p:w | <:w | f:w | >:w | p:w | pp < ff | ff > pp | mf:h <:h | ff:w |
+  line "Bass"  | r:w | r:w | r:w | r:w |
+               | r:w | r:w | r:w | r:w |
+               | r:w |
 
-# Bars: 1 a defined cue, 2 none, 3 a defined cue with its value and a plain message, 4 and 5 inside |% %| with a cue sent on the first repeat only.
+# Bars, on Keys cue line 1: 1 start, 2 none, 3 a cc cue with its value and a program change with its number, 4 and 5 inside |% %| with a cue sent on the first repeat only and with its own delay. Keys cue line 2: the LPF on beat 1 of bar 1.
 section "Cues"
   key C major  meter 4/4  tempo 100 beats/min
   line "Keys"  | I:w | IV:w | V:w |% I:w | V:w %|
+  line "Keys"  cue_line 1  | "start":w | r:w | "LPF" 64:h "program" 3:h |% "LPF"("1st repeat only", delay_cue:5ms) 30:w | r:w %|
+  line "Keys"  cue_line 2  | "LPF" 100:q r:h. | r:w | r:w |% r:w | r:w %|
   line "Bass"  | C2:w | F2:w | G2:w |% C2:w | G2:w %|
-  line "Cues"  | "Go":w | r:w | "LPF" 64:h "program 3":h |% "LPF"("1st repeat only") 30:w | r:w %|
 
 # Bars: 1 plain, 2 a tempo change, 3 holds it, 4 a ramp over two bars, 5 inside the ramp, 6 holds its end.
 section "Tempo marks"

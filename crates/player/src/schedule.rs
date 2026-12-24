@@ -82,20 +82,24 @@ impl OutputAction {
     /// The order of actions at the same position:
     /// - note offs first, so a note ending where the same note starts
     ///   again is retriggered, not cut;
-    /// - control and program changes before the notes they set up;
-    /// - Start, Stop and Continue before that position's Timing Clock,
-    ///   which MIDI counts as the first clock pulse after Start;
+    /// - control changes, program changes, Start, Stop and Continue next,
+    ///   all of one rank, so they keep the order the tracks and cues are
+    ///   written in: a track's cue lines are sent top line first
+    ///   (`Cue_Spec.md`, section 2), before the notes they set up, and
+    ///   Start before that position's Timing Clock, which MIDI counts as
+    ///   the first clock pulse after Start;
+    /// - Timing Clock;
     /// - note ons next;
     /// - a legato note off after them, so it follows the note on it joins.
     fn order_at_same_position(self) -> u8 {
         match self {
             OutputAction::NoteOff { .. } | OutputAction::TouchingNoteOff { .. } => 0,
-            OutputAction::ControlChange { .. } => 1,
-            OutputAction::ProgramChange { .. } => 2,
-            OutputAction::Transport(_) => 3,
-            OutputAction::ClockPulse => 4,
-            OutputAction::NoteOn { .. } => 5,
-            OutputAction::LegatoNoteOff { .. } => 6,
+            OutputAction::ControlChange { .. }
+            | OutputAction::ProgramChange { .. }
+            | OutputAction::Transport(_) => 1,
+            OutputAction::ClockPulse => 2,
+            OutputAction::NoteOn { .. } => 3,
+            OutputAction::LegatoNoteOff { .. } => 4,
         }
     }
 }
@@ -119,9 +123,10 @@ pub struct ScheduledEvent {
     pub port: OutputPortName,
     pub action: OutputAction,
     pub source: EventSource,
-    /// How long after its instant the event is sent: the studio's
-    /// `delay_trigger` for the track that made it, zero for the clock and
-    /// the cues.
+    /// How long after its instant the event is sent: for a note, the
+    /// studio's `delay_trigger` for its track; for a cue, the cue's own
+    /// delay (a cue line's cue: its track's `delay_trigger` and its
+    /// `delay_cue` added); zero for the clock.
     pub delay: Duration,
 }
 
@@ -273,7 +278,7 @@ fn cue_events(
         port: cue.port().clone(),
         action,
         source: source.clone(),
-        delay: Duration::ZERO,
+        delay: cue.delay(),
     };
     let events: Vec<ScheduledEvent> = match cue.message() {
         ControlCueMessage::Transport(transport) => {
@@ -471,6 +476,61 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn cues_at_one_position_keep_their_written_order_and_carry_their_delay() {
+        let channel: MidiChannel = MidiChannel::new(1).unwrap();
+        let program: PhraseCue = PhraseCue::new(
+            "program",
+            ScorePosition::ZERO,
+            port("SQ-1"),
+            ControlCueMessage::Channel {
+                channel,
+                message: ChannelMessage::ProgramChange {
+                    program: ProgramNumber::new(3).unwrap(),
+                },
+            },
+        )
+        .unwrap()
+        .with_delay(Duration::from_ms(30));
+        let bank: PhraseCue = PhraseCue::new(
+            "Bank",
+            ScorePosition::ZERO,
+            port("SQ-1"),
+            ControlCueMessage::Channel {
+                channel,
+                message: ChannelMessage::ControlChange {
+                    controller: ControllerNumber::new(0).unwrap(),
+                    value: ControllerValue::new(1).unwrap(),
+                },
+            },
+        )
+        .unwrap();
+        // The program change is written first (the top cue line), so it is
+        // sent first, though a control change used to go before a program
+        // change.
+        let cues: ControlTrack = ControlTrack::new("SQ-1", vec![program, bank]).unwrap();
+        let events: Vec<ScheduledEvent> = schedule(
+            &port("Clock"),
+            &[],
+            &[cues],
+            ScoreLength::from_ticks(WHOLE_TICKS),
+        )
+        .unwrap();
+        let at_start: Vec<(&str, u64)> = events
+            .iter()
+            .filter(|event: &&ScheduledEvent| event.position == ScorePosition::ZERO)
+            .map(|event: &ScheduledEvent| {
+                let name: &str = match &event.source {
+                    EventSource::Cue { cue_name, .. } => cue_name,
+                    EventSource::TimingClock => "clock",
+                    EventSource::Notes { track_name } => track_name,
+                };
+                (name, event.delay.ns() / 1_000_000)
+            })
+            .collect();
+        assert_eq!(at_start, vec![("program", 30), ("Bank", 0), ("clock", 0)]);
     }
 
     #[test]

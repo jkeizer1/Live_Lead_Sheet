@@ -5,6 +5,7 @@
 
 use std::fmt;
 
+use crate::duration::Duration;
 use crate::midi_values::{
     ControllerNumber, ControllerValue, MidiChannel, NoteNumber, ProgramNumber, Velocity,
 };
@@ -84,6 +85,10 @@ pub struct PhraseCue {
     position: ScorePosition,
     port: OutputPortName,
     message: ControlCueMessage,
+    /// How long after the instant of its position the cue is sent: for a
+    /// cue line's cue, its track's `delay_trigger` and its own `delay_cue`
+    /// added; zero unless set.
+    delay: Duration,
 }
 
 impl PhraseCue {
@@ -121,7 +126,20 @@ impl PhraseCue {
             position,
             port,
             message,
+            delay: Duration::ZERO,
         })
+    }
+
+    /// The cue sent `delay` after the instant of its position.
+    #[must_use]
+    pub fn with_delay(self, delay: Duration) -> PhraseCue {
+        PhraseCue { delay, ..self }
+    }
+
+    /// How long after the instant of its position the cue is sent.
+    #[must_use]
+    pub fn delay(&self) -> Duration {
+        self.delay
     }
 
     #[must_use]

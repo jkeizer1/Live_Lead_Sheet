@@ -1,16 +1,19 @@
 # Canonical test song (deliberately wrong): crates/song_text/src/song_file.rs, test `cue_not_defined`.
-# A cue (Stop) that cue_definitions does not define. The loader must refuse it: names the missing cue.
+# A cue (Stop) on SQ-1's cue line that cue_definitions does not define. The loader must refuse it: names the missing cue.
 song "T"
 chord_numeral_standard key_dependent
 cue_definitions
-  cue "Go" start
+  cue "start" start symbol "fad-play"
 track "Clock"
   type clock_and_transport
-track "Cues"
-  type cue_control
+track "SQ-1"
+  type mono_voice
+  notes midi_note
+  clef treble
+  lead
 section "A"  key C major
   meter 4/4  tempo 120 beats/min
-  line "Cues" | "Stop":w |
+  line "SQ-1"  cue_line | "Stop":w |
 
 song_composition
   key C major  meter 4/4  tempo 100 beats/min

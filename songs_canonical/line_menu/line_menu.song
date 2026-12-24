@@ -1,16 +1,14 @@
-# Read by crates/composer (session/line_menu_tests.rs, the tests of Ins and Delete for cue lines in F3, and of R and E on a cue line's bar).
-# One section per case: "Plain" in 3/4 with only its voice lines; "Full" with a cue line; "Repeats" whose cue line repeats its first bar.
+# Read by crates/composer (session/line_menu_tests.rs, the tests of Ins and Delete for cue lines in F3, of R and E on a cue line's bar, of H, and of moving a line with Alt+Home and Alt+Up or Alt+Down).
+# One section per case: "Plain" in 3/4 with only its voice lines; "Full" with Keys cue line 1 written bare; "Repeats" whose Keys cue line 1 (written with its number) repeats its first bar; "Two cue lines" with Keys cue lines 1 (start) and 2 (LPF 40); "Dynamics" with a Keys dynamics line between its notes and its cue line 1.
 song "Line menu"
 chord_numeral_standard key_dependent
 
 cue_definitions
-  cue "Start SQ-1"  start
+  cue "start"  start  symbol "fad-play"
+  cue "LPF"    cc 74  symbol "fad-filter-lowpass"
 
 track "Clock"
   type clock_and_transport
-
-track "Cues"
-  type cue_control
 
 track "Keys"
   type poly_voice
@@ -30,19 +28,35 @@ section "Plain"  key C major
 
 section "Full"  key C major
   meter 4/4
-  line "Cues"  | "Start SQ-1":w | r:w |
   line "Keys"  | I:w | V:w |
+  line "Keys"  cue_line  | "start":w | r:w |
   line "Bass"  | C2:w | G2:w |
 
 section "Repeats"  key C major
   meter 4/4
-  line "Cues"  |% "Start SQ-1":w %| r:w |
   line "Keys"  |% I:w %| V:w |
+  line "Keys"  cue_line 1  |% "start":w %| r:w |
   line "Bass"  |% C2:w %| G2:w |
+
+section "Two cue lines"  key C major
+  meter 4/4
+  line "Keys"  | I:w |
+  line "Keys"  cue_line 1  | "start":w |
+  line "Keys"  cue_line 2  | "LPF" 40:w |
+  line "Bass"  | C2:w |
+
+section "Dynamics"  key C major
+  meter 4/4
+  line "Keys"  | I:w |
+  line "Keys"  dynamics  | p:w |
+  line "Keys"  cue_line 1  | "start":w |
+  line "Bass"  | C2:w |
 
 song_composition
   key C major  meter 4/4  tempo 100 beats/min
   "Plain"
   "Full"
   "Repeats"
+  "Two cue lines"
+  "Dynamics"
 song_composition_close

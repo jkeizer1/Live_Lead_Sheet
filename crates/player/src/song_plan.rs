@@ -11,6 +11,7 @@ use std::fmt;
 use vocabulary::bar_meters::BarMeters;
 use vocabulary::control_track::ControlTrack;
 use vocabulary::cue::{CueSend, PlacedCue};
+use vocabulary::duration::NANOSECONDS_PER_MILLISECOND;
 use vocabulary::key::Key;
 use vocabulary::midi_values::NoteNumber;
 use vocabulary::midi_values::Velocity;
@@ -48,8 +49,8 @@ const SEMITONES_PER_OCTAVE: i16 = 12;
 pub struct SongPlan {
     pub clock_port: OutputPortName,
     pub note_tracks: Vec<NoteTrack>,
-    /// The cue control tracks, and the clock and transport track's Start at
-    /// the first position and Stop at the end.
+    /// The cues of each voice track's cue lines, and the clock and transport
+    /// track's Start at the first position and Stop at the end.
     pub control_tracks: Vec<ControlTrack>,
     pub stretch_length: ScoreLength,
     /// The tempo the song starts at.
@@ -128,9 +129,9 @@ pub fn plan_song(song: &Song, studio: &StudioConfiguration) -> Result<SongPlan, 
                     song.numeral_standard(),
                     &passes,
                 )?);
-            }
-            TrackKind::CueControl => {
-                control_tracks.push(cue_track(track, studio, &passes)?);
+                if let Some(cues) = cue_lines_track(track, studio, &passes)? {
+                    control_tracks.push(cues);
+                }
             }
             TrackKind::ClockAndTransport => {
                 let port: OutputPortName = port_of(studio, track)?;
@@ -336,13 +337,13 @@ fn not_yet_applied(song: &Song, studio: &StudioConfiguration) -> Vec<String> {
         let Some(output) = studio.output_of(track.name()) else {
             continue;
         };
-        // Only the notes of a voice track are delayed; the clock and the cue
-        // tracks send as written, which is said here and not left silent.
+        // A voice track's notes and cues are delayed; the clock sends as
+        // written, which is said here and not left silent.
         if output.delay_trigger.ns() > 0 && !matches!(track.kind(), TrackKind::Voice { .. }) {
             notes.push(format!(
                 "track \"{}\": delay_trigger {} ms is applied only to a voice track",
                 track.name(),
-                output.delay_trigger.ns() / 1_000_000
+                output.delay_trigger.ns() / NANOSECONDS_PER_MILLISECOND
             ));
         }
     }
@@ -628,21 +629,35 @@ fn note_numbers(
         .collect()
 }
 
-/// A cue control track's cues, every pass written out, on the port and
-/// channel the studio gives the track.
-fn cue_track(
+/// The cues of a voice track's cue lines, every pass written out, on the
+/// port and channel the studio gives the track; `None` when no section the
+/// song plays gives the track a cue line. Each cue is sent after the
+/// track's `delay_trigger` and its own `delay_cue`, added; cues at one
+/// position are in the order of their cue lines, line 1 first
+/// (`Cue_Spec.md`, section 2), which the schedule keeps.
+fn cue_lines_track(
     track: &Track,
     studio: &StudioConfiguration,
     passes: &[Pass],
-) -> Result<ControlTrack, PlanError> {
+) -> Result<Option<ControlTrack>, PlanError> {
+    let has_cue_line = |line: &&Line| -> bool {
+        line.track_name() == track.name() && matches!(line.role(), LineRole::CueLine(_))
+    };
+    if !passes
+        .iter()
+        .any(|pass: &Pass| pass.section.lines().iter().any(|line| has_cue_line(&line)))
+    {
+        return Ok(None);
+    }
     let output: &TrackOutput = output_of(studio, track)?;
     let port: OutputPortName = OutputPortName::new(&output.port_name).map_err(PlanError::Cue)?;
-    let mut cues: Vec<PhraseCue> = Vec::new();
+    // (cue line number, cue), by pass; sorted by position below.
+    let mut cues: Vec<(u8, PhraseCue)> = Vec::new();
     for pass in passes {
-        for line in pass.section.lines() {
-            if line.track_name() != track.name() {
+        for line in pass.section.lines().iter().filter(has_cue_line) {
+            let LineRole::CueLine(number) = line.role() else {
                 continue;
-            }
+            };
             for line_element in line.elements() {
                 let Some(ElementContents::Cue(placed)) = line_element.contents() else {
                     continue;
@@ -650,19 +665,29 @@ fn cue_track(
                 let position: ScorePosition = ScorePosition::from_ticks(
                     pass.start_ticks + line_element.element().start().ticks(),
                 );
-                cues.push(
-                    PhraseCue::new(
-                        &placed.label(),
-                        position,
-                        port.clone(),
-                        cue_message(track, placed, output)?,
-                    )
-                    .map_err(PlanError::Cue)?,
-                );
+                let cue: PhraseCue = PhraseCue::new(
+                    &placed.label(),
+                    position,
+                    port.clone(),
+                    cue_message(track, placed, output)?,
+                )
+                .map_err(PlanError::Cue)?
+                .with_delay(output.delay_trigger.saturating_add(placed.delay()));
+                cues.push((number.value(), cue));
             }
         }
     }
-    ControlTrack::new(track.name(), cues).map_err(|e| PlanError::ControlTrack(e.to_string()))
+    // By position, then top line first; a stable sort keeps a line's own
+    // cues in their order.
+    cues.sort_by_key(|(line_number, cue): &(u8, PhraseCue)| (cue.position(), *line_number));
+    ControlTrack::new(
+        track.name(),
+        cues.into_iter()
+            .map(|(_, cue): (u8, PhraseCue)| cue)
+            .collect(),
+    )
+    .map(Some)
+    .map_err(|e| PlanError::ControlTrack(e.to_string()))
 }
 
 /// What a placed cue sends, on the track's channel when it takes one.
@@ -672,14 +697,13 @@ fn cue_message(
     output: &TrackOutput,
 ) -> Result<ControlCueMessage, PlanError> {
     let with_channel = |message: ChannelMessage| -> Result<ControlCueMessage, PlanError> {
-        // The studio check refuses a cue track that needs a channel and has
-        // none; this is reported, not guessed, if it is ever reached.
+        // The studio check refuses a voice track with no channel; this is
+        // reported, not guessed, if it is ever reached.
         let channel = output
             .channel
             .ok_or_else(|| PlanError::StudioDoesNotCover {
-                unmet: vec![UnmetNeed::CueTrackNeedsChannel {
+                unmet: vec![UnmetNeed::NoChannel {
                     track_name: track.name().to_string(),
-                    cue_label: placed.label(),
                 }],
             })?;
         Ok(ControlCueMessage::Channel { channel, message })

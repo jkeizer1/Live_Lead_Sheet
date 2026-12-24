@@ -207,7 +207,7 @@ impl Workspace {
                 .iter()
                 .map(|track| match track.kind() {
                     TrackKind::Voice { clef, .. } => Some(*clef),
-                    _ => None,
+                    TrackKind::ClockAndTransport => None,
                 })
                 .collect(),
             track_notes: song
@@ -215,7 +215,7 @@ impl Workspace {
                 .iter()
                 .map(|track| match track.kind() {
                     TrackKind::Voice { notes, .. } => Some(*notes),
-                    _ => None,
+                    TrackKind::ClockAndTransport => None,
                 })
                 .collect(),
             type_options: all_type_options(&self.session),

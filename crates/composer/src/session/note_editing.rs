@@ -8,17 +8,18 @@
 //! bar's end in red, and the song text keeps the bar as it was until the
 //! bar fits again. Each held step is one step for Ctrl+Z too.
 
-use super::{Command, Mode, Session, step_round};
+use super::{Command, Mode, SelectedLine, Session, step_round};
 use crate::bar_again_edit::bars_written_out_text;
+use crate::cue_edit::toggle_cue_rests;
 use crate::line_edit::WorkLine;
 use crate::note_edits::{
     NoteRange, change_length, delete, fit_bar, insert_copy, length_words, mark_words, toggle_mark,
 };
 use crate::session::MessageKind;
 use crate::session_music::Target;
-use crate::timeline::{EntryView, work_views};
+use crate::timeline::{EntryView, cue_work_views, work_views};
 use crate::work_music::{move_notes, move_to_chord_tones, toggle_rests, work_line_of, write_work};
-use vocabulary::song::{Section, Track};
+use vocabulary::song::{LineRole, Section, Track};
 
 pub(super) use super::bar_editing::Clip;
 pub(super) use super::text_entry::TextEntry;
@@ -31,6 +32,8 @@ pub struct HeldLine {
     /// The entry and the voice track (index in the timeline's tracks).
     pub entry: usize,
     pub track: usize,
+    /// Which of the track's lines: its notes or one of its cue lines.
+    pub role: LineRole,
     pub section_name: String,
     original: WorkLine,
     pub work: WorkLine,
@@ -244,22 +247,30 @@ impl Session {
 
     // ---- Editing ---------------------------------------------------------
 
-    /// On a cue line, E types the selected bar, R changes its first rest
-    /// and cue over, and Ctrl+C, Ctrl+X and Ctrl+V copy, cut and paste the
-    /// selected bars: carried out, and true.
+    /// On a cue line the note and bar keys work as on any line
+    /// (`Cue_Spec.md`, section 6). R makes a rest a cue and a cue a rest;
+    /// keys that change pitches or marks are refused. Those two are carried
+    /// out here, and true; the rest are left to the caller.
     fn cue_line_takes(&mut self, command: Command) -> bool {
-        if self.mode != Mode::SectionEditor {
+        if self.mode != Mode::SectionEditor || self.selected_cue_line().is_none() {
             return false;
         }
-        let Some(line) = self.selected_cue_line() else {
-            return false;
-        };
         match command {
-            Command::EditAsText => self.edit_cue_bar(line),
-            Command::ToggleRest => self.toggle_cue_rest_here(&line),
-            Command::CopyNotes => self.copy_cue_bars(&line, false),
-            Command::CutNotes => self.copy_cue_bars(&line, true),
-            Command::PasteNotes => self.paste_cue_bars(&line),
+            Command::ToggleRest => {
+                self.edit_notes("Rests and cues changed over", |target, work, range| {
+                    toggle_cue_rests(target.song.cue_definitions(), work, range).map(|_| range)
+                });
+            }
+            Command::Mark(_)
+            | Command::Move(_)
+            | Command::ChordTone(_)
+            | Command::OctaveAnnotation
+            | Command::BarAgain => {
+                self.say(
+                    MessageKind::Problem,
+                    String::from("A cue line has no pitches or marks. That key changes notes."),
+                );
+            }
             _ => return false,
         }
         true
@@ -277,6 +288,10 @@ impl Session {
             );
             return true;
         }
+        // B Y changes the dynamics line, so it works with that line selected.
+        if command == Command::OpenDynamics && self.selection.line == SelectedLine::Dynamics {
+            return false;
+        }
         self.refused_off_the_notes()
     }
 
@@ -286,7 +301,9 @@ impl Session {
         if self.cue_line_takes(command) || self.note_command_refused(command) {
             return;
         }
-        if let Some(bar_index) = self.selected_bar_again() {
+        if self.selected_cue_line().is_none()
+            && let Some(bar_index) = self.selected_bar_again()
+        {
             match command {
                 // R writes the bar out, so its notes can be edited.
                 Command::ToggleRest => {
@@ -388,48 +405,61 @@ impl Session {
         edit: impl FnOnce(&Target<'_>, &mut WorkLine, NoteRange) -> Result<NoteRange, String>,
     ) {
         let range: NoteRange = self.note_range();
-        let held: Option<HeldLine> = self.held.clone();
-        let entry: usize = self.selection.entry;
-        let track: usize = self.selection.track;
+        let held: Option<HeldLine> = self.held.clone().filter(|_| self.held_here());
         // A track with no line yet shows no notes to select: its rests are
         // those of the selected bar.
         let no_line_bar: Option<usize> = self
             .track_elements()
             .is_empty()
             .then_some(self.selection.first_bar);
-        let result: Result<(WorkLine, WorkLine, NoteRange), String> = self.with_target(|target| {
-            let (original, mut work): (WorkLine, WorkLine) = match held {
-                Some(held) if held.entry == entry && held.track == track => {
+        let result: Result<(WorkLine, WorkLine, NoteRange), String> =
+            self.with_line_target(|target| {
+                let (original, mut work): (WorkLine, WorkLine) = if let Some(held) = held {
                     (held.original, held.work)
-                }
-                _ => {
+                } else {
                     let work: WorkLine = work_line_of(target)?;
                     (work.clone(), work)
+                };
+                let count: usize = work.element_count();
+                if count == 0 {
+                    return Err(String::from("the line has no notes or rests here"));
                 }
-            };
-            let count: usize = work.element_count();
-            if count == 0 {
-                return Err(String::from("the line has no notes or rests here"));
-            }
-            let range: NoteRange = match no_line_bar {
-                Some(bar_index) => NoteRange::one(work.index_of(bar_index, 0).min(count - 1)),
-                None => NoteRange {
-                    first: range.first.min(count - 1),
-                    last: range.last.min(count - 1),
-                },
-            };
-            let selected: NoteRange = edit(target, &mut work, range)?;
-            Ok((original, work, selected))
-        });
+                let range: NoteRange = match no_line_bar {
+                    Some(bar_index) => NoteRange::one(work.index_of(bar_index, 0).min(count - 1)),
+                    None => NoteRange {
+                        first: range.first.min(count - 1),
+                        last: range.last.min(count - 1),
+                    },
+                };
+                let selected: NoteRange = edit(target, &mut work, range)?;
+                Ok((original, work, selected))
+            });
         match result {
             Ok((original, work, selected)) => self.keep_work(original, work, selected, what),
             Err(why) => self.say(MessageKind::Problem, format!("{why}.")),
         }
     }
 
+    /// Whether the line held over full is the selected line: the selected
+    /// entry, track and line of the track.
+    pub(super) fn held_here(&self) -> bool {
+        self.held.as_ref().is_some_and(|held: &HeldLine| {
+            held.entry == self.selection.entry
+                && held.track == self.selection.track
+                && self.selected_role().is_ok_and(|role| role == held.role)
+        })
+    }
+
     /// Writes the work copy, or holds it while a bar is over full.
     fn keep_work(&mut self, original: WorkLine, work: WorkLine, selected: NoteRange, what: &str) {
         if work.first_overfull_bar().is_some() {
+            let role: LineRole = match self.selected_role() {
+                Ok(role) => role,
+                Err(why) => {
+                    self.say(MessageKind::Problem, format!("{what}: not done. {why}."));
+                    return;
+                }
+            };
             let mut history: Vec<WorkLine> = self
                 .held
                 .as_ref()
@@ -445,6 +475,7 @@ impl Session {
             self.held = Some(HeldLine {
                 entry: self.selection.entry,
                 track: self.selection.track,
+                role,
                 section_name,
                 original,
                 work,
@@ -467,7 +498,7 @@ impl Session {
             return;
         }
         let written: Result<String, String> =
-            self.with_target(|target| write_work(target, &original, &work));
+            self.with_line_target(|target| write_work(target, &original, &work));
         match written {
             Ok(text) => {
                 self.held = None;
@@ -512,13 +543,30 @@ impl Session {
         let Some(track) = self.voice_track(held.track) else {
             return;
         };
+        let track_index: usize = held.track;
+        // A cue line held over full: its row shows the work copy.
+        if let LineRole::CueLine(number) = held.role {
+            let views = cue_work_views(self.document.song().cue_definitions(), &held.work);
+            if let Some(entry) = self.timeline.entries.get_mut(held.entry) {
+                for (bar, elements) in entry.bars.iter_mut().zip(views) {
+                    if let Some(line) = bar.tracks.get_mut(track_index).and_then(|track_bar| {
+                        track_bar
+                            .cue_lines
+                            .iter_mut()
+                            .find(|line| line.number == number.value())
+                    }) {
+                        line.elements = elements;
+                    }
+                }
+            }
+            return;
+        }
         let views = work_views(
             section,
             track,
             self.document.song().numeral_standard(),
             &held.work,
         );
-        let track_index: usize = held.track;
         if let Some(entry) = self.timeline.entries.get_mut(held.entry) {
             for (bar, elements) in entry.bars.iter_mut().zip(views) {
                 if let Some(track_bar) = bar.tracks.get_mut(track_index) {
@@ -707,7 +755,7 @@ impl Session {
             self.say(MessageKind::Done, format!("{what}."));
         } else {
             let written: Result<String, String> =
-                self.with_target(|target| write_work(target, &held.original, &work));
+                self.with_line_target(|target| write_work(target, &held.original, &work));
             match written {
                 Ok(text) => {
                     self.held = None;

@@ -1,7 +1,7 @@
 //! The studio configuration's settings as edits: the studio's name, its
 //! ports, and each track's output (port, channel, velocities, octave
-//! offset, retrigger gap, delay trigger; a cue control track has a port and
-//! a channel only). Each edit gives a new configuration, checked by the
+//! offset, retrigger gap, delay trigger; the clock and transport track has
+//! a port and a delay trigger only). Each edit gives a new configuration, checked by the
 //! configuration's own rules, so the studio never holds a port a track
 //! names and does not declare.
 //!
@@ -313,9 +313,9 @@ pub fn needs_of(studio: &StudioConfiguration, song: &Song) -> StudioNeeds {
     let mut needs: StudioNeeds = StudioNeeds::default();
     for need in studio.unmet_needs(song) {
         let track_name: String = match need {
-            UnmetNeed::NoTrackBlock { track_name }
-            | UnmetNeed::NoChannel { track_name }
-            | UnmetNeed::CueTrackNeedsChannel { track_name, .. } => track_name,
+            UnmetNeed::NoTrackBlock { track_name } | UnmetNeed::NoChannel { track_name } => {
+                track_name
+            }
         };
         if !needs.tracks.contains(&track_name) {
             needs.tracks.push(track_name);
@@ -437,16 +437,6 @@ fn output_rows(
         "port",
         &output.port_name,
     )];
-    // A cue control track sends its cues on one port and, for program and
-    // controller changes, one channel; it plays no notes.
-    if track_type == TrackType::CueControl {
-        rows.push(row(
-            StudioRow::Field(OutputField::Channel),
-            "channel",
-            &channel_text(output.channel),
-        ));
-        return rows;
-    }
     if track_type == TrackType::ClockAndTransport {
         rows.push(row(
             StudioRow::Field(OutputField::DelayTrigger),
@@ -834,24 +824,6 @@ mod tests {
                 .count(),
             2
         );
-        // A cue control track: its port and channel only.
-        let cue: Vec<StudioRowView> = studio_rows(
-            Some(&studio),
-            Some(("Cues", TrackType::CueControl)),
-            &StudioNeeds::default(),
-        );
-        let cue_fields: Vec<StudioRow> = cue
-            .iter()
-            .filter(|r| matches!(r.row, StudioRow::Field(_)))
-            .map(|r| r.row)
-            .collect();
-        assert_eq!(
-            cue_fields,
-            vec![
-                StudioRow::Field(OutputField::Port),
-                StudioRow::Field(OutputField::Channel)
-            ]
-        );
         let none: Vec<StudioRowView> = studio_rows(None, None, &StudioNeeds::default());
         assert_eq!(none[1].row, StudioRow::Create);
     }
@@ -891,22 +863,19 @@ mod tests {
         .unwrap();
         let needs: StudioNeeds = needs_of(&studio(), &song);
         assert_eq!(needs.tracks, vec![String::from("Beat")], "no output yet");
-        // The cue track places a program change, so without a channel it
-        // cannot play.
+        // Keys plays notes and its cue line places a program change, both on
+        // its channel: without one it cannot play.
         let without: StudioConfiguration = done(&StudioEdit::SetTrackChannel {
-            track_name: String::from("Cues"),
+            track_name: String::from("Keys"),
             channel_number: None,
         });
         let needs: StudioNeeds = needs_of(&without, &song);
         assert_eq!(
             needs.tracks,
-            vec![String::from("Beat"), String::from("Cues")]
+            vec![String::from("Beat"), String::from("Keys")]
         );
-        let rows: Vec<StudioRowView> = studio_rows(
-            Some(&without),
-            Some(("Cues", TrackType::CueControl)),
-            &needs,
-        );
+        let rows: Vec<StudioRowView> =
+            studio_rows(Some(&without), Some(("Keys", TrackType::PolyVoice)), &needs);
         assert!(rows.iter().any(|r| r.row == StudioRow::Warning));
     }
 }

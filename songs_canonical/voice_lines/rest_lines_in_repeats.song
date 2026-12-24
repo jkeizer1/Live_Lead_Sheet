@@ -1,0 +1,33 @@
+# Read by crates/composer (voice_lines.rs, test a_line_of_rests_takes_the_sections_repeat_signs).
+# The Verse repeats its second bar; Bass has no line there and Pad's line of rests is written out without the repeat signs. The editor gives both lines the Verse's repeat signs, with no message.
+song "Rest lines in repeats"
+chord_numeral_standard key_dependent
+
+track "Clock"
+  type clock_and_transport
+
+track "Keys"
+  type poly_voice
+  notes pitched
+  clef treble
+  lead
+
+track "Pad"
+  type poly_voice
+  notes pitched
+  clef treble
+
+track "Bass"
+  type mono_voice
+  notes pitched
+  clef bass
+
+song_composition
+  key C major  meter 4/4  tempo 120 beats/min
+  "Verse"
+song_composition_close
+
+section "Verse"  key C major
+  meter 4/4
+  line "Keys"  | I:w |% V:h r:h %| IV:w |
+  line "Pad"  | r:w | r:w | r:w | r:w |

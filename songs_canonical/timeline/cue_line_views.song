@@ -1,0 +1,29 @@
+# Read by crates/composer (timeline.rs, test `each_tracks_cue_lines_are_in_its_bars_with_their_symbols`).
+# Keys has two cue lines, cue line 2 written first; bar 1 holds a cc cue with its value, start, and a program change with the definition's number; bar 2 is inside repeat signs.
+song "Cue line views"
+chord_numeral_standard key_dependent
+
+cue_definitions
+  cue "start"    start      symbol "fad-play"
+  cue "program"  program 3  symbol "fad-preset-a"
+  cue "LPF"      cc 74      symbol "fad-filter-lowpass"
+
+track "Clock"
+  type clock_and_transport
+
+track "Keys"
+  type poly_voice
+  notes pitched
+  clef treble
+  lead
+
+section "Verse"  key C major
+  meter 4/4
+  line "Keys"  | I:w |% V:w %|
+  line "Keys"  cue_line 2  | "program":h r:h |% r:w %|
+  line "Keys"  cue_line 1  | "LPF" 64:q "start":q r:h |% "LPF" 30:w %|
+
+song_composition
+  key C major  meter 4/4  tempo 100 beats/min
+  "Verse"
+song_composition_close

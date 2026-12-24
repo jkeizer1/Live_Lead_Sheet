@@ -2,8 +2,6 @@
 # A section repeated twice in 3/8 with one chord line; the Bass has no line and rests.
 song "T"
 chord_numeral_standard key_dependent
-cue_definitions
-  cue "Go" start
 track "Clock"
   type clock_and_transport
 track "Manual"
@@ -15,8 +13,6 @@ track "Bass"
   type mono_voice
   notes pitched
   clef bass
-track "Cues"
-  type cue_control
 section "A"
   key C major  meter 3/8  tempo 60 beats/min
   line "Manual"  | I:q. | /:q. |

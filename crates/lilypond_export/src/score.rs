@@ -7,8 +7,9 @@
 //!   going up;
 //! - voice layers sharing a staff are LilyPond voices, stems up for the
 //!   first, down for the second (`\voiceOne`, `\voiceTwo` and so on);
-//! - a cue control track is a one-line rhythm staff with each cue's name
-//!   above its note; the clock and transport track is not shown;
+//! - each cue line of a voice track is a one-line rhythm staff under the
+//!   track's staves, with each cue's name above its note; the clock and
+//!   transport track is not shown;
 //! - each section starts with its name as a rehearsal mark (with the
 //!   number of passes when more than two), and its key, meter and tempo
 //!   where they change; `repeat n` is a LilyPond repeat;
@@ -141,24 +142,17 @@ fn plan_tracks(song: &Song, spelled: &SpelledSong) -> Vec<TrackPlan> {
     let mut plans: Vec<TrackPlan> = Vec::new();
     for (track_index, track) in song.tracks().iter().enumerate() {
         let roles: Vec<LineRole> = roles_of(track_index, spelled);
-        let keys: Vec<LineKey> = roles
+        // A track's cue lines are each a one-line rhythm staff of their own,
+        // under the track's staves.
+        let (cue_keys, keys): (Vec<LineKey>, Vec<LineKey>) = roles
             .iter()
             .map(|role: &LineRole| LineKey {
                 track_index,
                 role: *role,
             })
-            .collect();
+            .partition(|line_key: &LineKey| matches!(line_key.role, LineRole::CueLine(_)));
         match track.kind() {
             TrackKind::ClockAndTransport => {}
-            TrackKind::CueControl => plans.push(TrackPlan {
-                name: track.name().to_string(),
-                piano: false,
-                staves: vec![StaffPlan {
-                    clef: None,
-                    rhythmic: true,
-                    voices: keys_or_first(keys, track_index, LineRole::CuePlacement),
-                }],
-            }),
             TrackKind::Voice {
                 clef: Clef::Grand, ..
             } => {
@@ -197,6 +191,20 @@ fn plan_tracks(song: &Song, spelled: &SpelledSong) -> Vec<TrackPlan> {
                 }],
             }),
         }
+        for cue_key in cue_keys {
+            let LineRole::CueLine(number) = cue_key.role else {
+                continue;
+            };
+            plans.push(TrackPlan {
+                name: format!("{} cue line {}", track.name(), number.value()),
+                piano: false,
+                staves: vec![StaffPlan {
+                    clef: None,
+                    rhythmic: true,
+                    voices: vec![cue_key],
+                }],
+            });
+        }
     }
     plans
 }
@@ -214,7 +222,8 @@ fn roles_of(track_index: usize, spelled: &SpelledSong) -> Vec<LineRole> {
     roles.sort_by_key(|role: &LineRole| match role {
         // A sample source never gets here: `spell_song` refuses it.
         LineRole::VoiceLayer(number) | LineRole::SampleSource(number) => number.value(),
-        LineRole::CuePlacement | LineRole::Dynamics => 0,
+        LineRole::CueLine(number) => number.value(),
+        LineRole::Dynamics => 0,
     });
     roles
 }
@@ -370,7 +379,7 @@ fn voice_music(
         LineRole::VoiceLayer(number) | LineRole::SampleSource(number) => {
             number == VoiceLayerNumber::FIRST
         }
-        LineRole::CuePlacement | LineRole::Dynamics => true,
+        LineRole::CueLine(_) | LineRole::Dynamics => true,
     });
     let mut music: String = String::new();
     let mut previous: Option<&Section> = None;
@@ -623,7 +632,7 @@ mod tests {
     use song_text::song_file::parse_song;
 
     // Each song below is a file in songs_canonical/lilypond_export/: tracks
-    // Manual (poly voice), Bass (mono voice) and Cues, then one section.
+    // Manual (poly voice) and Bass (mono voice), then one section.
 
     fn lilypond_of(text: &str) -> String {
         let song: Song = parse_song("test.song", text).unwrap();
@@ -667,7 +676,12 @@ mod tests {
         assert!(text.contains("\\tuplet 3/2 { c,4 d,4 e,4 }"), "{text}");
         assert!(text.contains("f,4( g,4~)"), "{text}");
         assert!(text.contains("g,1-^"), "{text}");
-        assert!(text.contains("c2^\\markup \\italic \"Go\""), "{text}");
+        assert!(text.contains("c2^\\markup \\italic \"start\""), "{text}");
+        // The Bass's cue line is a rhythm staff of its own.
+        assert!(
+            text.contains("\\new RhythmicStaff \\with { instrumentName = \"Bass cue line 1\" }"),
+            "{text}"
+        );
     }
 
     #[test]

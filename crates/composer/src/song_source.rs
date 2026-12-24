@@ -6,7 +6,9 @@
 //! musician wrote it. Every edit is read back by the song file's reader,
 //! so a mistake here is refused, never saved.
 
+use song_text::song_file::CUE_NOTES_CLOSE;
 use song_text::text_line::{is_meter_figures, keyword_rest, quoted_prefix, without_comment};
+use vocabulary::song::{CueLineNumber, LineRole, VoiceLayerNumber};
 
 /// A line of a section, as written: which track, which role, and the text
 /// lines it covers (its `line` text line and the `|` lines that go on
@@ -18,6 +20,9 @@ pub struct LineSource {
     pub voice_layer: Option<u8>,
     pub sample_source: bool,
     pub dynamics: bool,
+    /// `cue_line n` when written: the cue line's number, 1 for a bare
+    /// `cue_line`. `None` on every other line.
+    pub cue_line: Option<u8>,
     /// Index of the `line` text line (0 the file's first).
     pub first_index: usize,
     /// Index of the last text line that carries its bars.
@@ -25,10 +30,41 @@ pub struct LineSource {
 }
 
 impl LineSource {
-    /// The voice layer the line is: written, or 1.
+    /// The voice layer the line is: written, or 1. Meaningful only on a
+    /// line of notes or its sample source (`is_notes`).
     #[must_use]
     pub fn layer(&self) -> u8 {
         self.voice_layer.unwrap_or(1)
+    }
+
+    /// A voice layer's line of notes: not a sample source, a dynamics line
+    /// or a cue line.
+    #[must_use]
+    pub fn is_notes(&self) -> bool {
+        !self.sample_source && !self.dynamics && self.cue_line.is_none()
+    }
+
+    /// The role the line has for its track, as the song reader gives it.
+    ///
+    /// # Errors
+    ///
+    /// When a voice layer or cue line number is 0; the song reader refuses
+    /// that, so a song that loads never gives it.
+    pub fn role(&self) -> Result<LineRole, String> {
+        if let Some(number) = self.cue_line {
+            return CueLineNumber::new(number)
+                .map(LineRole::CueLine)
+                .map_err(|error| error.to_string());
+        }
+        let layer: VoiceLayerNumber =
+            VoiceLayerNumber::new(self.layer()).map_err(|error| error.to_string())?;
+        Ok(if self.sample_source {
+            LineRole::SampleSource(layer)
+        } else if self.dynamics {
+            LineRole::Dynamics
+        } else {
+            LineRole::VoiceLayer(layer)
+        })
     }
 }
 
@@ -208,6 +244,17 @@ pub struct SongSource {
     pub composition: Option<CompositionSource>,
     pub tracks: Vec<TrackSource>,
     pub sections: Vec<SectionSource>,
+    /// The `cue_notes` blocks, in the order written.
+    pub cue_notes: Vec<CueNotesSource>,
+}
+
+/// Where a `cue_notes "Name"` block is written: its opening line and its
+/// `cue_notes_close` line (`None` when the block is not closed).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CueNotesSource {
+    pub name: String,
+    pub open_index: usize,
+    pub close_index: Option<usize>,
 }
 
 impl SongSource {
@@ -219,12 +266,18 @@ impl SongSource {
             composition: None,
             tracks: Vec::new(),
             sections: Vec::new(),
+            cue_notes: Vec::new(),
         };
         let mut track: Option<TrackSource> = None;
         let mut section: Option<SectionSource> = None;
         let mut composition: Option<CompositionSource> = None;
         let mut in_composition: bool = false;
         for (index, raw_line) in text.lines().enumerate() {
+            if !in_composition
+                && read_cue_notes_line(&mut source, (&mut track, &mut section), index, raw_line)
+            {
+                continue;
+            }
             let line: &str = without_comment(raw_line).trim();
             if line.is_empty() {
                 continue;
@@ -321,6 +374,38 @@ impl SongSource {
     }
 }
 
+/// A text line read as part of a `cue_notes` block: the line that opens
+/// one (which closes the track or section before it), a line of its text,
+/// or its `cue_notes_close`. True when the line was one of these; a
+/// block's lines are text, not notation.
+fn read_cue_notes_line(
+    source: &mut SongSource,
+    (track, section): (&mut Option<TrackSource>, &mut Option<SectionSource>),
+    index: usize,
+    raw_line: &str,
+) -> bool {
+    if let Some(open) = source.cue_notes.last_mut()
+        && open.close_index.is_none()
+    {
+        if raw_line.trim() == CUE_NOTES_CLOSE {
+            open.close_index = Some(index);
+        }
+        return true;
+    }
+    let line: &str = without_comment(raw_line).trim();
+    let Some(rest) = keyword_rest(line, "cue_notes") else {
+        return false;
+    };
+    close_track(source, track);
+    close_section(source, section);
+    source.cue_notes.push(CueNotesSource {
+        name: quoted_prefix(rest).map_or("", |(name, _)| name).to_string(),
+        open_index: index,
+        close_index: None,
+    });
+    true
+}
+
 fn close_track(source: &mut SongSource, track: &mut Option<TrackSource>) {
     if let Some(done) = track.take() {
         source.tracks.push(done);
@@ -355,6 +440,7 @@ fn read_section_line(section: &mut SectionSource, index: usize, line: &str) {
         let mut voice_layer: Option<u8> = None;
         let mut sample_source: bool = false;
         let mut dynamics: bool = false;
+        let mut cue_line: Option<u8> = None;
         let words: Vec<&str> = after
             .split_whitespace()
             .take_while(|word: &&str| !word.starts_with('|'))
@@ -376,6 +462,20 @@ fn read_section_line(section: &mut SectionSource, index: usize, line: &str) {
                     dynamics = true;
                     position += 1;
                 }
+                // `cue_line` with no number is cue line 1 (Song Notation,
+                // section 5); the song reader has refused anything else.
+                "cue_line" => {
+                    if let Some(number) = words
+                        .get(position + 1)
+                        .and_then(|number: &&str| number.parse::<u8>().ok())
+                    {
+                        cue_line = Some(number);
+                        position += 2;
+                    } else {
+                        cue_line = Some(1);
+                        position += 1;
+                    }
+                }
                 _ => position += 1,
             }
         }
@@ -384,6 +484,7 @@ fn read_section_line(section: &mut SectionSource, index: usize, line: &str) {
             voice_layer,
             sample_source,
             dynamics,
+            cue_line,
             first_index: index,
             last_index: index,
         });

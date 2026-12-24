@@ -1,11 +1,11 @@
 # crates/composer/src/song_settings.rs, tests in that file (every settings edit starts from this song).
-# A valid song: clock, a mono Beat, a lead poly Keys, a mono Bass and a Cues track (Start in the Verse, a program change in the Chorus), two sections.
+# A valid song: clock, a mono Beat, a lead poly Keys with a cue line (Start in the Verse, a program change in the Chorus), a mono Bass, two sections.
 song "Settings base"
 chord_numeral_standard key_dependent
 
 cue_definitions
-  cue "Start SQ-1"  start
-  cue "Organ"  program 3
+  cue "start"    start      symbol "fad-play"
+  cue "program"  program 3  symbol "fad-preset-a"
 
 track "Clock"
   type clock_and_transport
@@ -26,22 +26,19 @@ track "Bass"
   notes pitched
   clef bass
 
-track "Cues"
-  type cue_control
-
 section "Verse"
   key C major  meter 4/4  tempo 120 beats/min
   line "Beat"  | C4:q> C4:q C4:q C4:q |
   line "Keys"  | I:w |
+  line "Keys"  cue_line  | "start":w |
   line "Bass"  | C2:w |
-  line "Cues"  | "Start SQ-1":w |
 
 section "Chorus"
   key C major  meter 4/4  tempo 120 beats/min
   line "Beat"  | C4:q> C4:q C4:q C4:q |
   line "Keys"  | V:w |
+  line "Keys"  cue_line  | "program":w |
   line "Bass"  | G2:w |
-  line "Cues"  | "Organ":w |
 
 song_composition
   key C major  meter 4/4  tempo 100 beats/min

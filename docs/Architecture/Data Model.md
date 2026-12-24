@@ -1,5 +1,9 @@
 # Live Lead Sheet — Data Model
 
+Revision 14 — 23 Dec 2026 (a cue definition's Hint, at most 20 characters, and Notes in a `cue_notes` block)
+
+Revision 13 — 23 Dec 2026 (a cue definition's symbol is rendered small above the cue's note, and is a name in fontaudio's glyph list)
+
 Revision 12 — 23 Dec 2026 (cues as in `Cue_Spec.md`: no cue control track and no studio Destination; the song's Cue Definitions, with name, message, default value, default delay and symbol; cue lines of a voice track; the fields of a placed cue)
 
 Revision 11 — 16 Dec 2026 (a section's meter and a meter mark may be a meter pattern, several meters the bars take in turn; a meter mark has no beat grouping)
@@ -132,8 +136,8 @@ renamed or deleted. Every other definition is a named `cc` cue.
 
 #### 1.2.5 Cue Definition
 
-One named cue: its message, its symbol, its default value and its
-default delay.
+One named cue: its message, its symbol, its default value, its default
+delay, and optionally a short hint and notes.
 
 | Attribute | Formal name | Purpose | Values | Required |
 |---|---|---|---|---|
@@ -141,7 +145,9 @@ default delay.
 | Message | `start`, `stop`, `continue`, `program`, `cc n` | What is sent: MIDI Start, Stop or Continue, a Program Change, or a Control Change on controller n. A fixed name sends its own message. | controller 0–127 | Yes |
 | Default value | `value v` after `cc n`; the number after `program` | The controller value or program number sent when a use gives none. | 0–127; none for `start`, `stop` and `continue` | No; then every use gives one |
 | Default delay | `delay_cue n ms` | How long after its instant the cue is sent, when a use gives no delay. | Duration in ms | No; 0 ms |
-| Symbol | `symbol "<glyph name>"` | The cue symbol rendered in place of the notehead. | A fontaudio glyph name | Yes, no default |
+| Symbol | `symbol "<glyph name>"` | The cue symbol rendered small above the cue's note. | A fontaudio glyph name listed in `assets/fonts/fontaudio/fontaudio.json` | Yes, no default |
+| Hint | `hint "<text>"` | A few words on what the cue does or what its values mean, shown while the cue is selected on a cue line. | Text of at most 20 characters | No |
+| Notes | `cue_notes "Name"` … `cue_notes_close` | Anything a hint cannot hold, such as a device's table of value ranges; shown in the Cue Definition Dialog only. | Text over any number of lines, kept as written | No |
 
 #### Deferred types
 
@@ -313,7 +319,7 @@ One note or rest of a line.
 
 A placed cue is written as the cue's name, then its options in
 parentheses, then a value or a function, then `:` and the length
-(`"AroDiv"(delay_cue:20ms) 82:q`). It is sent at the start of its
+(`"ArpDiv"(delay_cue:20ms) 82:q`). It is sent at the start of its
 element, plus its delay.
 
 | Attribute | Formal name | Purpose | Values | Required |

@@ -14,7 +14,7 @@ use song_text::rhythm_bar::ElementForm;
 use song_text::song_line::BarsText;
 use song_text::text_line::without_comment;
 use vocabulary::bar_meters::BarMeters;
-use vocabulary::song::Line;
+use vocabulary::song::{Line, LineRole};
 use vocabulary::time_signature::TimeSignature;
 
 use crate::bar_fill::rests_in_bar;
@@ -252,16 +252,28 @@ pub fn line_source<'a>(
         .lines
         .iter()
         .find(|line: &&LineSource| {
-            line.track_name == track_name
-                && line.layer() == 1
-                && !line.sample_source
-                && !line.dynamics
+            line.track_name == track_name && line.layer() == 1 && line.is_notes()
         })
 }
 
-/// Where the voice layer 1 line of `track_name` in section `section_name`
-/// is written, checked against `line` as the song reads it. `None` when the
-/// section has no such line.
+/// The section's line for `track_name` in role `role`, as written.
+#[must_use]
+pub fn line_source_of_role<'a>(
+    source: &'a SongSource,
+    section_name: &str,
+    track_name: &str,
+    role: LineRole,
+) -> Option<&'a LineSource> {
+    source
+        .section(section_name)?
+        .lines
+        .iter()
+        .find(|line: &&LineSource| line.track_name == track_name && line.role() == Ok(role))
+}
+
+/// Where `line` (the line of `track_name` in section `section_name`, in its
+/// role) is written, checked against `line` as the song reads it. `None`
+/// when the section has no such line.
 ///
 /// # Errors
 ///
@@ -275,7 +287,7 @@ pub fn line_in_text(
     line: &Line,
     bar_meters: &BarMeters,
 ) -> Result<Option<LineInText>, String> {
-    let Some(written) = line_source(source, section_name, track_name) else {
+    let Some(written) = line_source_of_role(source, section_name, track_name, line.role()) else {
         return Ok(None);
     };
     let parts: Vec<PartInText> = parts_of(text, written);
@@ -685,10 +697,38 @@ pub fn write_work_line(
         if let Some(Some(from)) = chosen.get(*written_bar)
             && *from != bar_index
         {
-            expected[bar_index] = expected[*from].clone();
+            let later_time: bool = played_bars[..bar_index].contains(written_bar);
+            expected[bar_index] = if later_time {
+                resting_first_repeat_only(&expected[*from])
+            } else {
+                expected[*from].clone()
+            };
         }
     }
     Ok((apply_edits(text, edits)?, expected))
+}
+
+/// A bar as a later time through it plays: each cue sent on the first
+/// repeat only is a rest of its length there (`Cue_Spec.md`, section 3).
+fn resting_first_repeat_only(bar: &WrittenBar) -> WrittenBar {
+    WrittenBar {
+        elements: bar
+            .elements
+            .iter()
+            .map(|element: &WrittenElement| match &element.sound {
+                WrittenSound::Plays(vocabulary::song::ElementContents::Cue(placed))
+                    if placed.first_repeat_only() =>
+                {
+                    WrittenElement {
+                        sound: WrittenSound::Rest,
+                        marks: vocabulary::rhythm_pattern::ElementMarks::NONE,
+                        ..element.clone()
+                    }
+                }
+                _ => element.clone(),
+            })
+            .collect(),
+    }
 }
 
 /// The repeat signs of each written bar of a line, as the text writes them.

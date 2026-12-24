@@ -200,7 +200,7 @@ fn a_longer_bar_holds_the_lead_chord_and_rests_the_other_lines() {
     );
     expect_text(
         &session,
-        "line \"Cues\"  | \"Start SQ-1\":w | r:w r:q | r:w r:q |",
+        "line \"Keys\"  cue_line  | \"start\":w | r:w r:q | r:w r:q |",
     );
     expect_text(&session, "line \"Bass\"  dynamics  | p:w | < | f:w r:q |");
     assert!(

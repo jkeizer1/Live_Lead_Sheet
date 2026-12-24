@@ -1,9 +1,9 @@
 # Canonical test song (valid): crates/lilypond_export/src/score.rs, test `triplets_marks_ties_slurs_cues`.
-# A triplet, a slurred note, a tie, a marcato and a cue.
+# A triplet, a slurred note, a tie, a marcato, and a cue on the Bass's cue line.
 song "T"
 chord_numeral_standard key_dependent
 cue_definitions
-  cue "Go" start
+  cue "start" start symbol "fad-play"
 track "Clock"
   type clock_and_transport
 track "Manual"
@@ -15,12 +15,10 @@ track "Bass"
   type mono_voice
   notes pitched
   clef bass
-track "Cues"
-  type cue_control
 section "A"
   key C major  meter 4/4  tempo 60 beats/min
   line "Bass"  | trp (C2:q D2:q E2:q) F2:q_ G2:q~ | G2:w>> |
-  line "Cues"  | "Go":h r:h | r:w |
+  line "Bass"  cue_line  | "start":h r:h | r:w |
 
 song_composition
   key C major  meter 4/4  tempo 100 beats/min

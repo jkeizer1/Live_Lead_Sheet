@@ -621,8 +621,7 @@ fn entry_text(entry: &TextEntry) -> String {
         }
         TextEntry::EuclidSteps { field }
         | TextEntry::FunctionContents { field, .. }
-        | TextEntry::ElementText { field, .. }
-        | TextEntry::CueBarText { field, .. } => format!(
+        | TextEntry::ElementText { field, .. } => format!(
             "{}  {}|{}",
             entry.prompt(),
             field.text_before_cursor(),
@@ -760,7 +759,7 @@ pub fn help_lines(session: &Session) -> (String, String) {
                 "F2:  Left/Right bar   Up/Down line   K key by semitone   F key by fifth   T tempo   (Shift: down)   C coupled/sampled"
             }
             Mode::SectionEditor => {
-                "F3:  Left/Right note   Ctrl+Left/Right bar   Shift select   1 2 4 8 6 3 length   . dots   D delete   R rest   > < ' _ ~ marks   E text   B bars   S section   K key   T tempo   M mute   Home/End line   Shift/Ctrl/Alt+Up/Down pitch"
+                "F3:  Left/Right note   Ctrl+Left/Right bar   Shift select   1 2 4 8 6 3 length   . dots   D delete   R rest   > < ' _ ~ marks   E text   * cue   B bars   S section   K key   T tempo   M mute   H hide   Alt+Home line itself   Home/End line   Shift/Ctrl/Alt+Up/Down pitch"
             }
             Mode::SongHarmony => {
                 "F4:  Left/Right bar   Up/Down entry   Shift+Left/Right range   Ctrl+Up/Down chords by step   Shift+Up/Down by semitone   Tab progressions"

@@ -5,14 +5,14 @@
 //! (EFS-6.3). Each accepted edit can be undone. Every text the document
 //! takes is first completed (`voice_lines`): a section that lacks a voice
 //! track's line gets one of rests, so every track has a line in every
-//! section.
+//! section, and a line of only rests takes its section's repeat signs.
 
 use song_text::parse_error::ParseError;
 use song_text::song_file::parse_song;
 use vocabulary::song::Song;
 
 use crate::song_source::SongSource;
-use crate::voice_lines::with_voice_lines;
+use crate::voice_lines::{with_rest_lines_repeating_as_section, with_voice_lines};
 
 /// Most edits kept for undo; older ones are let go.
 const UNDO_DEPTH: usize = 200;
@@ -71,7 +71,9 @@ pub fn read_song(file_name: &str, text: &str) -> Result<Song, Vec<String>> {
 /// completed.
 fn read_completed(file_name: &str, text: String) -> Result<(String, Song), Vec<String>> {
     let song: Song = read_song(file_name, &text)?;
-    let completed: String = with_voice_lines(&song, &text).map_err(|why: String| vec![why])?;
+    let completed: String = with_voice_lines(&song, &text)
+        .and_then(|with_lines: String| with_rest_lines_repeating_as_section(&song, &with_lines))
+        .map_err(|why: String| vec![why])?;
     if completed == text {
         return Ok((text, song));
     }

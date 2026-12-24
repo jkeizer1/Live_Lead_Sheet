@@ -7,6 +7,9 @@ pub enum AtlasFont {
     Bravura,
     /// Chord symbols, numerals and labels.
     DejaVuSans,
+    /// Cue symbols (`Cue_Spec.md`, section 5), by fefanto; SIL Open Font
+    /// Licence.
+    FontAudio,
 }
 
 impl AtlasFont {
@@ -16,6 +19,7 @@ impl AtlasFont {
         match self {
             AtlasFont::Bravura => "bravura/Bravura.otf",
             AtlasFont::DejaVuSans => "dejavu/DejaVuSans.ttf",
+            AtlasFont::FontAudio => "fontaudio/fontaudio.ttf",
         }
     }
 
@@ -25,8 +29,67 @@ impl AtlasFont {
         match self {
             AtlasFont::Bravura => "bravura",
             AtlasFont::DejaVuSans => "dejavu_sans",
+            AtlasFont::FontAudio => "fontaudio",
         }
     }
+}
+
+/// A cue symbol, by the glyph name fontaudio publishes, so a song's
+/// `symbol "fad-play"` finds it in the table.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CueSymbolGlyph {
+    pub glyph_name: &'static str,
+    pub codepoint: char,
+}
+
+/// fontaudio's glyph map, as published: one `"fad-play": "\\f17a",` pair
+/// per line, the codepoint in hexadecimal after `\\`.
+const FONTAUDIO_GLYPH_MAP: &str = include_str!("../../../assets/fonts/fontaudio/fontaudio.json");
+
+/// Every glyph fontaudio publishes: the song may name any of them as a cue
+/// symbol, so the atlas holds them all.
+///
+/// # Errors
+///
+/// When a line of the map names a glyph whose codepoint cannot be read, or
+/// the map names none.
+pub fn cue_symbol_glyphs() -> Result<Vec<CueSymbolGlyph>, String> {
+    let mut glyphs: Vec<CueSymbolGlyph> = Vec::new();
+    for line in FONTAUDIO_GLYPH_MAP.lines() {
+        let Some((glyph_name, after_name)) = line
+            .trim()
+            .strip_prefix('"')
+            .and_then(|text: &str| text.split_once('"'))
+        else {
+            continue;
+        };
+        let Some(value) = after_name
+            .trim_start()
+            .strip_prefix(':')
+            .map(str::trim)
+            .and_then(|text: &str| text.strip_prefix('"'))
+            .and_then(|text: &str| text.split('"').next())
+        else {
+            continue;
+        };
+        let codepoint: char = u32::from_str_radix(value.trim_start_matches('\\'), 16)
+            .ok()
+            .and_then(char::from_u32)
+            .ok_or_else(|| {
+                format!(
+                    "fontaudio.json: the codepoint \"{value}\" of {glyph_name} is not a \
+                     hexadecimal character code"
+                )
+            })?;
+        glyphs.push(CueSymbolGlyph {
+            glyph_name,
+            codepoint,
+        });
+    }
+    if glyphs.is_empty() {
+        return Err(String::from("fontaudio.json names no glyph"));
+    }
+    Ok(glyphs)
 }
 
 /// A music glyph, named as in the SMuFL specification so it can be looked
@@ -341,6 +404,26 @@ mod tests {
         assert_eq!(characters.len(), 95 + 8);
         assert!(characters.contains(&'C'));
         assert!(characters.contains(&'♭'));
+    }
+
+    #[test]
+    fn every_fontaudio_glyph_is_read_with_its_codepoint() {
+        let glyphs: Vec<CueSymbolGlyph> = cue_symbol_glyphs().unwrap();
+        assert_eq!(glyphs.len(), 155);
+        assert_eq!(
+            glyphs.first(),
+            Some(&CueSymbolGlyph {
+                glyph_name: "fad-ADR",
+                codepoint: '\u{F101}'
+            })
+        );
+        assert_eq!(
+            glyphs.last(),
+            Some(&CueSymbolGlyph {
+                glyph_name: "fad-zoomout",
+                codepoint: '\u{F19B}'
+            })
+        );
     }
 
     #[test]

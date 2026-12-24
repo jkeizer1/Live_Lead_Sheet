@@ -1,16 +1,19 @@
 # Canonical test song (deliberately wrong): crates/song_text/src/song_file.rs, test `first_repeat_only_belongs_inside_repeat_signs`.
-# ("1st repeat only") on a cue in bar 1, which no repeat signs hold. The loader must refuse it: the sign belongs to a cue inside |% ... %|.
+# ("1st repeat only") on a cue in bar 1 of SQ-1's cue line, which no repeat signs hold. The loader must refuse it: the sign belongs to a cue inside |% ... %|.
 song "T"
 chord_numeral_standard key_dependent
 cue_definitions
-  cue "Organ" program 3
+  cue "program" program 3 symbol "fad-preset-a"
 track "Clock"
   type clock_and_transport
-track "Cues"
-  type cue_control
+track "SQ-1"
+  type mono_voice
+  notes midi_note
+  clef treble
+  lead
 section "A"  key C major
   meter 4/4  tempo 120 beats/min
-  line "Cues" | "Organ"("1st repeat only"):w |% r:w %|
+  line "SQ-1"  cue_line | "program"("1st repeat only"):w |% r:w %|
 
 song_composition
   key C major  meter 4/4  tempo 100 beats/min

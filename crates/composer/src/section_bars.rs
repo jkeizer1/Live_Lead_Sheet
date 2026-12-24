@@ -11,9 +11,7 @@ use std::ops::Range;
 use song_text::line_places::{BarPlace, LinePlaces, RepeatGroup, bar_layout, line_places};
 use song_text::repeat_signs::{FEWEST_PLAYS, PLAYS_WITHOUT_NUMBER};
 use song_text::rhythm_bar::ElementForm;
-use vocabulary::song::{
-    ElementContents, Line, LineRole, Section, Song, Track, TrackKind, VoiceLayerNumber,
-};
+use vocabulary::song::{ElementContents, Line, LineRole, Section, Song, Track};
 use vocabulary::time_signature::TimeSignature;
 
 use crate::composed_bars::same_bars;
@@ -253,21 +251,6 @@ impl SectionLine<'_> {
     }
 }
 
-/// The role a written line has.
-fn role_of(written: &LineSource, track: &Track) -> Result<LineRole, String> {
-    let layer: VoiceLayerNumber =
-        VoiceLayerNumber::new(written.layer()).map_err(|error| error.to_string())?;
-    Ok(if written.sample_source {
-        LineRole::SampleSource(layer)
-    } else if written.dynamics {
-        LineRole::Dynamics
-    } else if matches!(track.kind(), TrackKind::CueControl) {
-        LineRole::CuePlacement
-    } else {
-        LineRole::VoiceLayer(layer)
-    })
-}
-
 fn section_lines<'a>(
     song: &'a Song,
     text: &str,
@@ -281,7 +264,7 @@ fn section_lines<'a>(
             .iter()
             .find(|track: &&Track| track.name() == line_source.track_name)
             .ok_or_else(|| format!("no track \"{}\"", line_source.track_name))?;
-        let role: LineRole = role_of(line_source, track)?;
+        let role: LineRole = line_source.role()?;
         let parts: Vec<PartInText> = parts_of(text, line_source);
         let layout: LinePlaces = bar_layout(&bars_texts(&parts))?;
         let line: Option<&Line> = section
@@ -289,7 +272,7 @@ fn section_lines<'a>(
             .iter()
             .find(|line: &&Line| line.track_name() == track.name() && line.role() == role);
         let read: Option<(&Line, LinePlaces)> = match (role, line) {
-            (LineRole::VoiceLayer(_) | LineRole::CuePlacement, Some(line)) => Some((
+            (LineRole::VoiceLayer(_) | LineRole::CueLine(_), Some(line)) => Some((
                 line,
                 line_places(&bars_texts(&parts), section.bar_meters())?,
             )),
@@ -1052,13 +1035,7 @@ fn bars_again_in(text: &str, section_name: &str, line: &Line) -> Result<Vec<bool
         .section(section_name)
         .and_then(|section: &SectionSource| {
             section.lines.iter().find(|written: &&LineSource| {
-                written.track_name == line.track_name()
-                    && !written.sample_source
-                    && !written.dynamics
-                    && match line.role() {
-                        LineRole::VoiceLayer(layer) => written.layer() == layer.value(),
-                        _ => true,
-                    }
+                written.track_name == line.track_name() && written.role() == Ok(line.role())
             })
         })
         .ok_or_else(|| {
@@ -1104,10 +1081,7 @@ fn check_section(
             .collect(),
     };
     for line in section.lines() {
-        if !matches!(
-            line.role(),
-            LineRole::VoiceLayer(_) | LineRole::CuePlacement
-        ) {
+        if !matches!(line.role(), LineRole::VoiceLayer(_) | LineRole::CueLine(_)) {
             continue;
         }
         let Some(new_line) = new_section.lines().iter().find(|new_line: &&Line| {

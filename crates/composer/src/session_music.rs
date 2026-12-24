@@ -81,9 +81,18 @@ pub struct Target<'a> {
     /// Bars from `first_bar`, at least 1.
     pub bar_count: usize,
     pub track: &'a Track,
+    /// Which of the track's lines the note and bar edits change: its first
+    /// voice layer, or one of its cue lines (`Cue_Spec.md`, section 6).
+    pub role: LineRole,
 }
 
 impl Target<'_> {
+    /// Whether the edits change one of the track's cue lines.
+    #[must_use]
+    pub fn on_cue_line(&self) -> bool {
+        matches!(self.role, LineRole::CueLine(_))
+    }
+
     /// An edit is written into the section as composed, so where the shown
     /// section is an entry's, the edit is taken back through the entry's
     /// modifiers. It is refused where a modifier cannot take it back exactly
@@ -159,7 +168,7 @@ pub(crate) const FIRST_SOURCE: LineRole = LineRole::SampleSource(VoiceLayerNumbe
 pub(crate) fn voice_of(track: &Track) -> Option<(VoiceKind, Clef)> {
     match track.kind() {
         TrackKind::Voice { voice, clef, .. } => Some((*voice, *clef)),
-        _ => None,
+        TrackKind::ClockAndTransport => None,
     }
 }
 

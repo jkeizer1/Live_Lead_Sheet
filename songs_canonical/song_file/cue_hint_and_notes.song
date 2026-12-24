@@ -1,0 +1,29 @@
+# Canonical test song (valid): crates/song_text/src/song_file.rs, test `a_cues_hint_and_notes_are_read`.
+# ArpDiv gives a hint and has notes; the notes hold #, | and --- as text, an indented table and a blank line, and come after the sections.
+song "T"
+chord_numeral_standard key_dependent
+cue_definitions
+  cue "ArpDiv"  cc 50 value 82  symbol "fad-arpplayorder"  hint "Arp division"
+  cue "start"  start  symbol "fad-play"
+track "Clock"
+  type clock_and_transport
+track "SQ-1"
+  type mono_voice
+  notes midi_note
+  clef treble
+  lead
+section "A"  key C major
+  meter 4/4  tempo 120 beats/min
+  line "SQ-1"  cue_line | "ArpDiv":w |
+
+cue_notes "ArpDiv"
+    Volca FM arp division, CC 50 # 0x32 --- not a comment
+
+    Division | Decimal CC Range
+      1/12   | 0 – 11
+cue_notes_close
+
+song_composition
+  key C major  meter 4/4  tempo 100 beats/min
+  "A"
+song_composition_close

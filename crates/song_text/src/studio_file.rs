@@ -1,6 +1,6 @@
 //! The studio file: `studio "Name"`, its `port` declarations, and a
-//! `track` block for each song track it serves, cue control tracks
-//! included (Song Notation, section 6).
+//! `track` block for each song track it serves (Song Notation, section 6).
+//! A voice track's block also serves the cues of its cue lines.
 //!
 //! A file with any mistake does not load, not even partly (EFS-6.3). That
 //! the studio covers a particular song is a separate check
@@ -83,8 +83,8 @@ impl StudioReader<'_> {
             // until the next one starts; the first message says why.
             self.finish_block();
             Err(String::from(
-                "destination blocks are gone. Give each cue track its own block instead: \
-                 track \"Cues\" with its port, and a channel if its cues send program or cc",
+                "destination blocks are gone. Remove this block: a cue goes to the port and \
+                 channel of the voice track whose cue line places it",
             ))
         } else if let Some(block) = self.block.as_mut() {
             read_settings(block, line)
@@ -436,7 +436,7 @@ mod tests {
         assert_eq!(bass.velocity.for_level(AccentLevel::Accent).value(), 115);
         assert!(studio.output_of("Clock").unwrap().channel.is_none());
         assert_eq!(
-            studio.output_of("Cues").unwrap().channel.unwrap().number(),
+            studio.output_of("SQ-1").unwrap().channel.unwrap().number(),
             1
         );
     }

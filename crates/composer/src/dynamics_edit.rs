@@ -255,7 +255,7 @@ impl BarDynamics {
 }
 
 /// A bar of rests in `meter`, as words on the beat: `r:w`, or `r:h. r:h`.
-fn rest_words(meter: TimeSignature) -> Result<Vec<String>, String> {
+pub(crate) fn rest_words(meter: TimeSignature) -> Result<Vec<String>, String> {
     rests_words(meter, 0, meter.bar_length().ticks())
 }
 
@@ -394,7 +394,7 @@ pub fn write_bars_dynamics(
 }
 
 /// The text with a new line headed `head` (`line "Bass"  dynamics`,
-/// `line "Cues"`): the bars and repeat signs of the target track's first
+/// `line "Keys"  cue_line 2`): the bars and repeat signs of the target track's first
 /// line, a rest in every bar. It goes under the lines of track `under` in
 /// the section, or under the section's last line.
 ///

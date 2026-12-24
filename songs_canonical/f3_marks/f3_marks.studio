@@ -1,0 +1,14 @@
+studio "F3 marks"
+
+port "Keys_Port"
+port "Bass_Port"
+port "Clock_Port"
+
+track "Keys"
+  port "Keys_Port"  channel 1
+
+track "Bass"
+  port "Bass_Port"  channel 2
+
+track "Clock"
+  port "Clock_Port"

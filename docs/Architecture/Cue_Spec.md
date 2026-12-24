@@ -1,5 +1,11 @@
 # Live Lead Sheet — Cue Specification
 
+Revision 4 — 23 Dec 2026 (sections 1, 5, 8 and 9: a cue's hint of at most 20 characters and its notes in a `cue_notes` block; the example cue is ArpDiv)
+
+Revision 3 — 23 Dec 2026 (section 6: the cue R places is the nearest cue before the rest on the line)
+
+Revision 2 — 23 Dec 2026 (section 5: a cue is a standard note with its small symbol above it; section 9: a symbol name fontaudio does not list is refused)
+
 Revision 1 — 23 Dec 2026 (first version: `Cue_2.md` and `Cue_3.md` combined, with the decisions of the 23 Dec 2026 review)
 
 This document specifies cues: what a cue sends, how the song holds cues,
@@ -35,7 +41,17 @@ cue_definitions
   cue "program"   program 14                           symbol "fad-preset-a"
   cue "LPF"       cc 74                                symbol "fad-filter-lowpass"
   cue "LPF open"  cc 74 value 100                      symbol "fad-filter-lowpass"
-  cue "AroDiv"    cc 50 value 82   delay_cue 20 ms     symbol "fad-arpplayorder"
+  cue "ArpDiv"    cc 50 value 82   delay_cue 20 ms     symbol "fad-arpplayorder"  hint "Arp division"
+
+cue_notes "ArpDiv"
+  The Korg Volca FM arpeggiator division is controlled via MIDI CC 50,
+  the 0–127 range divided into 11 rhythmic subdivisions:
+
+  Division    Decimal CC Range
+  1/12        0 – 11
+  1/8         12 – 23
+  ...
+cue_notes_close
 ```
 
 - `cue_definitions` is written once in the song, before the sections
@@ -62,6 +78,16 @@ cue_definitions
   is no default symbol: a definition without one is refused. The song
   names a symbol by its fontaudio glyph name (`symbol "<glyph name>"`),
   which stays valid as more glyphs are added.
+- **Hint:** a definition may give a short hint, at most 20 characters
+  (`hint "Arp division"`). It says in a few words what the cue does or
+  what its values mean.
+- **Notes:** a definition may have notes: any text, over as many lines as
+  needed, for what a hint cannot hold, such as a device's table of value
+  ranges. They are written in a `cue_notes "<name>"` block ending with
+  `cue_notes_close`, after `cue_definitions`, at most one block per cue.
+  The block's lines are kept as written, less their common indent; nothing
+  inside is read as notation, so `#`, `|` and `---` are text. Renaming or
+  deleting a cue renames or deletes its notes.
 
 ### Messages
 
@@ -114,7 +140,7 @@ section "Verse"
   key C major  meter 4/4
   line "VolcaFM"               | C4:q E4:q G4:q E4:q |
   line "VolcaFM"  cue_line     | "ArpType" 40:q r:q "ArpType" 0:q r:q |
-  line "VolcaFM"  cue_line 2   | "AroDiv"(delay_cue:20ms) 82:q r:h. |
+  line "VolcaFM"  cue_line 2   | "ArpDiv"(delay_cue:20ms) 82:q r:h. |
 ```
 
 On beat 1, cue line 1 sends cc 49 value 40 and cue line 2 sends cc 50
@@ -137,7 +163,7 @@ function. Two options exist; when both are written they share the
 parentheses:
 
 ```
-"AroDiv"(delay_cue:20ms) 82:q
+"ArpDiv"(delay_cue:20ms) 82:q
 "LPF"("1st repeat only") 30:q
 "LPF"("1st repeat only", delay_cue:20ms) 30:q
 ```
@@ -224,18 +250,22 @@ parameter named.
 
 - **A track's cue lines are rendered below its notes line,** under its
   dynamics line, one under another. Every track shows its own cue lines.
-- Each cue line is rendered as any line: rests, and cues as **cue
-  symbols** with their note values and dots.
+- Each cue line is rendered as any line, on one staff line: rests, and
+  each cue as a note in standard notation, with the notehead, stem, flags
+  and dots of its note value. Stems go down, leaving the room above the
+  note for its cue symbol.
 - **Cue symbols** come from the fontaudio font
-  (`assets/fonts/fontaudio/`). A cue symbol is drawn in place of the
-  notehead, with the stem and flags of its note value, as a note is
-  drawn. Each definition names its
-  symbol (section 1). V1 offers no way to add symbols from the program.
+  (`assets/fonts/fontaudio/`). A cue's symbol is drawn small, above its
+  note. Each definition names its symbol (section 1). V1 offers no way to
+  add symbols from the program.
 - Cue names are not rendered as text on the line: on a line of short
   notes, text labels overlap.
 - The use's value (controller value or program number) is rendered in
-  small text above the cue symbol's head.
+  small text above the cue symbol.
 - The delay is not rendered.
+- **While a cue is selected on a cue line,** the message line shows its
+  name, value and hint: `"ArpDiv" 82: Arp division`. A cue with no hint
+  shows its name and value.
 
 ### Hiding lines
 
@@ -273,8 +303,10 @@ A cue line takes the same keys in the Section Editor (F3) as any line:
   voice lines.
 - ↑ and ↓ move among the cue lines and the other lines.
 - R makes a rest a cue of the same length, and a cue a rest. The cue R
-  places is the cue last placed on the line, or the first definition when
-  the line has none.
+  places is the nearest cue before the rest on the line, by its name and
+  value, without its options; when no cue comes before it, the song's
+  first definition. In `"LPF" 40:q r:q "LVL" 90:q r:q`, R on beat 2 places
+  `"LPF" 40` and R on beat 4 places `"LVL" 90`.
 - 1 2 4 8 6 3 set the length (whole note to thirty-second note), and `.`
   adds a dot.
 - D or Delete deletes; Ctrl+C, Ctrl+X and Ctrl+V copy, cut and paste.
@@ -311,13 +343,13 @@ A cue line takes the same keys in the Section Editor (F3) as any line:
 │   LVL      <symbol>  cc 41 32         │ Placement                                 │
 │   SPD      <symbol>  cc 43            │      cue line 2, bar 1                    │
 │   Vel      <symbol>  cc 45 32         │      beat 1, quarter note                 │
-│   ArpType  <symbol>  cc 49 15         │ AroDiv                                    │
-│ ▸ AroDiv   <symbol>  cc 50 82         │    Value      [ 25 ]                      │
+│   ArpType  <symbol>  cc 49 15         │ ArpDiv                                    │
+│ ▸ ArpDiv   <symbol>  cc 50 82         │    Value      [ 25 ]                      │
 │   program  <symbol>  14               │    Sends      value  ramp  ramp on a line │
 │   start    <symbol>                   │    Cue delay  [ 0 ] ms                    │
 │   stop     <symbol>                   │    Passes     every pass  1st repeat only │
 │   continue <symbol>                   │                                           │
-│                                       │  Writes    "AroDiv" 25:q                  │
+│                                       │  Writes    "ArpDiv" 25:q                  │
 │                                       │                                           │
 │ [New]   [Edit]   [Delete]             │  [Apply]   [Cancel]                       │
 └───────────────────────────────────────┴───────────────────────────────────────────┘
@@ -376,14 +408,20 @@ cue.
 
 | Definition | Fields |
 |---|---|
-| A named `cc` cue | Name, CC number, Default value (or none), Default delay (ms), Symbol |
-| `start`, `stop`, `continue` | Symbol, Default delay (ms) |
-| `program` | Symbol, Default program number (or none), Default delay (ms) |
+| A named `cc` cue | Name, CC number, Default value (or none), Default delay (ms), Symbol, Hint (+ notes) |
+| `start`, `stop`, `continue` | Symbol, Default delay (ms), Hint (+ notes) |
+| `program` | Symbol, Default program number (or none), Default delay (ms), Hint (+ notes) |
 
 - **Symbol** opens a pop-up grid of the available cue symbols.
 - **Default delay** starts at 0 ms.
-- **[Update]** writes the definition to `cue_definitions`; **[Cancel]** or
-  Esc drops the change.
+- **Hint** takes at most 20 characters: typing stops at 20, and a longer
+  paste is cut at 20.
+- **+** beside Hint opens the Notes window: the cue's notes, typed or
+  pasted (Ctrl+V) over as many lines as needed. Enter starts a new line;
+  Done keeps the text; Esc drops the change. The notes are shown only
+  here.
+- **[Update]** writes the definition to `cue_definitions`, and its notes
+  to their `cue_notes` block; **[Cancel]** or Esc drops the change.
 - Refused, with the reason in the dialog: a name already used, a fixed
   name or a name that reads as a message (section 1), a definition with
   no symbol, and a change that a placed use no longer fits.
@@ -402,6 +440,11 @@ cue.
 | Two `cue "LPF"` lines in `cue_definitions` | A cue name is unique in the song. |
 | A second `cue_definitions` block | It is written once. |
 | `cue "LPF"  cc 74` with no `symbol` | Every definition names its symbol. |
+| `hint "Arpeggiator division"`, longer than 20 characters | A hint is at most 20 characters. |
+| `cue_notes "ArpDvi"` with no `cue "ArpDvi"` | Notes belong to a defined cue. |
+| Two `cue_notes "ArpDiv"` blocks | A cue has at most one block of notes. |
+| `cue_notes "ArpDiv"` with no `cue_notes_close` | The block ends with `cue_notes_close`. |
+| `symbol "fad-plya"`, a name not in `assets/fonts/fontaudio/fontaudio.json` | A symbol is one of fontaudio's glyphs, by the name fontaudio lists. |
 | `cue "Organ"  program 3` | A named cue is a `cc` cue; program changes use `"program"`. |
 | `cue "start"  stop` | A fixed name sends its own message. |
 | `cue "cc 74"  cc 74` | A name may not read as a message. |
@@ -558,6 +601,7 @@ document and number it came from.
 
 **Q14 (CLOSED, Jim, 23 Dec 2026):** How does the song name a definition's cue symbol, and how are the symbols with stems made?
 - Conclusion: the song names a symbol by its fontaudio glyph name, which stays valid as more glyphs are added. `atlas_tool` adds the fontaudio glyphs to the atlas under those names. F3 draws the cue symbol in place of the notehead, with the stem and flags it already draws for a note; no stemmed symbols are generated. Before the names are fixed, check that fontaudio publishes a list of its glyph names.
+- REVISED: Dec 23: Standard note headers will be used with the symbol drawn above it with its value, if any
 - Found: the atlas (`assets/atlas/glyphs.txt`) indexes each glyph by font, codepoint and name (`bravura E050 gClef`); its place in the image (row and column) changes whenever the atlas is rebuilt. F3 draws a note as a notehead glyph, a stem line and a Bravura flag glyph.
 - Context: every definition must name its symbol (section 1); the examples write `symbol "…"` as a placeholder. The symbols come from the fontaudio font, each generated with the note value's stem attached (section 5). The Cue Definition Dialog offers them in a pop-up grid.
 - To settle: the name the song writes for a symbol (the fontaudio glyph name, or a name of our own); whether the stemmed symbols are generated into the glyph atlas (`assets/atlas/`) by a tool, or drawn at run time from the glyph and a stem; how eighth and shorter values are drawn (flags, or beams as on other lines).
@@ -566,7 +610,8 @@ document and number it came from.
     - I am assuming it is an index of some sort (row,col).
 
 
-**OPEN_QUESTION Q13 (raised 18 Dec 2026 12:51; was Cue_2 Q7):** Do the program's other deletes follow the cue delete?
+**Q13** (Closed, Jim 23 Dec 2026). Raised 18 Dec 2026 12:51; was Cue_2 Q7):** Do the program's other deletes follow the cue delete?
+- Conclusion: The program should warn that cues exist, then offer to delete them all to delete the line. No need to list each cue.
 - Context: deleting a defined cue that lines still place names every use; a second Delete removes the cue and every use (section 7). Jim: this should be the standard for every delete of something in use, instead of refusing and leaving the musician to find each use.
 - To do once the cue work is done: list the deletes that refuse while their item is in use (likely a track in F6 that lines still use, a section the song composition plays), and for each propose the same Delete, Delete behaviour.
 - Raised: Jim, on the cue dialog, 18 Dec 2026.

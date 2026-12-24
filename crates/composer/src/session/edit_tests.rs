@@ -54,14 +54,14 @@ fn expect_text(session: &Session, wanted: &str) {
 }
 
 #[test]
-fn a_shorter_note_pads_the_bar_and_the_note_after_keeps_its_length() {
+fn a_shorter_note_keeps_its_place_and_a_rest_takes_the_time_it_gave_up() {
     let mut session: Session = session();
     select(&mut session, LENGTHS, 0, BASS, 1);
     session.handle(Command::Length(LengthKey::Value(BaseValue::Eighth)));
     expect_done(&session);
-    // The notes after keep their lengths, and the bar is padded with an
-    // eighth rest at its end.
-    expect_text(&session, "| C2:q G2:e E2:q G2:q r:e | C2:w |");
+    // The quarter note on beat 2 made an eighth note: an eighth rest after
+    // it, and the notes after keep their places and lengths.
+    expect_text(&session, "| C2:q G2:e r:e E2:q G2:q | C2:w |");
 }
 
 #[test]

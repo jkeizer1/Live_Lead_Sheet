@@ -138,23 +138,82 @@ fn new_length(element: &WrittenElement, key: LengthKey) -> Result<u64, String> {
     Ok(changed.ticks())
 }
 
-/// The selected elements take a new length; each bar touched is fitted
-/// again (`fit_bar`).
+/// The selected elements take a new length. A note made shorter keeps its
+/// place and the notes after it keep theirs: the time it gives up is a rest
+/// right after it, on the beat (a half note made a quarter note becomes a
+/// quarter note and a quarter rest). A note made longer takes its time from
+/// the rests at the end of the bar, or holds the bar over full (`fit_bar`).
 ///
 /// # Errors
 ///
 /// When a length has no value to change, or a bar cannot be padded.
 pub fn change_length(work: &mut WorkLine, range: NoteRange, key: LengthKey) -> Result<(), String> {
-    let mut touched: Vec<(usize, usize)> = Vec::new();
+    // Each element changed: its bar, its place, and its length before.
+    let mut touched: Vec<(usize, usize, u64)> = Vec::new();
     for index in range.indices() {
         let (bar_index, place) = work
             .locate(index)
             .ok_or_else(|| String::from("no note is selected"))?;
         let element: &mut WorkElement = &mut work.bars[bar_index][place];
+        let old_ticks: u64 = element.written.length_ticks;
         element.written.length_ticks = new_length(&element.written, key)?;
-        touched.push((bar_index, place));
+        touched.push((bar_index, place, old_ticks));
     }
-    fit_touched_bars(work, &touched)
+    // Last first, so the places before each insertion still hold.
+    let mut fitted: Vec<(usize, usize)> = Vec::new();
+    for (bar_index, place, old_ticks) in touched.into_iter().rev() {
+        if !rest_after_shortened(work, (bar_index, place), old_ticks) {
+            fitted.push((bar_index, place));
+        }
+    }
+    fitted.reverse();
+    fit_touched_bars(work, &fitted)
+}
+
+/// After the element at `place` of bar `bar_index` was made shorter than
+/// `old_ticks`: the time it gave up as rests right after it, on the beat,
+/// so nothing after it moves. False when it was not made shorter, or that
+/// time cannot be written as rests on the beat (a triplet's), and the bar
+/// is to be fitted as for any edit.
+fn rest_after_shortened(
+    work: &mut WorkLine,
+    (bar_index, place): (usize, usize),
+    old_ticks: u64,
+) -> bool {
+    let bar: &Vec<WorkElement> = &work.bars[bar_index];
+    let new_ticks: u64 = bar[place].written.length_ticks;
+    if new_ticks >= old_ticks {
+        return false;
+    }
+    let start_ticks: u64 = bar[..place]
+        .iter()
+        .map(|element: &WorkElement| element.written.length_ticks)
+        .sum();
+    let octave: i8 = bar[place].written.octave_shift_octaves;
+    let meter: TimeSignature = work.bar_meters[bar_index];
+    // The rests already after it join the freed time, all written again on
+    // the beat: a dotted half note and a quarter rest, made a quarter note,
+    // give a quarter rest and a half rest.
+    let rests_after: usize = bar[place + 1..]
+        .iter()
+        .take_while(|element: &&WorkElement| element.written.sound == WrittenSound::Rest)
+        .count();
+    let rests_after_ticks: u64 = bar[place + 1..place + 1 + rests_after]
+        .iter()
+        .map(|element: &WorkElement| element.written.length_ticks)
+        .sum();
+    let Ok(freed) = rests(
+        meter,
+        start_ticks + new_ticks,
+        start_ticks + old_ticks + rests_after_ticks,
+        octave,
+    ) else {
+        return false;
+    };
+    // A rest now follows it, so a tie to the next note is broken.
+    work.bars[bar_index][place].written.tied_to_next = false;
+    work.bars[bar_index].splice(place + 1..place + 1 + rests_after, freed);
+    true
 }
 
 /// Fits every bar of `touched` (bar, place), keeping each element the edit
@@ -685,6 +744,25 @@ mod tests {
         )
         .unwrap();
         assert_eq!(words(&work), expected(&[("C", 2), ("r", 2), ("r", 4)]));
+    }
+
+    #[test]
+    fn a_half_note_made_a_quarter_note_is_followed_by_a_quarter_rest() {
+        // Two half notes; the first made a quarter note. The second keeps
+        // its place on beat 3.
+        let mut work: WorkLine = bar_of(&[("C", 4), ("D", 4)]);
+        change_length(
+            &mut work,
+            NoteRange::one(0),
+            LengthKey::Value(BaseValue::Quarter),
+        )
+        .unwrap();
+        assert_eq!(words(&work), expected(&[("C", 2), ("r", 2), ("D", 4)]));
+        // A note made longer still takes its time from the rests at the
+        // bar's end: the quarter rest there goes, and D moves later.
+        let mut longer: WorkLine = bar_of(&[("C", 2), ("D", 4), ("r", 2)]);
+        change_length(&mut longer, NoteRange::one(0), LengthKey::Double).unwrap();
+        assert_eq!(words(&longer), expected(&[("C", 4), ("D", 4)]));
     }
 
     #[test]

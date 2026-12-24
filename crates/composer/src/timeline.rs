@@ -7,6 +7,7 @@ use note_spelling::note_value::NoteValue;
 use player::voicing::sounding_chord;
 use song_text::line_places::bar_layout;
 use vocabulary::bar_meters::BarMeters;
+use vocabulary::cue::{CueDefinition, CueSend};
 use vocabulary::dynamics::DynamicMark;
 use vocabulary::interval::Interval;
 use vocabulary::key::Key;
@@ -14,8 +15,8 @@ use vocabulary::numeral_standard::NumeralStandard;
 use vocabulary::pitch::Pitch;
 use vocabulary::rhythm_pattern::{ElementKind, ElementMarks};
 use vocabulary::song::{
-    ChordPlace, Clef, ElementContents, Line, LineElement, LineRole, Section, Song, Track,
-    TrackKind, TrackNotes, VoiceKind, VoiceLayerNumber,
+    ChordPlace, Clef, CueLineNumber, ElementContents, Line, LineElement, LineRole, Section, Song,
+    Track, TrackKind, TrackNotes, VoiceKind, VoiceLayerNumber,
 };
 use vocabulary::tempo::Tempo;
 use vocabulary::tempo_mark::TempoMarkKind;
@@ -120,6 +121,44 @@ pub struct TrackBarView {
     /// (Song Notation, section 5, "Dynamics, in rhythm notation"); its
     /// stretches with no change (`r`) are left out.
     pub dynamics: Vec<DynamicView>,
+    /// The track's cue lines in the bar, by number, line 1 first
+    /// (`Cue_Spec.md`, section 5).
+    pub cue_lines: Vec<CueLineBarView>,
+}
+
+/// One of a track's cue lines in one bar.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CueLineBarView {
+    /// The cue line's number, from 1.
+    pub number: u8,
+    pub elements: Vec<CueElementView>,
+}
+
+/// One element of a cue line in a bar: a rest, or a cue.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CueElementView {
+    pub offset_ticks: u64,
+    pub length_ticks: u64,
+    /// The written value, when it has one; inside a triplet, the value
+    /// before the triplet squeezes it.
+    pub value: Option<NoteValue>,
+    pub triplet: bool,
+    /// `None` for a rest.
+    pub cue: Option<CueView>,
+    /// The element's place in its line (for editing).
+    pub line_element_index: usize,
+}
+
+/// A cue as the screen draws it: its symbol, and the value it sends.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CueView {
+    /// The definition's name.
+    pub name: String,
+    /// The fontaudio glyph name of the definition's symbol (`fad-play`).
+    pub glyph_name: String,
+    /// The controller value or program number the cue sends, drawn above
+    /// its symbol; `None` for Start, Stop and Continue, which send none.
+    pub value: Option<u8>,
 }
 
 /// A level, crescendo or diminuendo of a dynamics line, where it stands in
@@ -337,6 +376,7 @@ impl Timeline {
                 start_ticks,
                 composed_bars_of(song, source, text, section),
             );
+            add_cue_lines(&mut entry.bars, section, &tracks, song.cue_definitions());
             mark_bars_again(&mut entry, &tracks, source, text);
             if written.repeat_count == 0 {
                 entry.muted = true;
@@ -377,6 +417,7 @@ impl Timeline {
             0,
             composed_bars_of(song, source, text, section),
         );
+        add_cue_lines(&mut entry.bars, section, &tracks, song.cue_definitions());
         mark_bars_again(&mut entry, &tracks, source, text);
         entry.section_tempo_words = source
             .section(section_name)
@@ -520,6 +561,142 @@ fn add_dynamics(bars: &mut [BarView], track_index: usize, line: &Line, bar_meter
     }
 }
 
+/// Each voice track's cue lines in `section`, bar by bar, line 1 first,
+/// with each cue's symbol from its definition. Repeat groups are written
+/// out in the lines, so a cue in a repeat is in every pass's bar.
+fn add_cue_lines(
+    bars: &mut [BarView],
+    section: &Section,
+    tracks: &[(&Track, TrackView)],
+    definitions: &[CueDefinition],
+) {
+    let bar_meters: &BarMeters = section.bar_meters();
+    for (track_index, (track, _)) in tracks.iter().enumerate() {
+        let mut lines: Vec<(CueLineNumber, &Line)> = section
+            .lines()
+            .iter()
+            .filter(|line: &&Line| line.track_name() == track.name())
+            .filter_map(|line: &Line| match line.role() {
+                LineRole::CueLine(number) => Some((number, line)),
+                _ => None,
+            })
+            .collect();
+        lines.sort_by_key(|(number, _)| *number);
+        for (number, line) in lines {
+            for bar in bars.iter_mut() {
+                if let Some(track_bar) = bar.tracks.get_mut(track_index) {
+                    track_bar.cue_lines.push(CueLineBarView {
+                        number: number.value(),
+                        elements: Vec::new(),
+                    });
+                }
+            }
+            for (line_element_index, line_element) in line.elements().iter().enumerate() {
+                let (bar_index, offset_ticks): (usize, u64) =
+                    bar_meters.bar_at(line_element.element().start().ticks());
+                let Some(cue_line) = bars
+                    .get_mut(bar_index)
+                    .and_then(|bar: &mut BarView| bar.tracks.get_mut(track_index))
+                    .and_then(|track_bar: &mut TrackBarView| track_bar.cue_lines.last_mut())
+                else {
+                    continue;
+                };
+                cue_line.elements.push(cue_element_view(
+                    line_element,
+                    (line_element_index, offset_ticks),
+                    definitions,
+                ));
+            }
+        }
+    }
+}
+
+fn cue_element_view(
+    line_element: &LineElement,
+    (line_element_index, offset_ticks): (usize, u64),
+    definitions: &[CueDefinition],
+) -> CueElementView {
+    cue_view_of(
+        line_element.element().length().ticks(),
+        line_element.contents(),
+        (line_element_index, offset_ticks),
+        definitions,
+    )
+}
+
+/// The cue line's views of a work copy, bar by bar, while one of its bars
+/// is held over full in the editor.
+#[must_use]
+pub fn cue_work_views(definitions: &[CueDefinition], work: &WorkLine) -> Vec<Vec<CueElementView>> {
+    let mut line_element_index: usize = 0;
+    work.bars
+        .iter()
+        .map(|bar| {
+            let mut offset_ticks: u64 = 0;
+            bar.iter()
+                .map(|element| {
+                    let contents: Option<&ElementContents> = match &element.written.sound {
+                        WrittenSound::Plays(contents) => Some(contents),
+                        WrittenSound::Rest | WrittenSound::FromSource => None,
+                    };
+                    let view: CueElementView = cue_view_of(
+                        element.written.length_ticks,
+                        contents,
+                        (line_element_index, offset_ticks),
+                        definitions,
+                    );
+                    line_element_index += 1;
+                    offset_ticks += element.written.length_ticks;
+                    view
+                })
+                .collect()
+        })
+        .collect()
+}
+
+fn cue_view_of(
+    length_ticks: u64,
+    contents: Option<&ElementContents>,
+    (line_element_index, offset_ticks): (usize, u64),
+    definitions: &[CueDefinition],
+) -> CueElementView {
+    let plain: Option<NoteValue> = NoteValue::from_ticks(length_ticks);
+    // A triplet note plays 2/3 of its written value: written = played × 3/2.
+    let triplet_value: Option<NoteValue> =
+        if plain.is_none() && (length_ticks * 3).is_multiple_of(2) {
+            NoteValue::from_ticks(length_ticks * 3 / 2)
+        } else {
+            None
+        };
+    let cue: Option<CueView> = match contents {
+        Some(ElementContents::Cue(placed)) => {
+            // The song refuses a cue whose definition is missing, so a
+            // placed cue always finds its symbol.
+            definitions
+                .iter()
+                .find(|definition: &&CueDefinition| definition.name() == placed.name())
+                .map(|definition: &CueDefinition| CueView {
+                    name: placed.name().to_string(),
+                    glyph_name: definition.symbol().glyph_name().to_string(),
+                    value: match placed.send() {
+                        CueSend::ControlChange { value, .. } => Some(value.value()),
+                        CueSend::ProgramChange { program } => Some(program.value()),
+                        CueSend::Transport(_) => None,
+                    },
+                })
+        }
+        _ => None,
+    };
+    CueElementView {
+        offset_ticks,
+        length_ticks,
+        value: plain.or(triplet_value),
+        triplet: triplet_value.is_some(),
+        cue,
+        line_element_index,
+    }
+}
+
 /// The song's voice tracks, each with its view.
 fn voice_tracks(song: &Song) -> Vec<(&Track, TrackView)> {
     song.tracks()
@@ -541,7 +718,7 @@ fn voice_tracks(song: &Song) -> Vec<(&Track, TrackView)> {
                     midi_notes: *notes == vocabulary::song::TrackNotes::MidiNote,
                 },
             )),
-            _ => None,
+            TrackKind::ClockAndTransport => None,
         })
         .collect()
 }
@@ -1002,6 +1179,64 @@ mod tests {
     const DEMO: &str = include_str!("../../../songs_canonical/composer/composer_demo.song");
     const TEMPO_MARKS: &str =
         include_str!("../../../songs_canonical/timeline/tempo_mark_views.song");
+
+    #[test]
+    fn each_tracks_cue_lines_are_in_its_bars_with_their_symbols() {
+        const CUE_LINES: &str =
+            include_str!("../../../songs_canonical/timeline/cue_line_views.song");
+        let song: Song = read_song("cue_line_views.song", CUE_LINES).unwrap();
+        let timeline: Timeline = Timeline::build(&song, &SongSource::read(CUE_LINES), CUE_LINES);
+        let entry: &EntryView = &timeline.entries[0];
+        // Bar 1, cue line 1 first though written second.
+        let lines: &[CueLineBarView] = &entry.bars[0].tracks[0].cue_lines;
+        assert_eq!(
+            lines.iter().map(|line| line.number).collect::<Vec<u8>>(),
+            vec![1, 2]
+        );
+        let cues = |line: &CueLineBarView| -> Vec<Option<(String, String, Option<u8>)>> {
+            line.elements
+                .iter()
+                .map(|element: &CueElementView| {
+                    element
+                        .cue
+                        .as_ref()
+                        .map(|cue| (cue.name.clone(), cue.glyph_name.clone(), cue.value))
+                })
+                .collect()
+        };
+        let lpf = |value: u8| {
+            Some((
+                String::from("LPF"),
+                String::from("fad-filter-lowpass"),
+                Some(value),
+            ))
+        };
+        assert_eq!(
+            cues(&lines[0]),
+            vec![
+                lpf(64),
+                Some((String::from("start"), String::from("fad-play"), None)),
+                None
+            ]
+        );
+        // The program change sends the definition's number.
+        assert_eq!(
+            cues(&lines[1]),
+            vec![
+                Some((
+                    String::from("program"),
+                    String::from("fad-preset-a"),
+                    Some(3)
+                )),
+                None
+            ]
+        );
+        assert_eq!(lines[0].elements[1].offset_ticks, TICKS_PER_QUARTER_NOTE);
+        // Bar 2 is played twice; both passes carry the cue.
+        for bar in &entry.bars[1..3] {
+            assert_eq!(cues(&bar.tracks[0].cue_lines[0]), vec![lpf(30)]);
+        }
+    }
 
     #[test]
     fn bars_written_again_carry_the_sign() {

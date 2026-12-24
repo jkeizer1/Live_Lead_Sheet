@@ -12,8 +12,8 @@ use vocabulary::modifier::{Modifier, Modifiers};
 use vocabulary::numeral_standard::NumeralStandard;
 use vocabulary::score_length::ScoreLength;
 use vocabulary::song::{
-    ChordPlace, Clef, Line, LineRole, Section, Song, SongError, Track, TrackKind, TrackNotes,
-    VoiceKind, VoiceLayerName, VoiceLayerNumber,
+    ChordPlace, Clef, CueLineNumber, Line, LineRole, Section, Song, SongError, Track, TrackKind,
+    TrackNotes, VoiceKind, VoiceLayerName, VoiceLayerNumber,
 };
 use vocabulary::tempo::{Tempo, TempoError};
 use vocabulary::ticks::TICKS_PER_QUARTER_NOTE;
@@ -56,6 +56,9 @@ struct RawLine {
     sample_source: bool,
     /// `dynamics` written after the track's name: the line holds levels.
     dynamics: bool,
+    /// `cue_line n` (or `cue_line`, line 1) written after the track's name:
+    /// the line places cues.
+    cue_line: Option<CueLineNumber>,
     line_number: usize,
     parts: Vec<RawBarsText>,
 }
@@ -351,6 +354,11 @@ struct SongReader<'a> {
     cue_definitions_line: Option<usize>,
     /// True while the lines of the `cue_definitions` block are read.
     in_cue_definitions: bool,
+    /// The `cue_notes` block being read: its cue's name, its line, and its
+    /// lines as written.
+    notes: Option<(String, usize, Vec<String>)>,
+    /// Each cue's notes read, with the line its block starts on.
+    cue_notes: Vec<(String, usize, String)>,
     /// The sections that play, in play order: built from the definitions
     /// when the file has been read, as the composition names them.
     sections: Vec<Section>,
@@ -389,6 +397,8 @@ pub fn parse_song(file_name: &str, text: &str) -> Result<Song, Vec<ParseError>> 
         cue_definitions: Vec::new(),
         cue_definitions_line: None,
         in_cue_definitions: false,
+        notes: None,
+        cue_notes: Vec::new(),
         sections: Vec::new(),
         composed_sections: Vec::new(),
         definitions: Vec::new(),
@@ -398,12 +408,52 @@ pub fn parse_song(file_name: &str, text: &str) -> Result<Song, Vec<ParseError>> 
         skipping_second_composition: false,
     };
     for (index, raw_line) in text.lines().enumerate() {
+        // A `cue_notes` block's lines are text, kept as written: nothing in
+        // them is a comment or notation.
+        if reader.notes.is_some() {
+            reader.read_notes_line(raw_line);
+            continue;
+        }
         let line: &str = without_comment(raw_line).trim();
         if !line.is_empty() {
             reader.read_line(index + 1, line);
         }
     }
     reader.finish()
+}
+
+/// The keyword that ends a `cue_notes` block, alone on its line.
+pub const CUE_NOTES_CLOSE: &str = "cue_notes_close";
+
+/// A `cue_notes` block's lines as the cue's notes: less their common
+/// indent, without the blank lines at the start and end.
+#[must_use]
+pub fn notes_text(lines: &[String]) -> String {
+    let indent: usize = lines
+        .iter()
+        .filter(|line: &&String| !line.trim().is_empty())
+        .map(|line: &String| line.len() - line.trim_start().len())
+        .min()
+        .unwrap_or(0);
+    let kept: Vec<&str> = lines
+        .iter()
+        .map(|line: &String| {
+            if line.trim().is_empty() {
+                ""
+            } else {
+                line.get(indent..).unwrap_or(line.trim_start()).trim_end()
+            }
+        })
+        .collect();
+    let first: usize = kept
+        .iter()
+        .position(|line| !line.is_empty())
+        .unwrap_or(kept.len());
+    let last: usize = kept
+        .iter()
+        .rposition(|line| !line.is_empty())
+        .map_or(first, |at| at + 1);
+    kept[first..last.max(first)].join("\n")
 }
 
 impl SongReader<'_> {
@@ -433,6 +483,12 @@ impl SongReader<'_> {
             self.start_song(line_number, rest)
         } else if let Some(rest) = keyword_rest(line, "chord_numeral_standard") {
             self.read_numeral_standard(rest)
+        } else if let Some(rest) = keyword_rest(line, "cue_notes") {
+            self.start_cue_notes(line_number, rest)
+        } else if keyword_rest(line, CUE_NOTES_CLOSE).is_some() {
+            Err(String::from(
+                "cue_notes_close with no cue_notes block open. Open one with cue_notes \"Name\"",
+            ))
         } else if let Some(rest) = keyword_rest(line, "cue_definitions") {
             self.start_cue_definitions(line_number, rest)
         } else if let Some(rest) = keyword_rest(line, "track") {
@@ -521,6 +577,83 @@ impl SongReader<'_> {
         Ok(())
     }
 
+    /// `cue_notes "ArpDiv"`: the notes of a defined cue follow, as text,
+    /// until `cue_notes_close` (`Cue_Spec.md`, section 1).
+    fn start_cue_notes(&mut self, line_number: usize, rest: &str) -> Result<(), String> {
+        self.in_cue_definitions = false;
+        self.finish_track();
+        self.finish_section();
+        let Some((name, "")) = quoted_prefix(rest) else {
+            // Its lines are still taken as text, so they are not reported
+            // one by one.
+            self.notes = Some((String::new(), line_number, Vec::new()));
+            return Err(String::from(
+                "write the cue's name in quotes after cue_notes, e.g. cue_notes \"ArpDiv\"",
+            ));
+        };
+        self.notes = Some((name.to_string(), line_number, Vec::new()));
+        Ok(())
+    }
+
+    /// A line inside a `cue_notes` block: text, or the line that ends it.
+    fn read_notes_line(&mut self, raw_line: &str) {
+        if raw_line.trim() == CUE_NOTES_CLOSE {
+            if let Some((name, line_number, lines)) = self.notes.take()
+                && !name.is_empty()
+            {
+                self.cue_notes.push((name, line_number, notes_text(&lines)));
+            }
+            return;
+        }
+        if let Some((_, _, lines)) = self.notes.as_mut() {
+            lines.push(raw_line.to_string());
+        }
+    }
+
+    /// Each `cue_notes` block given to its cue: refused for a cue that is
+    /// not defined, a second block for one cue, and a block not closed.
+    fn attach_cue_notes(&mut self) {
+        if let Some((name, line_number, _)) = self.notes.take() {
+            self.report(
+                line_number,
+                format!(
+                    "cue_notes \"{name}\" is not closed. End the notes with cue_notes_close on a \
+                     line of its own"
+                ),
+            );
+        }
+        let mut seen: Vec<String> = Vec::new();
+        for (name, line_number, text) in std::mem::take(&mut self.cue_notes) {
+            if seen.contains(&name) {
+                self.report(
+                    line_number,
+                    format!(
+                        "a second cue_notes \"{name}\" block. A cue has one: put these notes into \
+                         the first"
+                    ),
+                );
+                continue;
+            }
+            seen.push(name.clone());
+            match self
+                .cue_definitions
+                .iter_mut()
+                .find(|definition: &&mut CueDefinition| definition.name() == name)
+            {
+                Some(definition) => {
+                    *definition = definition.clone().with_notes(Some(text));
+                }
+                None => self.report(
+                    line_number,
+                    format!(
+                        "cue_notes \"{name}\": there is no cue \"{name}\" under cue_definitions. \
+                         Notes belong to a defined cue"
+                    ),
+                ),
+            }
+        }
+    }
+
     /// A line of the `cue_definitions` block: `cue "LPF"  cc 74`.
     fn read_cue_definition(&mut self, line: &str) -> Result<(), String> {
         let Some(rest) = keyword_rest(line, "cue") else {
@@ -601,8 +734,8 @@ impl SongReader<'_> {
         } else if keyword_rest(line, "cue").is_some() {
             return Err(String::from(
                 "cues are no longer defined in a track. Move this line under cue_definitions, \
-                 before the tracks, and drop its destination: the studio gives the cue track \
-                 its port and channel",
+                 before the tracks, and drop its destination: a cue goes to the port and channel \
+                 of the voice track whose cue line places it",
             ));
         } else if let Some(rest) = keyword_rest(line, "voice_layer") {
             track.voice_layer_names.push(parse_voice_layer_name(rest)?);
@@ -690,6 +823,21 @@ impl SongReader<'_> {
                 return Err(message);
             }
             let (dynamics, bars_text): (bool, &str) = read_dynamics(bars_text);
+            let (cue_line, bars_text): (Option<CueLineNumber>, &str) =
+                match read_cue_line(bars_text) {
+                    Ok(read) => read,
+                    Err(message) => {
+                        section.continuing_line = false;
+                        return Err(message);
+                    }
+                };
+            if cue_line.is_some() && (voice_layer.is_some() || sample_source || dynamics) {
+                section.continuing_line = false;
+                return Err(String::from(
+                    "cue_line stands alone after the track's name, e.g. line \"Keys\" cue_line 2 \
+                     | \"start\":w |",
+                ));
+            }
             // The bars may all be on the lines below, so a bare name is fine.
             let parts: Vec<RawBarsText> = if bars_text.trim().is_empty() {
                 Vec::new()
@@ -704,6 +852,7 @@ impl SongReader<'_> {
                 voice_layer,
                 sample_source,
                 dynamics,
+                cue_line,
                 line_number,
                 parts,
             });
@@ -1276,6 +1425,7 @@ impl SongReader<'_> {
                     .is_none_or(|number| number == VoiceLayerNumber::FIRST)
                 && !raw.sample_source
                 && !raw.dynamics
+                && raw.cue_line.is_none()
         });
         let section_meters: Vec<TimeSignature> = std::iter::once(section_meter)
             .chain(open.meter_pattern_rest.iter().copied())
@@ -1401,19 +1551,17 @@ impl SongReader<'_> {
                     text: &part.text,
                 })
                 .collect();
-            // A line names its voice layer, or is layer 1; a cue control
-            // track's line places its cues. A role that does not suit the
-            // track is refused by the line, with a message.
-            let role: LineRole = match (raw.voice_layer, track.kind()) {
-                (None, _) if raw.dynamics => LineRole::Dynamics,
-                (number, _) if raw.sample_source => {
+            // A line names its role after the track's name, or is voice
+            // layer 1. A role that does not suit the track is refused by the
+            // line, with a message.
+            let role: LineRole = match (raw.voice_layer, raw.cue_line) {
+                (_, Some(number)) => LineRole::CueLine(number),
+                (None, None) if raw.dynamics => LineRole::Dynamics,
+                (number, None) if raw.sample_source => {
                     LineRole::SampleSource(number.unwrap_or(VoiceLayerNumber::FIRST))
                 }
-                (Some(number), _) => LineRole::VoiceLayer(number),
-                (None, TrackKind::CueControl) => LineRole::CuePlacement,
-                (None, TrackKind::Voice { .. } | TrackKind::ClockAndTransport) => {
-                    LineRole::VoiceLayer(VoiceLayerNumber::FIRST)
-                }
+                (Some(number), None) => LineRole::VoiceLayer(number),
+                (None, None) => LineRole::VoiceLayer(VoiceLayerNumber::FIRST),
             };
             let (reading, chord_place): (NoteReading, Option<ChordPlace>) =
                 Self::note_reading(track, (key, own_key), numeral_standard);
@@ -1441,6 +1589,7 @@ impl SongReader<'_> {
     fn finish(mut self) -> Result<Song, Vec<ParseError>> {
         self.finish_track();
         self.finish_section();
+        self.attach_cue_notes();
         let Some((name, name_line)) = self.song_name.clone() else {
             self.report(
                 1,
@@ -1553,7 +1702,13 @@ fn build_track(open: &OpenTrack) -> Result<Track, String> {
         _ if !open.voice_layer_names.is_empty() => return Err(voice_only("voice_layer")),
         _ if open.lead => return Err(voice_only("lead")),
         "clock_and_transport" => TrackKind::ClockAndTransport,
-        "cue_control" => TrackKind::CueControl,
+        "cue_control" => {
+            return Err(format!(
+                "track \"{}\": cue_control no longer exists. Place cues on a cue line of the voice \
+                 track they go to, e.g. line \"Keys\" cue_line | \"start\":w |",
+                open.name
+            ));
+        }
         "meter_control" => {
             return Err(format!(
                 "track \"{}\": meter_control no longer exists. Write a meter mark at the start of \
@@ -1576,8 +1731,8 @@ fn build_track(open: &OpenTrack) -> Result<Track, String> {
         }
         other => {
             return Err(format!(
-                "track \"{}\": \"{other}\" is not a track type. Use poly_voice, mono_voice, \
-                 clock_and_transport or cue_control",
+                "track \"{}\": \"{other}\" is not a track type. Use poly_voice, mono_voice or \
+                 clock_and_transport",
                 open.name
             ));
         }
@@ -1594,12 +1749,14 @@ fn read_voice_layer(after_name: &str) -> Result<(Option<VoiceLayerNumber>, &str)
             || after_name.trim_start().starts_with('|')
             || keyword_rest(after_name.trim(), "sample_source").is_some()
             || keyword_rest(after_name.trim(), "dynamics").is_some()
+            || keyword_rest(after_name.trim(), "cue_line").is_some()
         {
             return Ok((None, after_name));
         }
         return Err(format!(
             "\"{}\" after the track's name is not understood. Write voice_layer and its \
-             number, sample_source, dynamics, or the bars, e.g. line \"Keys\" voice_layer 2 | C4:q D4 E4 F4 |",
+             number, sample_source, dynamics, cue_line, or the bars, e.g. line \"Keys\" \
+             voice_layer 2 | C4:q D4 E4 F4 |",
             after_name.trim()
         ));
     };
@@ -1638,6 +1795,24 @@ fn read_dynamics(after: &str) -> (bool, &str) {
         Some(rest) => (true, rest),
         None => (false, after),
     }
+}
+
+/// `cue_line` or `cue_line 2` right after the track's name, and the text
+/// after it; the text as it is when the word is not there. `cue_line` with
+/// no number is cue line 1 (`Cue_Spec.md`, section 2).
+fn read_cue_line(after: &str) -> Result<(Option<CueLineNumber>, &str), String> {
+    let Some(rest) = keyword_rest(after.trim(), "cue_line") else {
+        return Ok((None, after));
+    };
+    let number_text: &str = rest.split_whitespace().next().unwrap_or("");
+    if number_text.is_empty() || number_text.starts_with('|') {
+        return Ok((Some(CueLineNumber::FIRST), rest));
+    }
+    let number: u8 = number_text.parse::<u8>().map_err(|_| {
+        format!("\"{number_text}\" is not a cue line number. Write e.g. cue_line 2")
+    })?;
+    let number: CueLineNumber = CueLineNumber::new(number).map_err(|error| error.to_string())?;
+    Ok((Some(number), rest[number_text.len()..].trim_start()))
 }
 
 /// `2` → voice layer 2.
@@ -2075,7 +2250,7 @@ mod tests {
     fn a_cue_whose_definition_gives_no_value_needs_one_at_its_use() {
         one_cue_error(
             include_str!("../../../songs_canonical/song_file/cue_value_missing.song"),
-            13,
+            16,
             "defined as cc 74 with no value, so the use gives it",
         );
     }
@@ -2084,8 +2259,8 @@ mod tests {
     fn start_stop_and_continue_take_no_value() {
         one_cue_error(
             include_str!("../../../songs_canonical/song_file/cue_value_on_transport.song"),
-            13,
-            "\"Start\" sends start, which takes no value here",
+            16,
+            "\"start\" sends start, which takes no value here",
         );
     }
 
@@ -2093,37 +2268,138 @@ mod tests {
     fn a_cue_value_out_of_range_is_refused() {
         one_cue_error(
             include_str!("../../../songs_canonical/song_file/cue_value_out_of_range.song"),
-            13,
+            16,
             "controller value 130 is out of range",
         );
     }
 
     #[test]
-    fn a_program_given_in_the_definition_takes_no_value_at_its_use() {
+    fn a_message_written_directly_is_refused() {
         one_cue_error(
-            include_str!("../../../songs_canonical/song_file/cue_program_given_twice.song"),
-            13,
-            "gives its program in its definition (program 3)",
-        );
-    }
-
-    #[test]
-    fn a_plain_message_without_its_value_is_refused() {
-        one_cue_error(
-            include_str!("../../../songs_canonical/song_file/cue_plain_incomplete.song"),
-            11,
-            "\"cc 74\" is not complete",
+            include_str!("../../../songs_canonical/song_file/cue_message_written_directly.song"),
+            14,
+            "\"cc 74\" is a message, and a cue is used only through its definition",
         );
     }
 
     #[test]
     fn a_cue_may_not_take_a_message_as_its_name() {
-        // The plain message on the line reads, so the definition is the one
-        // mistake.
         one_cue_error(
             include_str!("../../../songs_canonical/song_file/cue_named_as_message.song"),
             6,
-            "\"start\" is a message, not a name",
+            "\"cc 74\" reads as a message, not a name",
+        );
+    }
+
+    #[test]
+    fn a_definition_without_a_symbol_is_refused() {
+        one_cue_error(
+            include_str!("../../../songs_canonical/song_file/cue_without_symbol.song"),
+            6,
+            "cue \"LPF\" names no symbol",
+        );
+    }
+
+    #[test]
+    fn a_symbol_fontaudio_does_not_publish_is_refused() {
+        one_cue_error(
+            include_str!("../../../songs_canonical/song_file/cue_symbol_not_a_glyph.song"),
+            6,
+            "symbol \"fad-plya\" is not a fontaudio glyph name. Use a name listed in \
+             assets/fonts/fontaudio/fontaudio.json",
+        );
+    }
+
+    #[test]
+    fn a_cues_hint_and_notes_are_read() {
+        let song: Song = parse_song(
+            "test.song",
+            include_str!("../../../songs_canonical/song_file/cue_hint_and_notes.song"),
+        )
+        .unwrap();
+        let arp: &CueDefinition = &song.cue_definitions()[0];
+        assert_eq!(
+            arp.hint().map(vocabulary::cue::CueHint::text),
+            Some("Arp division")
+        );
+        // Kept as written, less the common indent; #, | and --- are text.
+        assert_eq!(
+            arp.notes(),
+            Some(
+                "Volca FM arp division, CC 50 # 0x32 --- not a comment\n\nDivision | Decimal CC \
+                 Range\n  1/12   | 0 – 11"
+            )
+        );
+        let start: &CueDefinition = &song.cue_definitions()[1];
+        assert_eq!(start.hint(), None);
+        assert_eq!(start.notes(), None);
+    }
+
+    #[test]
+    fn a_hint_longer_than_20_characters_is_refused() {
+        one_cue_error(
+            include_str!("../../../songs_canonical/song_file/cue_hint_too_long.song"),
+            6,
+            "hint \"Arpeggiator division 1\" has 22 characters; a hint is at most 20",
+        );
+    }
+
+    #[test]
+    fn notes_of_a_cue_not_defined_are_refused() {
+        one_cue_error(
+            include_str!("../../../songs_canonical/song_file/cue_notes_undefined.song"),
+            7,
+            "cue_notes \"ArpDvi\": there is no cue \"ArpDvi\" under cue_definitions",
+        );
+    }
+
+    #[test]
+    fn a_second_notes_block_for_one_cue_is_refused() {
+        one_cue_error(
+            include_str!("../../../songs_canonical/song_file/cue_notes_twice.song"),
+            10,
+            "a second cue_notes \"ArpDiv\" block",
+        );
+    }
+
+    #[test]
+    fn a_notes_block_not_closed_is_refused() {
+        let errors: Vec<String> = errors_of(include_str!(
+            "../../../songs_canonical/song_file/cue_notes_not_closed.song"
+        ));
+        assert!(
+            errors.iter().any(|error: &String| {
+                error.contains("test.song line 7:")
+                    && error.contains("cue_notes \"ArpDiv\" is not closed")
+            }),
+            "{errors:?}"
+        );
+    }
+
+    #[test]
+    fn a_named_cue_sends_cc_only() {
+        one_cue_error(
+            include_str!("../../../songs_canonical/song_file/cue_named_program.song"),
+            6,
+            "a named cue sends cc only. Use the fixed name for it: cue \"program\" program 3",
+        );
+    }
+
+    #[test]
+    fn a_fixed_name_sends_its_own_message() {
+        one_cue_error(
+            include_str!("../../../songs_canonical/song_file/cue_fixed_name_other_message.song"),
+            6,
+            "\"start\" is a fixed name and sends its own message, not stop",
+        );
+    }
+
+    #[test]
+    fn only_the_two_options_follow_a_cue_name() {
+        one_cue_error(
+            include_str!("../../../songs_canonical/song_file/cue_option_not_known.song"),
+            16,
+            "the options after a cue's name are \"1st repeat only\" and delay_cue:<n>ms",
         );
     }
 
@@ -2141,7 +2417,7 @@ mod tests {
         let errors: Vec<String> = errors_of(include_str!(
             "../../../songs_canonical/song_file/cue_in_track_block.song"
         ));
-        assert!(errors[0].contains("test.song line 9:"), "{}", errors[0]);
+        assert!(errors[0].contains("test.song line 12:"), "{}", errors[0]);
         assert!(
             errors[0].contains("Move this line under cue_definitions"),
             "{}",
@@ -2150,10 +2426,80 @@ mod tests {
     }
 
     #[test]
+    fn cue_lines_belong_to_a_voice_track_by_number() {
+        let song: Song = parse_song(
+            "test.song",
+            include_str!("../../../songs_canonical/song_file/cue_lines.song"),
+        )
+        .unwrap();
+        let roles: Vec<(&str, LineRole)> = song.sections()[0]
+            .lines()
+            .iter()
+            .map(|line: &Line| (line.track_name(), line.role()))
+            .collect();
+        let cue_line = |number: u8| LineRole::CueLine(CueLineNumber::new(number).unwrap());
+        assert_eq!(
+            roles,
+            vec![
+                ("Keys", LineRole::VoiceLayer(VoiceLayerNumber::FIRST)),
+                ("Keys", cue_line(1)),
+                ("Keys", cue_line(2)),
+                ("Bass", LineRole::VoiceLayer(VoiceLayerNumber::FIRST)),
+                ("Bass", cue_line(1)),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_cue_control_track_is_refused() {
+        one_cue_error(
+            include_str!("../../../songs_canonical/song_file/cue_control_track.song"),
+            14,
+            "cue_control no longer exists. Place cues on a cue line",
+        );
+    }
+
+    #[test]
+    fn cue_lines_count_from_one() {
+        one_cue_error(
+            include_str!("../../../songs_canonical/song_file/cue_line_zero.song"),
+            17,
+            "cue lines are counted from 1",
+        );
+    }
+
+    #[test]
+    fn a_cue_line_holds_cues_only() {
+        one_cue_error(
+            include_str!("../../../songs_canonical/song_file/cue_line_with_a_note.song"),
+            17,
+            "a cue is placed by its name in quotes",
+        );
+    }
+
+    #[test]
+    fn a_cue_on_a_voice_layer_is_refused() {
+        one_cue_error(
+            include_str!("../../../songs_canonical/song_file/cue_on_voice_layer.song"),
+            16,
+            "cues belong on a cue line",
+        );
+    }
+
+    #[test]
+    fn cue_line_stands_alone_after_the_track_name() {
+        one_cue_error(
+            include_str!("../../../songs_canonical/song_file/cue_line_with_dynamics.song"),
+            17,
+            "cue_line stands alone after the track's name",
+        );
+    }
+
+    #[test]
     fn first_repeat_only_belongs_inside_repeat_signs() {
         one_cue_error(
             include_str!("../../../songs_canonical/song_file/cue_first_repeat_outside_repeat.song"),
-            13,
+            16,
             "is written in a bar outside repeat signs",
         );
     }

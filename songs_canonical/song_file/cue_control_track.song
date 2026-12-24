@@ -1,0 +1,23 @@
+# Canonical test song (deliberately wrong): crates/song_text/src/song_file.rs, test `a_cue_control_track_is_refused`.
+# A track of type cue_control, as the second cue design wrote it. The loader must refuse it: cues go on a cue line of a voice track.
+song "T"
+chord_numeral_standard key_dependent
+cue_definitions
+  cue "start" start symbol "fad-play"
+track "Clock"
+  type clock_and_transport
+track "Keys"
+  type poly_voice
+  notes pitched
+  clef treble
+  lead
+track "Cues"
+  type cue_control
+section "A"  key C major
+  meter 4/4  tempo 120 beats/min
+  line "Keys"  | I:w |
+
+song_composition
+  key C major  meter 4/4  tempo 100 beats/min
+  "A"
+song_composition_close

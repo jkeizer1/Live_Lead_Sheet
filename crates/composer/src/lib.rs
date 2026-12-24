@@ -44,6 +44,7 @@ pub mod song_settings;
 pub mod song_source;
 pub mod studio_settings;
 pub mod tempo_mark_edit;
+pub mod text_area;
 pub mod text_field;
 pub mod timeline;
 pub mod voice_lines;

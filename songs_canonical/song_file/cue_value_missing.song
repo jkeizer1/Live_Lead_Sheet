@@ -3,14 +3,17 @@
 song "T"
 chord_numeral_standard key_dependent
 cue_definitions
-  cue "LPF" cc 74
+  cue "LPF" cc 74 symbol "fad-filter-lowpass"
 track "Clock"
   type clock_and_transport
-track "Cues"
-  type cue_control
+track "SQ-1"
+  type mono_voice
+  notes midi_note
+  clef treble
+  lead
 section "A"  key C major
   meter 4/4  tempo 120 beats/min
-  line "Cues" | "LPF":w |
+  line "SQ-1"  cue_line | "LPF":w |
 
 song_composition
   key C major  meter 4/4  tempo 100 beats/min

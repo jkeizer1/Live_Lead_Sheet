@@ -1,0 +1,27 @@
+# Read by crates/composer (session/cue_line_tests.rs, the note and bar keys on a cue line in F3: selecting, lengths, R, D, E, copy and the bar held over full).
+# One section, "Cues": Keys plays quarter notes; its cue line 1 has, in bar 1, LPF 40 on beat 1, a quarter rest, LVL 90 on beat 3 and a quarter rest; bar 2 rests. LVL has a default value, LPF none.
+song "Cue line keys"
+chord_numeral_standard key_dependent
+
+cue_definitions
+  cue "LPF"  cc 74  symbol "fad-filter-lowpass"
+  cue "LVL"  cc 7 value 100  symbol "fad-speaker"
+
+track "Clock"
+  type clock_and_transport
+
+track "Keys"
+  type poly_voice
+  notes pitched
+  clef treble
+  lead
+
+section "Cues"  key C major
+  meter 4/4
+  line "Keys"  | I:q I:q I:q I:q | V:w |
+  line "Keys"  cue_line 1  | "LPF" 40:q r:q "LVL" 90:q r:q | r:w |
+
+song_composition
+  key C major  meter 4/4  tempo 100 beats/min
+  "Cues"
+song_composition_close

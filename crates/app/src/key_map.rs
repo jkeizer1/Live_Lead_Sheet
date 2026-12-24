@@ -36,6 +36,9 @@ pub enum Action {
     NewSong,
     /// Save the open song under a new name (Ctrl+Shift+S).
     SaveAs,
+    /// Ctrl+V in an F3 dialog: the system clipboard's text typed into the
+    /// field with the cursor.
+    PasteText,
 }
 
 /// The keys that work while no song is open.
@@ -64,9 +67,9 @@ pub fn action_for(code: KeyCode, modifiers: ModifiersState, session: &Session) -
     }
     // The tempo mark dialog (B T), the section tempo dialog (T), the
     // dynamics dialog (B Y) and the cue dialog take the keys; a key with no
-    // action types into the field, where there is one.
+    // action types into the field, where there is one; Ctrl+V pastes.
     if session.section_editor_dialog_open() {
-        return tempo_mark_key(code).map(Action::Session);
+        return dialog_key(code, control);
     }
     // While a bar is held over full, X cuts the notes past its end at any
     // time. When the bar is being left, U undoes the changes to it too, and
@@ -256,7 +259,10 @@ fn operator_key(operator: Operator, code: KeyCode, shift: bool) -> Option<Comman
             KeyCode::ArrowLeft => Some(Command::StepSection(-1)),
             KeyCode::ArrowRight => Some(Command::StepSection(1)),
             KeyCode::KeyE => Some(Command::AskSectionSettings), // Dec 17 Chnage from S to E; updated text in Session.rs Operator::Section Jim
-            KeyCode::Enter | KeyCode::NumpadEnter => Some(Command::EndOperator { escape: true }),
+            // Enter or ↓: back to the lines, on the section chosen.
+            KeyCode::Enter | KeyCode::NumpadEnter | KeyCode::ArrowDown => {
+                Some(Command::EndOperator { escape: true })
+            }
             //            KeyCode::Enter | KeyCode::NumpadEnter => Some(Command::AskSectionSettings),
             _ => None,
         },
@@ -269,10 +275,15 @@ fn operator_key(operator: Operator, code: KeyCode, shift: bool) -> Option<Comman
 /// and `"` a copy of the note. The mark keys are where a US keyboard has
 /// them.
 fn section_editor_key(code: KeyCode, shift: bool, control: bool, alt: bool) -> Option<Command> {
-    // No F3 key of its own takes Alt: Alt+Up/Down move an octave in every
-    // mode, and the others do nothing here (`unused_in_section_editor`).
+    // Alt+Home selects the line itself (EFS-5.14). Alt+Up/Down move an
+    // octave in every mode, or the line itself once it is selected (the
+    // session decides); the other Alt keys do nothing here
+    // (`unused_in_section_editor`).
     if alt && !control {
-        return None;
+        return match code {
+            KeyCode::Home => Some(Command::SelectLineItself),
+            _ => None,
+        };
     }
     if control && !alt {
         return match code {
@@ -303,6 +314,8 @@ fn section_editor_key(code: KeyCode, shift: bool, control: bool, alt: bool) -> O
             KeyCode::Minus => mark(MarkKey::Legato),
             KeyCode::Backquote => mark(MarkKey::Tie),
             KeyCode::Digit9 => Some(Command::WrapFunction),
+            // `*`: a cue at the note, or on the cue line's element.
+            KeyCode::Digit8 => Some(Command::ApplyCue),
             // `"`: the arrow after it says where the copy goes.
             KeyCode::Quote => Some(Command::StartOperator(Operator::CopyNote)),
             // T and Shift+T both open the section's tempo dialog, K and
@@ -323,6 +336,7 @@ fn section_editor_key(code: KeyCode, shift: bool, control: bool, alt: bool) -> O
         KeyCode::Digit6 => length(BaseValue::Sixteenth),
         KeyCode::Digit3 => length(BaseValue::ThirtySecond),
         KeyCode::Period => Some(Command::Length(LengthKey::Dots)),
+        KeyCode::NumpadMultiply => Some(Command::ApplyCue),
         KeyCode::Minus => Some(Command::Length(LengthKey::Halve)),
         KeyCode::Equal => Some(Command::Length(LengthKey::Double)),
         KeyCode::Quote => mark(MarkKey::Staccato),
@@ -337,6 +351,8 @@ fn section_editor_key(code: KeyCode, shift: bool, control: bool, alt: bool) -> O
         KeyCode::KeyO => Some(Command::OctaveAnnotation),
         // Mute the selected line's track for playback; not composed.
         KeyCode::KeyM => Some(Command::ToggleLineMute),
+        // Hide the selected line, or show it again; not composed.
+        KeyCode::KeyH => Some(Command::ToggleLineHidden),
         KeyCode::KeyE => Some(Command::EditAsText),
         // The section's lines: a menu of the lines it can take (Shift+Delete
         // removes the selected line).
@@ -370,6 +386,15 @@ fn entry_key(code: KeyCode, entry: &TextEntry) -> Option<Command> {
 /// dialog has them: ↑ ↓ through the fields and onto the buttons, ← → in a
 /// field or between the buttons, Enter on a button, Esc to drop it. `None`
 /// for a key that types text.
+/// A key while an F3 dialog is open: Ctrl+V pastes the clipboard's text
+/// into the field with the cursor; the others as `tempo_mark_key`.
+fn dialog_key(code: KeyCode, control: bool) -> Option<Action> {
+    if control && code == KeyCode::KeyV {
+        return Some(Action::PasteText);
+    }
+    tempo_mark_key(code).map(Action::Session)
+}
+
 fn tempo_mark_key(code: KeyCode) -> Option<Command> {
     match code {
         KeyCode::Enter | KeyCode::NumpadEnter => Some(Command::Commit),
@@ -382,9 +407,9 @@ fn tempo_mark_key(code: KeyCode) -> Option<Command> {
         KeyCode::Delete => Some(Command::EntryKey(EntryKey::Delete)),
         KeyCode::Home => Some(Command::EntryKey(EntryKey::Home)),
         KeyCode::End => Some(Command::EntryKey(EntryKey::End)),
-        // Ins in the cue dialog's menu: a new cue definition. The other
-        // dialogs do nothing with it.
-        KeyCode::Insert => Some(Command::OpenLineMenu),
+        // Tab in the Cue Apply Dialog: the other panel. The other dialogs do
+        // nothing with it.
+        KeyCode::Tab => Some(Command::SwitchPane),
         _ => None,
     }
 }
@@ -723,6 +748,12 @@ mod tests {
         );
         press(&mut session, KeyCode::ArrowLeft, NONE);
         assert_eq!(session.operator(), Some(Operator::Section));
+        // ↓, as Enter, returns to the lines.
+        assert_eq!(
+            press(&mut session, KeyCode::ArrowDown, NONE),
+            Some(Command::EndOperator { escape: true })
+        );
+        assert_eq!(session.operator(), None);
     }
 
     #[test]
@@ -766,6 +797,24 @@ mod tests {
         assert_eq!(
             command_for(&f3, KeyCode::ArrowUp, ALT),
             Some(Command::Move(Step::Octave(1)))
+        );
+    }
+
+    #[test]
+    fn h_hides_a_line_and_alt_home_selects_the_line_itself_in_f3() {
+        let f3: Session = session_in(Mode::SectionEditor);
+        assert_eq!(
+            command_for(&f3, KeyCode::KeyH, NONE),
+            Some(Command::ToggleLineHidden)
+        );
+        assert_eq!(
+            command_for(&f3, KeyCode::Home, ALT),
+            Some(Command::SelectLineItself)
+        );
+        // Plain Home still goes to the top track.
+        assert_eq!(
+            command_for(&f3, KeyCode::Home, NONE),
+            Some(Command::TrackEdge { end: false })
         );
     }
 

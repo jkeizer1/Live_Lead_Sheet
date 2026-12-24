@@ -6,7 +6,7 @@
 //! or left off, and a tie, continue across the sign as if the bars had been
 //! written again.
 
-use crate::cue_text::FIRST_REPEAT_ONLY;
+use crate::cue_text::{FIRST_REPEAT_ONLY, options_end, options_say_first_repeat_only};
 
 /// The most plays a sign may ask for. A typing slip such as `|%2000` would
 /// otherwise make a line of thousands of bars; no song needs more.
@@ -114,28 +114,84 @@ fn refuse_first_repeat_only_outside(text: &str) -> Result<(), String> {
 }
 
 /// The bars of a repeat group as its later passes play them: each cue
-/// written with `("1st repeat only")` becomes a rest of its length
-/// (`"Organ"("1st repeat only"):w` becomes `r:w`).
+/// whose options say `"1st repeat only"` becomes a rest of its length
+/// (`"Organ"("1st repeat only"):w` becomes `r:w`,
+/// `"LPF"("1st repeat only", delay_cue:20ms) 30:q` becomes `r:q`).
 fn with_first_repeat_only_cues_resting(group: &str) -> String {
     let mut written: String = String::new();
     let mut rest: &str = group;
-    while let Some(sign_at) = rest.find(FIRST_REPEAT_ONLY) {
-        let before_sign: &str = &rest[..sign_at];
-        let after_sign: &str = &rest[sign_at + FIRST_REPEAT_ONLY.len()..];
-        // The cue's name ends just before the sign; its opening quote is
-        // the quote before that. The values run to the colon.
-        let name_open: Option<usize> = before_sign
-            .strip_suffix('"')
-            .and_then(|without_closing: &str| without_closing.rfind('"'));
-        if let (Some(open_at), Some(colon_at)) = (name_open, after_sign.find(':')) {
-            written.push_str(&before_sign[..open_at]);
-            written.push('r');
-            rest = &after_sign[colon_at..];
-        } else {
-            // Not a cue as written: left for the line to refuse.
-            written.push_str(&rest[..sign_at + FIRST_REPEAT_ONLY.len()]);
-            rest = after_sign;
+    // Each cue's name in quotes, then its options and values up to the
+    // colon of its length.
+    while let Some(open_at) = rest.find('"') {
+        let after_open: &str = &rest[open_at + 1..];
+        let Some(close_at) = after_open.find('"') else {
+            break;
+        };
+        let after_name: &str = &after_open[close_at + 1..];
+        // Past the options, whose own quotes are not a cue's name; left for
+        // the line to refuse when they are not closed.
+        let Some(options_length) = options_end(after_name) else {
+            break;
+        };
+        let colon_at: Option<usize> = after_name[options_length..]
+            .find(':')
+            .map(|at: usize| options_length + at);
+        match colon_at {
+            Some(colon_at) if options_say_first_repeat_only(after_name) => {
+                written.push_str(&rest[..open_at]);
+                written.push('r');
+                rest = &after_name[colon_at..];
+            }
+            _ => {
+                let through: usize = rest.len() - after_name.len() + options_length;
+                written.push_str(&rest[..through]);
+                rest = &rest[through..];
+            }
         }
+    }
+    written.push_str(rest);
+    written
+}
+
+/// `bars` with `"1st repeat only"` taken off every cue, for bars written
+/// out of their repeat signs to keep in the song text: there each bar plays
+/// once, so the first pass simply sends the cue and the later passes already
+/// rest (`write_out_repeat_signs`). The cue's other options stay; empty
+/// parentheses go. `"LPF"("1st repeat only", delay_cue:5ms) 30:w` becomes
+/// `"LPF"(delay_cue:5ms) 30:w`, and `"Organ"("1st repeat only"):w`
+/// becomes `"Organ":w`.
+#[must_use]
+pub fn without_first_repeat_only(bars: &str) -> String {
+    let mut written: String = String::new();
+    let mut rest: &str = bars;
+    while let Some(open_at) = rest.find('"') {
+        let after_open: &str = &rest[open_at + 1..];
+        let Some(close_at) = after_open.find('"') else {
+            break;
+        };
+        // Through the cue's closing quote.
+        let name_end: usize = open_at + 1 + close_at + 1;
+        written.push_str(&rest[..name_end]);
+        let after_name: &str = &rest[name_end..];
+        // Left for the line to refuse when the options are not closed.
+        let Some(options_length) = options_end(after_name) else {
+            rest = after_name;
+            break;
+        };
+        if options_length > 0 {
+            let inside: &str = &after_name[1..options_length - 1];
+            let kept: Vec<&str> = inside
+                .split(',')
+                .map(str::trim)
+                .filter(|option: &&str| *option != FIRST_REPEAT_ONLY)
+                .collect();
+            if !kept.is_empty() {
+                written.push('(');
+                written.push_str(&kept.join(", "));
+                written.push(')');
+            }
+        }
+        rest = &after_name[options_length..];
     }
     written.push_str(rest);
     written

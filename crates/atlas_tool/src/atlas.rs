@@ -15,8 +15,8 @@ const GAP_PIXELS: u32 = 2;
 pub struct AtlasEntry {
     pub font: AtlasFont,
     pub codepoint: char,
-    /// The SMuFL name for music glyphs; `-` for text characters, which are
-    /// known by their codepoint.
+    /// The SMuFL name for music glyphs, the fontaudio glyph name for cue
+    /// symbols; `-` for text characters, which are known by their codepoint.
     pub name: &'static str,
     /// `None` for a character with no ink, such as the space: it has an
     /// advance and nothing to draw.
@@ -142,7 +142,7 @@ pub fn table_text(
     );
     let _ = writeln!(
         text,
-        "# Image: glyphs.pgm. Fonts: Bravura (SIL OFL 1.1), DejaVu Sans."
+        "# Image: glyphs.pgm. Fonts: Bravura (SIL OFL 1.1), DejaVu Sans, fontaudio (SIL OFL 1.1)."
     );
     let _ = writeln!(text, "pixels_per_em {pixels_per_em}");
     let _ = writeln!(text, "spread_pixels {spread_pixels}");

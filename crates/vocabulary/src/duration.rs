@@ -32,6 +32,16 @@ impl Duration {
     pub const fn ns(self) -> u64 {
         self.duration_ns
     }
+
+    /// The two durations one after the other. Saturates rather than wraps:
+    /// a sum past 584 years is not a musical delay, and both parts are
+    /// written delays in ms.
+    #[must_use]
+    pub const fn saturating_add(self, other: Duration) -> Duration {
+        Duration {
+            duration_ns: self.duration_ns.saturating_add(other.duration_ns),
+        }
+    }
 }
 
 pub const NANOSECONDS_PER_MILLISECOND: u64 = 1_000_000;
@@ -43,6 +53,14 @@ mod tests {
     #[test]
     fn from_ms_is_whole_nanoseconds() {
         assert_eq!(Duration::from_ms(50).ns(), 50_000_000);
+    }
+
+    #[test]
+    fn two_delays_add() {
+        assert_eq!(
+            Duration::from_ms(10).saturating_add(Duration::from_ms(20)),
+            Duration::from_ms(30)
+        );
     }
 
     #[test]

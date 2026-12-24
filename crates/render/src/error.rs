@@ -30,6 +30,8 @@ pub enum RenderError {
     AtlasUnreadable { line_number: usize, reason: String },
     /// The layout asked for a glyph the atlas does not have.
     GlyphMissing { font: &'static str, codepoint: char },
+    /// A cue definition names a symbol the atlas does not have.
+    CueSymbolMissing { glyph_name: String },
 }
 
 impl fmt::Display for RenderError {
@@ -83,6 +85,11 @@ impl fmt::Display for RenderError {
                 "The glyph atlas has no {font} glyph U+{:04X} ({codepoint:?}). Add it to \
                  atlas_tool's glyph list and rebuild: cargo run --release -p atlas_tool",
                 u32::from(*codepoint)
+            ),
+            RenderError::CueSymbolMissing { glyph_name } => write!(
+                f,
+                "The glyph atlas has no cue symbol {glyph_name:?}. Rebuild it from fontaudio: \
+                 cargo run --release -p atlas_tool"
             ),
             RenderError::SurfaceRejectedFrame => {
                 write!(

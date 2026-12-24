@@ -1,14 +1,16 @@
 # Canonical test song (valid): crates/song_text/tests/cue_plan.rs, every test.
-# Cues of the second design on two cue tracks: defined cues with and without values, plain messages, and a cue sent on the first repeat only. Bar 3 is played twice.
+# Cues on the cue lines of two voice tracks that play no notes: the fixed names and named cc cues, values from the definition or the use, delays from the definition or the use, and a cue sent on the first repeat only. Bar 3 is played twice. SQ-1's cue line 2 is written above its cue line 1 and sends a Bank cc on beat 1 of bar 1, at the same instant as line 1's program change.
 song "Cue plan"
 chord_numeral_standard key_dependent
 
 cue_definitions
-  cue "Start"     start
-  cue "Organ"     program 3
-  cue "Patch"     program
-  cue "LPF"       cc 74
-  cue "LPF open"  cc 74 value 100
+  cue "start"     start                                 symbol "fad-play"
+  cue "stop"      stop                                  symbol "fad-stop"
+  cue "program"   program 3                             symbol "fad-preset-a"
+  cue "LPF"       cc 74                                 symbol "fad-filter-lowpass"
+  cue "LPF open"  cc 74 value 100   delay_cue 5 ms      symbol "fad-filter-lowpass"
+  cue "Mod"       cc 1                                  symbol "fad-modsine"
+  cue "Bank"      cc 0                                  symbol "fad-preset-ab"
 
 track "Clock"
   type clock_and_transport
@@ -19,17 +21,22 @@ track "Keys"
   clef treble
   lead
 
-track "Transport cues"
-  type cue_control
+track "Transport"
+  type mono_voice
+  notes midi_note
+  clef treble
 
-track "SQ-1 cues"
-  type cue_control
+track "SQ-1"
+  type mono_voice
+  notes midi_note
+  clef treble
 
 section "Verse"
   key C major  meter 4/4  tempo 120 beats/min
-  line "Keys"            | I:w | V:w |% I:w %| I:w |
-  line "Transport cues"  | "Start":q r:h. | r:w |% r:w %| "stop":w |
-  line "SQ-1 cues"       | "Organ":q "Patch" 5:q "LPF" 64:q "LPF open":q | "LPF open" 30:h "program 7":q "cc 74" 20:q |% "LPF"("1st repeat only") 90:h "cc" 1 2:h %| r:w |
+  line "Keys"                  | I:w | V:w |% I:w %| I:w |
+  line "Transport"  cue_line   | "start":q r:h. | r:w |% r:w %| "stop":w |
+  line "SQ-1"       cue_line 2 | "Bank" 1:q r:h. | r:w |% r:w %| r:w |
+  line "SQ-1"       cue_line   | "program":q "program" 5:q "LPF" 64:q "LPF open":q | "LPF open"(delay_cue:0ms) 30:h "program" 7:q "LPF" 20:q |% "LPF"("1st repeat only", delay_cue:20ms) 90:h "Mod" 2:h %| r:w |
 
 song_composition
   key C major  meter 4/4  tempo 120 beats/min

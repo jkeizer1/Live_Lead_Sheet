@@ -1,0 +1,10 @@
+# Canonical test song (deliberately wrong): crates/song_text/src/song_file.rs, test `a_notes_block_not_closed_is_refused`.
+# ArpDiv's cue_notes block on line 7 has no cue_notes_close, so every line after it is taken as notes. The loader must refuse it: the block ends with cue_notes_close.
+song "T"
+chord_numeral_standard key_dependent
+cue_definitions
+  cue "ArpDiv" cc 50 symbol "fad-arpplayorder"
+cue_notes "ArpDiv"
+  Arp division.
+track "Clock"
+  type clock_and_transport

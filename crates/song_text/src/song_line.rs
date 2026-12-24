@@ -50,7 +50,7 @@ pub struct LineError {
 /// A message saying what is wrong and what to type instead, with the file
 /// line of the bar it is in; the caller adds the file name. A mistake about
 /// the whole line is placed at `line_number`, where the line starts. A cue
-/// control track's cues are read against `cue_definitions`.
+/// line's cues are read against `cue_definitions`.
 pub fn build_line(
     track: &Track,
     role: LineRole,
@@ -294,6 +294,18 @@ fn contents_of(
             .map(|mark: DynamicMark| Some(ElementContents::Dynamic(mark)))
             .ok_or_else(|| String::from("a dynamics line holds pp, p, mp, mf, f, ff, <, > or r"));
     }
+    if let LineRole::CueLine(_) = role {
+        // A cue line holds cues by name, read against `cue_definitions`.
+        return match (&placed.contents_text, placed.from_source) {
+            (Some(text), false) => {
+                parse_placed_cue(text, cue_definitions).map(|cue| Some(ElementContents::Cue(cue)))
+            }
+            _ => Err(String::from(
+                "a cue line holds cues by their names in quotes, and r for a rest, e.g. \
+                 \"start\":w",
+            )),
+        };
+    }
     if placed.from_source {
         // `:q` plays what the sample source holds when it starts. A later
         // `/` plays again what this element did: it samples the source.
@@ -302,10 +314,9 @@ fn contents_of(
                 *carried = Some(Carried::FromSource);
                 Ok(None)
             }
-            _ => Err(String::from(
-                "only a voice track has a sample_source. Name the cue instead, \
-                 e.g. \"Start\":w",
-            )),
+            TrackKind::ClockAndTransport => {
+                Err(String::from("only a voice track has a sample_source"))
+            }
         };
     }
     match (track.kind(), &placed.contents_text) {
@@ -335,12 +346,6 @@ fn contents_of(
             }
             .to_string()),
         },
-        (TrackKind::CueControl, Some(text)) => {
-            parse_placed_cue(text, cue_definitions).map(|cue| Some(ElementContents::Cue(cue)))
-        }
-        (TrackKind::CueControl, None) => Err(String::from(
-            "a / cannot stand on a cue track. Name each cue, e.g. \"Start\":w",
-        )),
         // A clock track with anything is refused later, for the whole line.
         (TrackKind::ClockAndTransport, _) => Ok(None),
     }

@@ -20,8 +20,8 @@ use crate::line_edit::{
 use crate::line_text::{NoteSpelling, WrittenBar, WrittenElement, WrittenSound};
 use crate::note_edits::{NoteRange, clear_broken_ties};
 use crate::session_music::{
-    FIRST_LAYER, SectionPlace, Step, Target, lead_harmony, line_of, moved, placing_of,
-    spelling_for, stepped_through_chord_tones, target_for,
+    SectionPlace, Step, Target, lead_harmony, line_of, moved, placing_of, spelling_for,
+    stepped_through_chord_tones, target_for,
 };
 use crate::song_document::read_song;
 
@@ -32,7 +32,7 @@ use crate::song_document::read_song;
 ///
 /// When the section has no line for the track, which would be a bug.
 pub fn work_line_of(target: &Target<'_>) -> Result<WorkLine, String> {
-    line_of(target.section, target.track.name(), FIRST_LAYER)
+    line_of(target.section, target.track.name(), target.role)
         .map(|line: &Line| WorkLine::of_line(line, target.section.bar_meters()))
         .ok_or_else(|| {
             format!(
@@ -73,7 +73,7 @@ pub fn put_typed_elements(
     let octave_shift_octaves: i8 = work.bars[bar_index][place].written.octave_shift_octaves;
     let typed_elements: Vec<WorkElement> = song_text::song_line::fragment_elements(
         target.track,
-        FIRST_LAYER,
+        target.role,
         typed,
         work.bar_meters[bar_index],
         (note_reading(target), target.song.cue_definitions()),
@@ -386,7 +386,7 @@ pub(crate) fn work_text(
 pub(crate) fn rhythm_line_in_text(target: &Target<'_>) -> Result<LineInText, String> {
     let section: &Section = target.section;
     let track_name: &str = target.track.name();
-    let line: &Line = line_of(section, track_name, FIRST_LAYER).ok_or_else(|| {
+    let line: &Line = line_of(section, track_name, target.role).ok_or_else(|| {
         format!(
             "internal error: \"{track_name}\" has no line in section \"{}\"",
             section.name()
@@ -421,7 +421,7 @@ fn check_line_reads_as(
     let section: &Section = place
         .in_song(&song)
         .ok_or_else(|| String::from("internal error: the section is gone after the edit"))?;
-    let line: &Line = line_of(section, target.track.name(), FIRST_LAYER)
+    let line: &Line = line_of(section, target.track.name(), target.role)
         .ok_or_else(|| String::from("internal error: the line is gone after the edit"))?;
     check_written(line, section.bar_meters(), expected).inspect_err(|why: &String| {
         eprintln!("The edit was not kept: {why}");

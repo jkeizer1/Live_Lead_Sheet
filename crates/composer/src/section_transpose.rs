@@ -116,7 +116,8 @@ pub fn transpose_section_notes(
         else {
             continue;
         };
-        if line_source.dynamics {
+        // A dynamics line holds levels and a cue line cues: no pitches.
+        if line_source.dynamics || line_source.cue_line.is_some() {
             continue;
         }
         for index in line_source.first_index..=line_source.last_index {

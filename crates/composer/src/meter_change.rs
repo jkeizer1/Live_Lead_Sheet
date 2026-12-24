@@ -226,9 +226,11 @@ fn voice_line<'a>(
     section_name: &str,
     track_name: &str,
 ) -> Option<&'a LineSource> {
-    source.section(section_name)?.lines.iter().find(|line| {
-        line.track_name == track_name && line.layer() == 1 && !line.sample_source && !line.dynamics
-    })
+    source
+        .section(section_name)?
+        .lines
+        .iter()
+        .find(|line| line.track_name == track_name && line.layer() == 1 && line.is_notes())
 }
 
 /// The bytes of written bar `bar`'s meter mark in its part's bars text,
@@ -285,7 +287,7 @@ fn fit_lines(
         else {
             continue;
         };
-        let role: LineRole = role_of(line_source, track)?;
+        let role: LineRole = line_source.role()?;
         let Some(line) = section
             .lines()
             .iter()
@@ -294,7 +296,7 @@ fn fit_lines(
             continue;
         };
         let fit: LineFit = match role {
-            LineRole::Dynamics | LineRole::CuePlacement => LineFit::Marks,
+            LineRole::Dynamics | LineRole::CueLine(_) => LineFit::Marks,
             LineRole::VoiceLayer(layer)
                 if track.name() == lead_name && layer == VoiceLayerNumber::FIRST =>
             {
@@ -446,19 +448,6 @@ fn dynamics_bar_words(elements: &[WrittenElement], meter: TimeSignature) -> Resu
         }
     }
     Ok(words.join(" "))
-}
-
-/// The role a written line has.
-fn role_of(written: &LineSource, track: &Track) -> Result<LineRole, String> {
-    let layer: VoiceLayerNumber =
-        VoiceLayerNumber::new(written.layer()).map_err(|error| error.to_string())?;
-    Ok(if written.dynamics {
-        LineRole::Dynamics
-    } else if matches!(track.kind(), TrackKind::CueControl) {
-        LineRole::CuePlacement
-    } else {
-        LineRole::VoiceLayer(layer)
-    })
 }
 
 /// One bar's elements fitted to `meter` (Meter Change Heuristic, section

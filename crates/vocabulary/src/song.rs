@@ -195,6 +195,32 @@ impl VoiceLayerName {
     }
 }
 
+/// Which cue line of its voice track a line is: 1, 2, 3 and so on
+/// (`Cue_Spec.md`, section 2). Cues of one track sent at one instant go in
+/// the order of these numbers, line 1 first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct CueLineNumber(u8);
+
+impl CueLineNumber {
+    /// The cue line a line is when `cue_line` names no number.
+    pub const FIRST: CueLineNumber = CueLineNumber(1);
+
+    /// # Errors
+    ///
+    /// When the number is 0: cue lines are counted from 1.
+    pub fn new(number: u8) -> Result<CueLineNumber, SongError> {
+        if number == 0 {
+            return Err(SongError::CueLineZero);
+        }
+        Ok(CueLineNumber(number))
+    }
+
+    #[must_use]
+    pub fn value(self) -> u8 {
+        self.0
+    }
+}
+
 /// What a line does for its track. A section holds at most one line per
 /// track and role. More roles (the decorating streams of
 /// `docs/Concept/concept_idea.md`) are to come.
@@ -202,8 +228,9 @@ impl VoiceLayerName {
 pub enum LineRole {
     /// One of a voice track's layers.
     VoiceLayer(VoiceLayerNumber),
-    /// The line of a cue control track, placing its cues.
-    CuePlacement,
+    /// One of a voice track's cue lines, placing cues from the song's
+    /// `cue_definitions` (`Cue_Spec.md`, section 2).
+    CueLine(CueLineNumber),
     /// The chords or notes a voice layer's rhythm line takes what it plays
     /// from (Song Notation, section 5, "Sample sources and uncoupled
     /// lines"). Its elements carry contents and no lengths of their own: the
@@ -219,7 +246,7 @@ impl fmt::Display for LineRole {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             LineRole::VoiceLayer(number) => write!(f, "voice layer {}", number.value()),
-            LineRole::CuePlacement => write!(f, "cue placement"),
+            LineRole::CueLine(number) => write!(f, "cue line {}", number.value()),
             LineRole::Dynamics => write!(f, "dynamics"),
             LineRole::SampleSource(number) => {
                 write!(f, "sample source of voice layer {}", number.value())
@@ -271,9 +298,6 @@ pub enum TrackKind {
     },
     /// Timing Clock and Stop; has a port and no channel.
     ClockAndTransport,
-    /// Places cues from the song's `cue_definitions`, or plain messages,
-    /// for the one device the studio gives it.
-    CueControl,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -325,7 +349,7 @@ impl Track {
             } => voice_layer_names
                 .iter()
                 .find(|named: &&VoiceLayerName| named.number() == number),
-            TrackKind::ClockAndTransport | TrackKind::CueControl => None,
+            TrackKind::ClockAndTransport => None,
         };
         given.map_or_else(
             || number.value().to_string(),
@@ -350,7 +374,7 @@ pub enum ElementContents {
     },
     /// A level, crescendo or diminuendo on a dynamics line.
     Dynamic(DynamicMark),
-    /// A cue on a cue control track's line.
+    /// A cue on a voice track's cue line.
     Cue(PlacedCue),
 }
 
@@ -450,10 +474,10 @@ impl Line {
     /// # Errors
     ///
     /// When the elements do not tile the bars; when a track that takes no
-    /// line is given one; when the role does not suit the track (a voice
-    /// layer on a cue track, layer 2 on a mono voice); or when a sounding
-    /// element's contents do not fit the track (a chord on a mono voice, a
-    /// cue not defined on the track, nothing on a voice or cue).
+    /// line is given one; when the role does not suit the track (layer 2 on
+    /// a mono voice); or when a sounding element's contents do not fit the
+    /// line (a chord on a mono voice, a note on a cue line, a cue on a
+    /// voice layer, nothing on a voice).
     pub fn new(
         track: &Track,
         role: LineRole,
@@ -490,6 +514,14 @@ impl Line {
                 (LineRole::Dynamics, ElementKind::Sounding) => {
                     if !matches!(line_element.contents(), Some(ElementContents::Dynamic(_))) {
                         return Err(SongError::DynamicsNeedsAMark {
+                            track_name: track.name().to_string(),
+                            start_ticks: line_element.element().start().ticks(),
+                        });
+                    }
+                }
+                (LineRole::CueLine(_), ElementKind::Sounding) => {
+                    if !matches!(line_element.contents(), Some(ElementContents::Cue(_))) {
+                        return Err(SongError::CueLineNeedsACue {
                             track_name: track.name().to_string(),
                             start_ticks: line_element.element().start().ticks(),
                         });
@@ -588,8 +620,8 @@ impl Line {
     }
 }
 
-/// The role against the kind of track: voice layers on a voice track (only
-/// layer 1 on a mono voice), cue placement on a cue control track, and no
+/// The role against the kind of track: voice layers (only layer 1 on a mono
+/// voice), sample sources, dynamics and cue lines on a voice track, and no
 /// line at all on the clock and transport track.
 fn check_role(track: &Track, role: LineRole) -> Result<(), SongError> {
     match (track.kind(), role) {
@@ -606,15 +638,7 @@ fn check_role(track: &Track, role: LineRole) -> Result<(), SongError> {
             track_name: track.name().to_string(),
             number: number.value(),
         }),
-        (
-            TrackKind::Voice { .. },
-            LineRole::VoiceLayer(_) | LineRole::SampleSource(_) | LineRole::Dynamics,
-        )
-        | (TrackKind::CueControl, LineRole::CuePlacement) => Ok(()),
-        (TrackKind::Voice { .. } | TrackKind::CueControl, _) => Err(SongError::RoleNotForTrack {
-            track_name: track.name().to_string(),
-            role,
-        }),
+        (TrackKind::Voice { .. }, _) => Ok(()),
     }
 }
 
@@ -661,16 +685,16 @@ fn check_contents(track: &Track, line_element: &LineElement) -> Result<(), SongE
         why,
     };
     match (track.kind(), line_element.contents()) {
-        (TrackKind::Voice { .. } | TrackKind::CueControl, None) => {
-            Err(SongError::ElementWithoutContents {
-                track_name: track.name().to_string(),
-                start_ticks,
-            })
-        }
+        (TrackKind::Voice { .. }, None) => Err(SongError::ElementWithoutContents {
+            track_name: track.name().to_string(),
+            start_ticks,
+        }),
         // The clock and transport track is refused for the whole line.
         (TrackKind::ClockAndTransport, _) => Ok(()),
         (TrackKind::Voice { voice, notes, .. }, Some(contents)) => match (voice, contents) {
-            (_, ElementContents::Cue(_)) => Err(wrong("a cue belongs on a cue control track")),
+            (_, ElementContents::Cue(_)) => Err(wrong(
+                "a cue belongs on a cue line, e.g. line \"Keys\" cue_line | \"start\":w |",
+            )),
             (_, ElementContents::Dynamic(_)) => Err(wrong(
                 "a level or crescendo belongs on a dynamics line, e.g. line \"Keys\" dynamics | p:w | f |",
             )),
@@ -691,12 +715,6 @@ fn check_contents(track: &Track, line_element: &LineElement) -> Result<(), SongE
                 ElementContents::Notes(notes) | ElementContents::ChordWithNotes { notes, .. },
             ) if notes.is_empty() => Err(wrong("write at least one note in the brackets")),
             (VoiceKind::Poly, _) => Ok(()),
-        },
-        (TrackKind::CueControl, Some(contents)) => match contents {
-            ElementContents::Cue(_) => Ok(()),
-            _ => Err(wrong(
-                "a cue control track carries cues by their names in quotes, e.g. \"Start\":q",
-            )),
         },
     }
 }
@@ -997,7 +1015,7 @@ fn check_sample_sources(section_name: &str, lines: &[Line]) -> Result<(), SongEr
                     });
                 }
             }
-            LineRole::CuePlacement | LineRole::Dynamics => {}
+            LineRole::CueLine(_) | LineRole::Dynamics => {}
         }
     }
     Ok(())
@@ -1022,10 +1040,10 @@ fn check_placed_cues_are_defined(
             let Some(ElementContents::Cue(placed)) = line_element.contents() else {
                 continue;
             };
-            if let Some(name) = placed.defined_name()
-                && !cue_definitions
-                    .iter()
-                    .any(|definition: &CueDefinition| definition.name() == name)
+            let name: &str = placed.name();
+            if !cue_definitions
+                .iter()
+                .any(|definition: &CueDefinition| definition.name() == name)
             {
                 return Err(SongError::UnknownCue {
                     track_name: line.track_name().to_string(),
@@ -1049,8 +1067,8 @@ pub struct Song {
     /// How the song counts its chord numerals in a minor key: every song
     /// declares it with `chord_numeral_standard` (Song Notation, section 5).
     numeral_standard: NumeralStandard,
-    /// The song's `cue_definitions`, in the order written; any cue control
-    /// track may place any of them.
+    /// The song's `cue_definitions`, in the order written; any cue line
+    /// may place any of them.
     cue_definitions: Vec<CueDefinition>,
 }
 
@@ -1256,10 +1274,7 @@ pub enum SongError {
         number: u8,
         name: String,
     },
-    RoleNotForTrack {
-        track_name: String,
-        role: LineRole,
-    },
+    CueLineZero,
     LineForUnknownTrack {
         section_name: String,
         track_name: String,
@@ -1298,6 +1313,10 @@ pub enum SongError {
         start_ticks: u64,
     },
     DynamicsNeedsAMark {
+        track_name: String,
+        start_ticks: u64,
+    },
+    CueLineNeedsACue {
         track_name: String,
         start_ticks: u64,
     },
@@ -1400,9 +1419,12 @@ impl fmt::Display for SongError {
                     number.value(),
                     number.value().saturating_add(1)
                 ),
-                LineRole::CuePlacement => write!(
+                LineRole::CueLine(number) => write!(
                     f,
-                    "section {section_name:?} has two lines for {track_name:?}. Keep one"
+                    "section {section_name:?} has two lines for {track_name:?} cue line {}. \
+                     Keep one, or give the other its own number: cue_line {}",
+                    number.value(),
+                    number.value().saturating_add(1)
                 ),
                 LineRole::SampleSource(number) => write!(
                     f,
@@ -1434,10 +1456,9 @@ impl fmt::Display for SongError {
                 "track {track_name:?}: voice layer {number} \"{name}\" repeats a number or a \
                  name given above it. Give each layer its own number and name"
             ),
-            SongError::RoleNotForTrack { track_name, role } => write!(
+            SongError::CueLineZero => write!(
                 f,
-                "track {track_name:?} cannot have a {role} line. Voice layers are for voice \
-                 tracks"
+                "cue lines are counted from 1. Write cue_line 1, 2, 3 ..."
             ),
             SongError::LineForUnknownTrack {
                 section_name,
@@ -1450,7 +1471,8 @@ impl fmt::Display for SongError {
             SongError::LineOnClockTrack { track_name } => write!(
                 f,
                 "{track_name:?} is the clock and transport track, which takes no line. \
-                 Place Start and Stop with a cue control track"
+                 Place start and stop on a cue line of a voice track, e.g. line \"Keys\" \
+                 cue_line | \"start\":w |"
             ),
             SongError::BeatGrouping {
                 section_name,
@@ -1505,6 +1527,11 @@ impl fmt::Display for SongError {
                 "track {track_name:?}: a dynamics line holds levels (pp, p, mp, mf, f, ff), \
                  < and >, and r for no change"
             ),
+            SongError::CueLineNeedsACue { track_name, .. } => write!(
+                f,
+                "track {track_name:?}: a cue line holds cues by their names in quotes, and r \
+                 for a rest, e.g. | \"start\":q r:h. |"
+            ),
             SongError::DynamicRampWithoutTarget { track_name, .. } => write!(
                 f,
                 "track {track_name:?}: a crescendo or diminuendo needs the level it ends on, \
@@ -1541,7 +1568,8 @@ impl std::error::Error for SongError {}
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cue::{CueMessage, CueSend};
+    use crate::cue::{CueMessage, CueSend, CueSymbol, CueTiming};
+    use crate::duration::Duration;
     use crate::phrase_cue::TransportMessage;
 
     #[test]
@@ -1901,25 +1929,13 @@ mod tests {
 
     #[test]
     fn a_placed_cue_must_be_defined() {
-        let cues: Track = track("Cues", TrackKind::CueControl);
         let placed = |name: &str| -> Section {
-            let start: PlacedCue = PlacedCue::new(
-                Some(name.to_string()),
-                CueSend::Transport(TransportMessage::Start),
-                false,
-                format!("\"{name}\""),
-            );
             let line: Line = Line::new(
-                &cues,
-                LineRole::CuePlacement,
+                &keys(),
+                LineRole::CueLine(CueLineNumber::FIRST),
                 four_four(),
                 1,
-                vec![
-                    quarter(0, ElementKind::Sounding, Some(ElementContents::Cue(start))),
-                    quarter(1, ElementKind::Rest, None),
-                    quarter(2, ElementKind::Rest, None),
-                    quarter(3, ElementKind::Rest, None),
-                ],
+                start_then_rests(name),
             )
             .unwrap();
             Section::new(
@@ -1933,12 +1949,117 @@ mod tests {
             )
             .unwrap()
         };
-        let definitions: Vec<CueDefinition> =
-            vec![CueDefinition::new("Start", CueMessage::Start).unwrap()];
-        assert!(check_placed_cues_are_defined(&definitions, &[placed("Start")]).is_ok());
+        let definitions: Vec<CueDefinition> = vec![
+            CueDefinition::new(
+                "start",
+                CueMessage::Start,
+                Duration::ZERO,
+                CueSymbol::new("fad-play").unwrap(),
+            )
+            .unwrap(),
+        ];
+        assert!(check_placed_cues_are_defined(&definitions, &[placed("start")]).is_ok());
         assert!(matches!(
             check_placed_cues_are_defined(&definitions, &[placed("Go")]).unwrap_err(),
             SongError::UnknownCue { .. }
+        ));
+    }
+
+    /// A bar of 4/4: the cue `name` (sending Start) on beat 1, then three
+    /// quarter rests.
+    fn start_then_rests(name: &str) -> Vec<LineElement> {
+        let start: PlacedCue = PlacedCue::new(
+            name,
+            CueSend::Transport(TransportMessage::Start),
+            CueTiming {
+                first_repeat_only: false,
+                delay: Duration::ZERO,
+            },
+            format!("\"{name}\""),
+        );
+        vec![
+            quarter(0, ElementKind::Sounding, Some(ElementContents::Cue(start))),
+            quarter(1, ElementKind::Rest, None),
+            quarter(2, ElementKind::Rest, None),
+            quarter(3, ElementKind::Rest, None),
+        ]
+    }
+
+    #[test]
+    fn a_voice_track_may_have_several_cue_lines_in_a_section() {
+        let notes: Line = Line::new(
+            &keys(),
+            layer(1),
+            four_four(),
+            1,
+            four_quarters(&one_chord()),
+        )
+        .unwrap();
+        let first: Line = Line::new(
+            &keys(),
+            LineRole::CueLine(CueLineNumber::FIRST),
+            four_four(),
+            1,
+            start_then_rests("start"),
+        )
+        .unwrap();
+        let second: Line = Line::new(
+            &keys(),
+            LineRole::CueLine(CueLineNumber::new(2).unwrap()),
+            four_four(),
+            1,
+            start_then_rests("start"),
+        )
+        .unwrap();
+        let section: Section = section_of(vec![notes, first, second]).unwrap();
+        assert_eq!(section.lines().len(), 3);
+    }
+
+    #[test]
+    fn two_lines_for_one_cue_line_are_refused() {
+        let line = || -> Line {
+            Line::new(
+                &keys(),
+                LineRole::CueLine(CueLineNumber::new(2).unwrap()),
+                four_four(),
+                1,
+                start_then_rests("start"),
+            )
+            .unwrap()
+        };
+        let error: SongError = section_of(vec![line(), line()]).unwrap_err();
+        assert!(error.to_string().contains("cue line 2"), "{error}");
+    }
+
+    #[test]
+    fn a_cue_line_holds_cues_and_a_voice_layer_holds_none() {
+        let notes_on_cue_line: SongError = Line::new(
+            &keys(),
+            LineRole::CueLine(CueLineNumber::FIRST),
+            four_four(),
+            1,
+            four_quarters(&one_chord()),
+        )
+        .unwrap_err();
+        assert!(matches!(
+            notes_on_cue_line,
+            SongError::CueLineNeedsACue { .. }
+        ));
+        let cue_on_voice_layer: SongError =
+            Line::new(&keys(), layer(1), four_four(), 1, start_then_rests("start")).unwrap_err();
+        assert!(
+            cue_on_voice_layer
+                .to_string()
+                .contains("a cue belongs on a cue line"),
+            "{cue_on_voice_layer}"
+        );
+    }
+
+    #[test]
+    fn cue_lines_count_from_one() {
+        assert!(matches!(
+            CueLineNumber::new(0).unwrap_err(),
+            SongError::CueLineZero
         ));
     }
 
@@ -2006,19 +2127,6 @@ mod tests {
             error,
             SongError::VoiceLayerOnMonoVoice { number: 2, .. }
         ));
-    }
-
-    #[test]
-    fn roles_must_suit_the_track() {
-        let error: SongError = Line::new(
-            &keys(),
-            LineRole::CuePlacement,
-            four_four(),
-            1,
-            four_quarters(&one_chord()),
-        )
-        .unwrap_err();
-        assert!(matches!(error, SongError::RoleNotForTrack { .. }));
     }
 
     #[test]

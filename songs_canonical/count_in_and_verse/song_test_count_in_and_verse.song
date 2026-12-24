@@ -2,12 +2,13 @@
 # demo_song_plan tests check exactly what is written here). Do not edit for
 # music; change it only together with those tests.
 #
-# A one-bar count-in, then a two-bar verse played twice.
+# A one-bar count-in, then a two-bar verse played twice. SQ-1 plays no notes:
+# its cue line sends Start on the verse's first beat.
 song "Song test count-in and verse"
 chord_numeral_standard key_dependent
 
 cue_definitions
-  cue "Start SQ-1"  start
+  cue "start"  start  symbol "fad-play"
 
 track "Clock"
   type clock_and_transport
@@ -28,8 +29,10 @@ track "Bass"
   notes pitched
   clef bass
 
-track "Cues"
-  type cue_control
+track "SQ-1"
+  type mono_voice
+  notes midi_note
+  clef treble
 
 section "Count-in"  count-in
   meter 4/4  tempo 120 beats/min
@@ -40,7 +43,7 @@ section "Verse"
   line "Beat"  | C4:q> C4:q C4:q C4:q   | C4:q> C4:q C4:q C4:q       |
   line "Keys"  | I:q /:q /:q /:q     | r:q ii7:h V7:q   |
   line "Bass"  | C2:q C2:q C2:q C2:q | G2:q G2:h G2:q |
-  line "Cues"  | "Start SQ-1":w | r:w             |
+  line "SQ-1"  cue_line  | "start":w | r:w                   |
 
 song_composition
   key C major  meter 4/4  tempo 100 beats/min

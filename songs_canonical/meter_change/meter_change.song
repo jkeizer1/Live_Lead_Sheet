@@ -1,16 +1,13 @@
 # Read by crates/composer (session/meter_tests.rs, the tests of B M, the meter dialog, and its fitting of the bars).
-# One section per case: "Grow" in 4/4 becomes 5/4 from bar 2; "Shrink" becomes 3/4 from bar 1; "Repeat" gets 3/4 in the repeated bar 2; "Marked" loses its 3/4 mark at bar 2; "Points" (from a demo song) becomes 3/4 from bar 2, its dynamics line holding levels of one tick (pp <); "S2" (from DemoDec16) in 3/8 with 4/4 3/4 in turn from bar 3, where B % puts repeat signs round bar 2 and B I adds a bar.
+# One section per case: "Grow" in 4/4, with a Keys cue line, becomes 5/4 from bar 2; "Shrink" becomes 3/4 from bar 1; "Repeat" gets 3/4 in the repeated bar 2; "Marked" loses its 3/4 mark at bar 2; "Points" (from a demo song) becomes 3/4 from bar 2, its dynamics line holding levels of one tick (pp <); "S2" (from DemoDec16) in 3/8 with 4/4 3/4 in turn from bar 3, where B % puts repeat signs round bar 2 and B I adds a bar.
 song "Meter change"
 chord_numeral_standard key_dependent
 
 cue_definitions
-  cue "Start SQ-1"  start
+  cue "start"  start  symbol "fad-play"
 
 track "Clock"
   type clock_and_transport
-
-track "Cues"
-  type cue_control
 
 track "Keys"
   type poly_voice
@@ -25,8 +22,8 @@ track "Bass"
 
 section "Grow"  key C major
   meter 4/4
-  line "Cues"  | "Start SQ-1":w | r:w | r:w |
   line "Keys"  | I:h V:h | IV:w | I:w |
+  line "Keys"  cue_line  | "start":w | r:w | r:w |
   line "Bass"  | C2:q C2:q G2:q G2:q | F2:w | C2:w |
   line "Bass"  dynamics  | p:w | <:w | f:w |
 

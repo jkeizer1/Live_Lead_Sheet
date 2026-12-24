@@ -15,7 +15,7 @@ use vocabulary::song::Line;
 use crate::line_bars::written_bars_of_line;
 use crate::line_edit::{LineInText, TextEdit, apply_edits, element_text};
 use crate::line_text::{WrittenBar, WrittenElement};
-use crate::session_music::{FIRST_LAYER, Target, line_of, spelling_for};
+use crate::session_music::{Target, line_of, spelling_for};
 use crate::work_music::rhythm_line_in_text;
 
 /// The written bars that bars `first` to `last` (as played) are.
@@ -101,7 +101,7 @@ fn pinned_first_element(
         return Ok(None);
     }
     let line: &Line =
-        line_of(target.section, target.track.name(), FIRST_LAYER).ok_or_else(|| {
+        line_of(target.section, target.track.name(), target.role).ok_or_else(|| {
             format!(
                 "internal error: \"{}\" has no line in section \"{}\"",
                 target.track.name(),

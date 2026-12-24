@@ -93,7 +93,7 @@ fn the_start_cue_fires_on_each_pass_and_transport_brackets_the_song() {
     let cues: &ControlTrack = plan
         .control_tracks
         .iter()
-        .find(|track| track.name() == "Cues")
+        .find(|track| track.name() == "SQ-1")
         .unwrap();
     let positions: Vec<u64> = cues
         .cues()

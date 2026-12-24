@@ -1,6 +1,6 @@
 # song_notation_test
 
-Revision 10 — 7 Dec 2026 (every song declares `chord_numeral_standard`)
+Revision 11 — 23 Dec 2026 (cue lines of voice tracks; no cue destinations)
 
 ## What it proves
 
@@ -17,8 +17,10 @@ was meant:
   in a section is printed layer by layer, each headed by its number, or
   its name when the track gives it one.
 - `songs/Demo.studio` loads, and the studio covers the song: every track
-  has its port and channel, every accent mark the song uses has a
-  velocity, and every cue destination the song sends to is listed.
+  has its port and channel, and every accent mark the song uses has a
+  velocity. A voice track's cue lines go to the track's own port and
+  channel, so they need nothing more; each cue line is printed headed by
+  its number ("Keys, cue line 2:").
 - Eight kinds of mistake each produce the one message EFS-6.3 asks for (the
   file, the line, what is wrong and what to type instead): a line for a
   track the song lacks, a chord on the mono bass, a first note with no
@@ -70,3 +72,4 @@ seventh, and where it sits on the staff) are worked out in `song_play_test`.
 - Revision 7, 27 Nov 2026: tracks declare `notes pitched` or `notes midi_note` and the program prints it; the canonical songs write pitched lines as intervals (Song Notation Revision 29), so the expected line numbers moved down by the inserted `notes` lines.
 - Revision 9, 5 Dec 2026: Song Notation Revision 34 names the notes. The canonical songs write named notes in place of intervals and no `tonic_octave`; every section but the count-in writes a key. The expected messages are unchanged.
 - Revision 10, 7 Dec 2026: every song declares `chord_numeral_standard` (Song Notation Revision 37). The canonical songs write `chord_numeral_standard key_dependent` on the line after `song`, so the expected line numbers below it moved down by one.
+- Revision 11, 23 Dec 2026: cues are placed on a voice track's cue lines (`Cue_Spec.md`); the program prints each cue line by its number, and the coverage check no longer speaks of cue destinations.

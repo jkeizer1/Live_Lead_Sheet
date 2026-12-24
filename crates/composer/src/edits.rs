@@ -321,6 +321,7 @@ impl LineChoice<'_> {
             && line.layer() == self.layer
             && line.sample_source == self.sample_source
             && !line.dynamics
+            && line.cue_line.is_none()
     }
 
     /// `line "Keys"`, with `voice_layer n` and `sample_source` as needed.
@@ -383,10 +384,7 @@ pub fn replace_line(
         return Ok(lines.joined());
     }
     let rhythm_line: Option<&LineSource> = section.lines.iter().find(|line: &&LineSource| {
-        line.track_name == choice.track_name
-            && line.layer() == choice.layer
-            && !line.sample_source
-            && !line.dynamics
+        line.track_name == choice.track_name && line.layer() == choice.layer && line.is_notes()
     });
     let at: usize = match (choice.sample_source, rhythm_line) {
         (true, Some(rhythm)) => rhythm.first_index,

@@ -151,7 +151,7 @@ pub fn leading_comments(text: &str) -> &str {
 /// Starts a comment after content on a line.
 pub const END_OF_LINE_COMMENT: &str = "---";
 
-/// Splits a line into words and quoted names: `cue "Start SQ-1" start`.
+/// Splits a line into words and quoted names: `cue "LPF open" cc 74 value 100`.
 ///
 /// # Errors
 ///

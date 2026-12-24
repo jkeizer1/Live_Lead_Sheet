@@ -9,6 +9,7 @@ pub mod bar_again;
 pub mod contents_text;
 pub mod cue_text;
 pub mod euclid_pattern;
+pub mod fontaudio_glyphs;
 pub mod length_words;
 pub mod line_places;
 pub mod meter_mark_text;

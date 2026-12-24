@@ -10,7 +10,7 @@
 
 use player::studio_configuration::{StudioConfiguration, TrackOutput};
 use vocabulary::numeral_standard::NumeralStandard;
-use vocabulary::song::{Clef, Track, TrackKind, TrackNotes, VoiceKind};
+use vocabulary::song::{Clef, Song, Track, TrackKind, TrackNotes, VoiceKind};
 
 use crate::edits::TextLines;
 use crate::session::Session;
@@ -24,15 +24,13 @@ pub enum TrackType {
     PolyVoice,
     MonoVoice,
     ClockAndTransport,
-    CueControl,
 }
 
 impl TrackType {
-    pub const ALL: [TrackType; 4] = [
+    pub const ALL: [TrackType; 3] = [
         TrackType::PolyVoice,
         TrackType::MonoVoice,
         TrackType::ClockAndTransport,
-        TrackType::CueControl,
     ];
 
     /// The word after `type` in the file.
@@ -42,7 +40,6 @@ impl TrackType {
             TrackType::PolyVoice => "poly_voice",
             TrackType::MonoVoice => "mono_voice",
             TrackType::ClockAndTransport => "clock_and_transport",
-            TrackType::CueControl => "cue_control",
         }
     }
 
@@ -72,7 +69,6 @@ impl TrackType {
                 ..
             } => TrackType::MonoVoice,
             TrackKind::ClockAndTransport => TrackType::ClockAndTransport,
-            TrackKind::CueControl => TrackType::CueControl,
         }
     }
 }
@@ -590,6 +586,60 @@ pub fn move_track(
     Ok(result.joined())
 }
 
+/// Moves a voice track past the voice track above (`up`) or below it,
+/// passing any other track between them (the clock), as Alt+↑ or Alt+↓
+/// moves a track in the Section Editor (EFS-5.14): the screen draws the
+/// voice tracks only, in the song's order.
+///
+/// # Errors
+///
+/// When the track is not a voice track of the song, or is already the
+/// first or last of them.
+pub fn move_voice_track(
+    text: &str,
+    song: &Song,
+    track_name: &str,
+    up: bool,
+) -> Result<String, String> {
+    let voices: Vec<&str> = song
+        .tracks()
+        .iter()
+        .filter(|track: &&Track| matches!(track.kind(), TrackKind::Voice { .. }))
+        .map(Track::name)
+        .collect();
+    let at: usize = voices
+        .iter()
+        .position(|name: &&str| *name == track_name)
+        .ok_or_else(|| format!("The song has no voice track \"{track_name}\"."))?;
+    let neighbour: &str = if up {
+        at.checked_sub(1)
+            .map(|before: usize| voices[before])
+            .ok_or_else(|| format!("{track_name} is already the first voice track."))?
+    } else {
+        voices
+            .get(at + 1)
+            .copied()
+            .ok_or_else(|| format!("{track_name} is already the last voice track."))?
+    };
+    // One block at a time until it has passed the neighbour; at most once
+    // for each track of the song.
+    let mut moved: String = text.to_string();
+    for _ in 0..song.tracks().len() {
+        moved = move_track(&moved, &SongSource::read(&moved), track_name, up)?;
+        let source: SongSource = SongSource::read(&moved);
+        let place = |name: &str| source.tracks.iter().position(|track| track.name == name);
+        let (Some(track_at), Some(neighbour_at)) = (place(track_name), place(neighbour)) else {
+            return Err(format!(
+                "{track_name} or {neighbour} is gone from the song."
+            ));
+        };
+        if (up && track_at < neighbour_at) || (!up && track_at > neighbour_at) {
+            return Ok(moved);
+        }
+    }
+    Err(format!("{track_name} could not be moved past {neighbour}."))
+}
+
 /// The number at the start of a `voice_layer 2 "Inner"` line's body.
 fn layer_number_of(line: &str) -> Option<u8> {
     line.trim()
@@ -763,25 +813,150 @@ fn change_lead(session: &mut Session, track_index: usize) -> Option<()> {
     Some(())
 }
 
-/// Changes a voice's `notes`. A track whose lines hold notes is refused:
-/// pitched notes follow the key and MIDI note numbers do not, so the same
-/// notes would mean something else.
+/// Changes a voice's `notes`, keeping what its lines play. MIDI notes to
+/// pitched: the note names stay as written; from now on an entry in
+/// another key moves them. Pitched to MIDI notes: a MIDI note track takes
+/// no chord numeral, so each is written as the notes it plays in its
+/// section's own key (a poly voice its chord's notes, a mono voice its
+/// root), and an entry in another key no longer moves them.
 fn change_notes(session: &mut Session, track_index: usize, notes: TrackNotes) -> Option<()> {
     let name: String = track_name_at(session, track_index)?;
-    let document = session.document();
-    if track_in_use(document.song(), &name) {
-        session.say(
-            crate::session::MessageKind::Problem,
-            in_use_reason(&name, "the change of notes"),
-        );
-        return None;
-    }
+    let done: String = match notes {
+        TrackNotes::MidiNote => format!(
+            "Track {name} now has midi_note notes; its chords are written as their notes, which \
+             entries in other keys now play unmoved"
+        ),
+        TrackNotes::Pitched => {
+            format!("Track {name} now has pitched notes; entries in other keys now move them")
+        }
+    };
     session.edit_text(
-        &format!("Track {name} now has {} notes", notes.text()),
+        &done,
         &format!("Cannot change the notes of {name}"),
-        |text, source, _| set_notes(text, source, &name, notes),
+        |text, source, song| {
+            let written_out: String = if notes == TrackNotes::MidiNote {
+                numerals_written_as_notes(text, source, song, &name)?
+            } else {
+                text.to_string()
+            };
+            set_notes(&written_out, &SongSource::read(&written_out), &name, notes)
+        },
     );
     Some(())
+}
+
+/// `text` with every chord numeral on `track_name`'s voice layers written
+/// as the notes it plays in its section's own key: a poly voice a chord's
+/// notes, a mono voice its root, each placed by the track's clef. Notes
+/// stay as they are.
+///
+/// # Errors
+///
+/// When a chord's notes cannot be placed, a sample source holds chord
+/// numerals, or a line cannot be written element by element.
+fn numerals_written_as_notes(
+    text: &str,
+    source: &SongSource,
+    song: &Song,
+    track_name: &str,
+) -> Result<String, String> {
+    use crate::apply::{ApplyTarget, played};
+    use crate::line_edit::{LineInText, WorkLine, line_in_text, write_work_line};
+    use crate::line_text::{NoteSpelling, WrittenSound};
+    use crate::session_music::chord_place_of;
+    use vocabulary::song::{ElementContents, LineRole};
+
+    let track: &Track = song
+        .tracks()
+        .iter()
+        .find(|track: &&Track| track.name() == track_name)
+        .ok_or_else(|| format!("the song has no track {track_name}"))?;
+    let TrackKind::Voice { voice, .. } = track.kind() else {
+        return Ok(text.to_string());
+    };
+    let mut written: String = text.to_string();
+    let mut current_source: SongSource = source.clone();
+    for section in song.composed_sections() {
+        for line in section.lines() {
+            if line.track_name() != track_name {
+                continue;
+            }
+            let is_numeral = |contents: &ElementContents| {
+                matches!(
+                    contents,
+                    ElementContents::Chord(_) | ElementContents::ChordWithNotes { .. }
+                )
+            };
+            let holds_numeral: bool = line
+                .elements()
+                .iter()
+                .any(|element| element.contents().is_some_and(is_numeral));
+            if !holds_numeral {
+                continue;
+            }
+            match line.role() {
+                LineRole::VoiceLayer(_) => {}
+                LineRole::SampleSource(_) => {
+                    return Err(format!(
+                        "the sample source of {track_name} in section \"{}\" holds chord \
+                         numerals. Write them as notes first",
+                        section.name()
+                    ));
+                }
+                LineRole::CueLine(_) | LineRole::Dynamics => continue,
+            }
+            let place = chord_place_of(section, track).ok_or_else(|| {
+                format!(
+                    "section \"{}\" has no key to place {track_name}'s chords by",
+                    section.name()
+                )
+            })?;
+            let target: ApplyTarget = match voice {
+                VoiceKind::Poly => ApplyTarget::ChordNotes { place },
+                VoiceKind::Mono => ApplyTarget::Roots { place },
+            };
+            let original: WorkLine = WorkLine::of_line(line, section.bar_meters());
+            let mut work: WorkLine = original.clone();
+            for (bar_index, bar) in work.bars.iter_mut().enumerate() {
+                for element in bar.iter_mut() {
+                    if let WrittenSound::Plays(contents) = &element.written.sound
+                        && is_numeral(contents)
+                    {
+                        let notes: ElementContents =
+                            played(contents, target, song.numeral_standard(), bar_index + 1)
+                                .map_err(|error| error.to_string())?;
+                        element.written.sound = WrittenSound::Plays(notes);
+                    }
+                }
+            }
+            let in_text: LineInText = line_in_text(
+                &written,
+                &current_source,
+                section.name(),
+                track_name,
+                line,
+                section.bar_meters(),
+            )?
+            .ok_or_else(|| {
+                format!(
+                    "the line of {track_name} in section \"{}\" is not in the text",
+                    section.name()
+                )
+            })?;
+            // The section as composed plays in its own key, so the notes are
+            // written as they sound there.
+            let (new_text, _) = write_work_line(
+                &written,
+                &in_text,
+                &original,
+                &work,
+                NoteSpelling::NoteNames,
+            )?;
+            written = new_text;
+            current_source = SongSource::read(&written);
+        }
+    }
+    Ok(written)
 }
 
 /// Changes a voice's clef.
@@ -849,7 +1024,7 @@ fn delete_refusal(session: &Session, track_index: usize) -> Option<String> {
                 )
             })
         }
-        _ => None,
+        TrackKind::Voice { lead: false, .. } => None,
     }
 }
 
@@ -889,7 +1064,7 @@ mod tests {
     fn the_outline_finds_each_track_block() {
         let source: SongSource = source();
         let names: Vec<&str> = source.tracks.iter().map(|t| t.name.as_str()).collect();
-        assert_eq!(names, ["Clock", "Beat", "Keys", "Bass", "Cues"]);
+        assert_eq!(names, ["Clock", "Beat", "Keys", "Bass"]);
         let keys: &TrackSource = source.track("Keys").unwrap();
         assert!(keys.lead_index.is_some() && keys.clef_index.is_some());
         assert!(source.track("Beat").unwrap().lead_index.is_none());
@@ -946,7 +1121,7 @@ mod tests {
     }
 
     #[test]
-    fn a_type_change_keeps_a_voice_a_voice_and_strips_what_a_cue_track_cannot_have() {
+    fn a_type_change_keeps_a_voice_a_voice() {
         let mono: String = set_type(BASE, &source(), "Keys", TrackType::MonoVoice).unwrap();
         assert!(mono.contains("type mono_voice"));
         // Keys holds chords, which a mono voice refuses; the refusal is the
@@ -961,9 +1136,6 @@ mod tests {
             "{}",
             refused(&beat_to_clock)
         );
-        let bass_to_cues: String =
-            set_type(BASE, &source(), "Bass", TrackType::CueControl).unwrap();
-        assert!(!bass_to_cues.contains("clef bass"));
     }
 
     #[test]
@@ -971,18 +1143,117 @@ mod tests {
         let text: String = set_clef(BASE, &source(), "Bass", Clef::Tenor).unwrap();
         reads(&text);
         assert!(text.contains("clef tenor"));
-        assert!(set_clef(BASE, &source(), "Cues", Clef::Bass).is_err());
+        assert!(set_clef(BASE, &source(), "Clock", Clef::Bass).is_err());
     }
 
     #[test]
     fn notes_are_replaced_and_only_voices_have_them() {
         let text: String = set_notes(BASE, &source(), "Bass", TrackNotes::MidiNote).unwrap();
         assert!(text.contains("track \"Bass\"\n  type mono_voice\n  notes midi_note"));
-        assert!(set_notes(BASE, &source(), "Cues", TrackNotes::Pitched).is_err());
+        assert!(set_notes(BASE, &source(), "Clock", TrackNotes::Pitched).is_err());
     }
 
     #[test]
-    fn notes_change_only_on_a_track_with_no_lines() {
+    fn a_change_of_notes_keeps_what_the_lines_play() {
+        use crate::library::Libraries;
+        use crate::song_document::SongDocument;
+        let libraries: Libraries = Libraries::read("p.library", "", "r.library", "").unwrap();
+        let document: SongDocument = SongDocument::new("t.song", BASE.to_string()).unwrap();
+        let mut session: Session = Session::new(document, libraries);
+        let line_of = |session: &Session, section: &str, track: &str| -> String {
+            let header: String = format!("line \"{track}\"  |");
+            session
+                .document()
+                .text()
+                .split(&format!("section \"{section}\""))
+                .nth(1)
+                .and_then(|rest| {
+                    rest.lines()
+                        .find(|line| line.trim_start().starts_with(&header))
+                })
+                .unwrap_or_default()
+                .trim()
+                .to_string()
+        };
+        // Keys (track 2), a poly voice of chord numerals, to MIDI notes: each
+        // chord is written as its notes in the section's key.
+        apply(
+            &mut session,
+            SettingsCommand::SetNotes {
+                track_index: 2,
+                notes: TrackNotes::MidiNote,
+            },
+        );
+        let verse: String = line_of(&session, "Verse", "Keys");
+        assert!(
+            session
+                .document()
+                .text()
+                .contains("track \"Keys\"\n  type poly_voice\n  notes midi_note"),
+            "{:?}",
+            session.message()
+        );
+        assert!(
+            verse.starts_with("line \"Keys\"  | [C") && !verse.contains("I:w"),
+            "{verse}"
+        );
+        assert!(!line_of(&session, "Chorus", "Keys").contains("V:w"));
+        // Its cue line is as it was.
+        assert!(
+            session
+                .document()
+                .text()
+                .contains("line \"Keys\"  cue_line  | \"start\":w |")
+        );
+        // And back to pitched: the notes stay as written.
+        apply(
+            &mut session,
+            SettingsCommand::SetNotes {
+                track_index: 2,
+                notes: TrackNotes::Pitched,
+            },
+        );
+        assert_eq!(line_of(&session, "Verse", "Keys"), verse);
+        assert!(
+            session
+                .document()
+                .text()
+                .contains("track \"Keys\"\n  type poly_voice\n  notes pitched")
+        );
+        // Beat (track 1), MIDI notes to pitched: its notes as written.
+        apply(
+            &mut session,
+            SettingsCommand::SetNotes {
+                track_index: 1,
+                notes: TrackNotes::Pitched,
+            },
+        );
+        assert_eq!(
+            line_of(&session, "Verse", "Beat"),
+            "line \"Beat\"  | C4:q> C4:q C4:q C4:q |"
+        );
+        // Bass (track 3), a mono voice of notes, to MIDI notes: as written.
+        apply(
+            &mut session,
+            SettingsCommand::SetNotes {
+                track_index: 3,
+                notes: TrackNotes::MidiNote,
+            },
+        );
+        assert_eq!(
+            line_of(&session, "Chorus", "Bass"),
+            "line \"Bass\"  | G2:w |"
+        );
+        assert!(
+            session
+                .document()
+                .text()
+                .contains("notes midi_note\n  clef bass")
+        );
+    }
+
+    #[test]
+    fn notes_change_on_a_track_with_no_lines() {
         use crate::library::Libraries;
         use crate::song_document::SongDocument;
         let libraries: Libraries = Libraries::read(
@@ -994,28 +1265,7 @@ mod tests {
         .unwrap();
         let document: SongDocument = SongDocument::new("t.song", BASE.to_string()).unwrap();
         let mut session: Session = Session::new(document, libraries);
-        // Bass has lines that hold notes: refused, nothing written.
-        apply(
-            &mut session,
-            SettingsCommand::SetNotes {
-                track_index: 3,
-                notes: TrackNotes::MidiNote,
-            },
-        );
-        assert!(
-            !session
-                .document()
-                .text()
-                .contains("notes midi_note\n  clef bass")
-        );
-        assert!(
-            session
-                .message()
-                .is_some_and(|message| message.text.contains("Remove the song's use of Bass")),
-            "{:?}",
-            session.message()
-        );
-        // A new track with no lines takes it.
+        // A new track, whose lines are only rests, takes it.
         apply(
             &mut session,
             SettingsCommand::AddTrack {
@@ -1061,9 +1311,6 @@ mod tests {
         let added: Song = reads(&text);
         assert_eq!(added.tracks().last().map(Track::name), Some("Pad"));
         assert!(add_track(BASE, &source(), &song, "Keys", TrackType::PolyVoice).is_err());
-        let cue_only: String =
-            add_track(BASE, &source(), &song, "More cues", TrackType::CueControl).unwrap();
-        reads(&cue_only);
     }
 
     #[test]
@@ -1171,7 +1418,7 @@ mod tests {
         // it), so none can change type, and the reason is one sentence.
         assert!(refusal(0, TrackType::MonoVoice).contains("needs Clock"));
         assert_eq!(
-            refusal(1, TrackType::CueControl),
+            refusal(1, TrackType::ClockAndTransport),
             "Remove the song's use of Beat, then retry changing its type."
         );
         assert!(!refusal(2, TrackType::MonoVoice).contains("line"));

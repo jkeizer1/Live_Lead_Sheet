@@ -1,5 +1,5 @@
-# Canonical test studio (deliberately wrong for cue_plan.song): crates/song_text/tests/cue_plan.rs, test `a_cue_track_placing_program_or_cc_needs_a_channel`.
-# cue_plan.studio with the SQ-1 cues given no channel. The pair must be refused: that track places program and cc cues, which go on a channel.
+# Canonical test studio (deliberately wrong for cue_plan.song): crates/song_text/tests/cue_plan.rs, test `a_voice_track_with_cue_lines_needs_a_channel`.
+# cue_plan.studio with SQ-1 given no channel. The pair must be refused: SQ-1 is a voice track, and its cue lines send program and cc cues on its channel.
 studio "Cue plan studio"
 
 port "Clock"
@@ -12,8 +12,8 @@ track "Clock"
 track "Keys"
   port "Harmony"  channel 1
 
-track "Transport cues"
-  port "Clock"
+track "Transport"
+  port "Clock"  channel 16
 
-track "SQ-1 cues"
+track "SQ-1"
   port "SQ1"

@@ -4,7 +4,7 @@
 //! says where things go.
 
 use crate::error::RenderError;
-use crate::glyph_atlas::{GlyphAtlas, GlyphFont};
+use crate::glyph_atlas::{AtlasGlyph, GlyphAtlas, GlyphFont};
 use crate::glyph_instance::GlyphInstance;
 use crate::line_instance::LineInstance;
 use crate::strip_layout::{ScreenRect, TEXT_CAP_HEIGHT_EMS};
@@ -32,6 +32,23 @@ pub enum HitTarget {
         bar: usize,
     },
     Track(usize),
+    /// The name of a cue line in the Section Editor, by its place among the
+    /// section's cue lines, and its voice track.
+    CueLineName {
+        track: usize,
+        place: usize,
+    },
+    /// The name of a voice track's dynamics line in the Section Editor.
+    DynamicsName(usize),
+    /// An element of a cue line in the Section Editor: the cue line's place
+    /// among the section's cue lines, and the element's index in the line.
+    CueElement {
+        entry: usize,
+        bar: usize,
+        track: usize,
+        place: usize,
+        element: usize,
+    },
     Element {
         entry: usize,
         bar: usize,
@@ -425,6 +442,79 @@ impl<'a> Canvas<'a> {
             self.glyph_layer().push(glyph);
         }
         Ok(())
+    }
+
+    /// A cue symbol (`fad-play`), its ink centred on the point, its ink
+    /// `height_pixels` high; returns its ink's width in pixels, for the stem
+    /// beside it. fontaudio's icons differ in size within the em, so they
+    /// are scaled by their ink, not by the em.
+    ///
+    /// # Errors
+    ///
+    /// When the atlas lacks the symbol.
+    pub fn cue_symbol(
+        &mut self,
+        glyph_name: &str,
+        (center_x_pixels, center_y_pixels): (f32, f32),
+        height_pixels: f32,
+        color_linear_rgba: [f32; 4],
+    ) -> Result<f32, RenderError> {
+        let codepoint: char = self.atlas.cue_symbol(glyph_name)?;
+        let glyph: AtlasGlyph = *self.atlas.glyph(GlyphFont::FontAudio, codepoint)?;
+        // The field holds the ink and `spread` atlas pixels round it; atlas
+        // px ÷ atlas px/em = em.
+        let ppem: f32 = self.atlas.pixels_per_em;
+        let spread_ems: f32 = self.atlas.spread_pixels / ppem;
+        // Atlas sizes are far below 2^24, so these conversions are exact.
+        #[allow(clippy::cast_precision_loss)]
+        let (field_width_pixels, field_height_pixels): (f32, f32) =
+            (glyph.width_pixels as f32, glyph.height_pixels as f32);
+        let ink_width_ems: f32 = field_width_pixels / ppem - 2.0 * spread_ems;
+        let ink_height_ems: f32 = field_height_pixels / ppem - 2.0 * spread_ems;
+        if ink_height_ems <= 0.0 {
+            return Ok(0.0);
+        }
+        // px ÷ em = px/em
+        let em_pixels: f32 = height_pixels / ink_height_ems;
+        // The ink's centre from the glyph's origin, x right, y up, in em.
+        let center_x_ems: f32 = glyph.left_ems + spread_ems + ink_width_ems / 2.0;
+        let center_y_ems: f32 = glyph.top_ems - spread_ems - ink_height_ems / 2.0;
+        if let Some(instance) = self.atlas.place(
+            GlyphFont::FontAudio,
+            codepoint,
+            center_x_pixels - center_x_ems * em_pixels,
+            // The table's y runs up; the screen's runs down.
+            center_y_pixels + center_y_ems * em_pixels,
+            em_pixels,
+            color_linear_rgba,
+        )? {
+            self.glyph_layer().push(instance);
+        }
+        Ok(ink_width_ems * em_pixels)
+    }
+
+    /// A cue symbol's ink, width over height (a unitless ratio): to fit a
+    /// wide symbol into a square by its width.
+    ///
+    /// # Errors
+    ///
+    /// When the atlas lacks the symbol.
+    pub fn cue_symbol_aspect(&self, glyph_name: &str) -> Result<f32, RenderError> {
+        let codepoint: char = self.atlas.cue_symbol(glyph_name)?;
+        let glyph: AtlasGlyph = *self.atlas.glyph(GlyphFont::FontAudio, codepoint)?;
+        // Atlas px ÷ atlas px/em = em; the spread is on both sides.
+        let ppem: f32 = self.atlas.pixels_per_em;
+        let spread_ems: f32 = self.atlas.spread_pixels / ppem;
+        // Atlas sizes are far below 2^24, so these conversions are exact.
+        #[allow(clippy::cast_precision_loss)]
+        let (field_width_pixels, field_height_pixels): (f32, f32) =
+            (glyph.width_pixels as f32, glyph.height_pixels as f32);
+        let ink_width_ems: f32 = field_width_pixels / ppem - 2.0 * spread_ems;
+        let ink_height_ems: f32 = field_height_pixels / ppem - 2.0 * spread_ems;
+        if ink_height_ems <= 0.0 {
+            return Ok(1.0);
+        }
+        Ok(ink_width_ems / ink_height_ems)
     }
 
     /// How far a music glyph advances.

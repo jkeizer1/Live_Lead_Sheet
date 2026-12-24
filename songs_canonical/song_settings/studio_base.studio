@@ -1,5 +1,5 @@
 # crates/composer/src/studio_settings.rs, tests in that file (every studio edit starts from this studio).
-# A valid studio: three ports, a clock, a Keys output with every setting, a plain Bass output, and a Cues output with a channel.
+# A valid studio: three ports (one, "To SQ-1", used by no track), a clock, a Keys output with every setting, and a plain Bass output.
 studio "Studio base"
 
 port "Clock"
@@ -18,6 +18,3 @@ track "Keys"
 
 track "Bass"
   port "Harmony"  channel 2
-
-track "Cues"
-  port "To SQ-1"  channel 1

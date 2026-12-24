@@ -418,28 +418,43 @@ fn a_note_of_a_triplet_copies_the_whole_triplet() {
 fn a_cue_lines_bars_are_copied_pasted_and_cut() {
     let mut session: Session = session();
     select(&mut session, NOTES, 0, KEYS, 0);
-    // Up from the lead: the cue line.
-    session.handle(Command::Up);
+    // Down from the lead's notes: its cue line, the bar's first cue.
+    session.handle(Command::Down);
     assert!(session.selected_cue_line().is_some());
+    // One cue copied, as a note is.
+    session.handle(Command::CopyNotes);
+    expect_done(&session);
+    assert_eq!(
+        session.take_clipboard_text().as_deref(),
+        Some("\"LVL\" 40:q")
+    );
+    // The whole bar: its three elements.
+    session.handle(Command::ExtendRight);
+    session.handle(Command::ExtendRight);
     session.handle(Command::CopyNotes);
     expect_done(&session);
     assert_eq!(
         session.take_clipboard_text().as_deref(),
         Some("\"LVL\" 40:q r:q r:h")
     );
-    // Pasted on bar 2.
+    // Pasted on bar 2: copied bars replace it.
     session.handle(Command::StepBar(1));
     assert_eq!(session.selection.first_bar, 1);
     session.handle(Command::PasteNotes);
     expect_done(&session);
     expect_text(
         &session,
-        "line \"Cues\"     | \"LVL\" 40:q r:q r:h | \"LVL\" 40:q r:q r:h |",
+        "line \"Keys\"  cue_line  | \"LVL\" 40:q r:q r:h | \"LVL\" 40:q r:q r:h |",
     );
-    // Cut: copied, and the bar is rests.
+    // Cut the whole bar: copied, and the bar is rests.
+    session.handle(Command::ExtendRight);
+    session.handle(Command::ExtendRight);
     session.handle(Command::CutNotes);
     expect_done(&session);
-    expect_text(&session, "line \"Cues\"     | \"LVL\" 40:q r:q r:h | r:w |");
+    expect_text(
+        &session,
+        "line \"Keys\"  cue_line  | \"LVL\" 40:q r:q r:h | r:w |",
+    );
     assert_eq!(
         session.take_clipboard_text().as_deref(),
         Some("\"LVL\" 40:q r:q r:h")
@@ -447,22 +462,15 @@ fn a_cue_lines_bars_are_copied_pasted_and_cut() {
 }
 
 #[test]
-fn cue_bars_and_notes_paste_only_where_they_belong() {
+fn cues_are_refused_on_a_line_of_notes() {
     let mut session: Session = session();
     select(&mut session, NOTES, 0, KEYS, 0);
-    session.handle(Command::Up);
+    session.handle(Command::Down);
     session.handle(Command::CopyNotes);
     // Cue bars onto a line of notes.
     select(&mut session, NOTES, 0, SAMPLER, 0);
     session.handle(Command::PasteNotes);
     expect_problem(&session, "Paste them on a cue line");
-    assert_eq!(session.document().text(), SONG);
-    // Notes onto a cue line.
-    session.handle(Command::CopyNotes);
-    select(&mut session, NOTES, 0, KEYS, 0);
-    session.handle(Command::Up);
-    session.handle(Command::PasteNotes);
-    expect_problem(&session, "The copy is notes");
     assert_eq!(session.document().text(), SONG);
 }
 

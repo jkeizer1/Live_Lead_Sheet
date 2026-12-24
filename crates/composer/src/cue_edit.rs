@@ -5,17 +5,24 @@
 //! accepts it, which refuses anything the song file refuses.
 
 use note_spelling::note_value::NoteValue;
+use song_text::cue_text::{WrittenCue, options_end, parse_placed_cue, written_cue};
 use song_text::rhythm_bar::{BarElement, LineCarry, parse_song_fragment};
+use song_text::song_file::CUE_NOTES_CLOSE;
 use song_text::text_line::{keyword_rest, quoted_prefix, without_comment};
-use vocabulary::cue::{CueDefinition, CueMessage};
-use vocabulary::rhythm_pattern::ElementKind;
-use vocabulary::song::{ElementContents, Section, Song, TrackKind};
+use vocabulary::cue::{CueDefinition, PlacedCue};
+use vocabulary::rhythm_pattern::{ElementKind, ElementMarks};
+use vocabulary::song::{ElementContents, Section, Song};
 use vocabulary::time_signature::TimeSignature;
 
+use crate::apply::{RhythmBars, RhythmSlot};
 use crate::bar_fill::rests_in_bar;
 use crate::edits::TextLines;
-use crate::line_text::value_text;
+use crate::line_edit::{WorkElement, WorkLine};
+use crate::line_text::{WrittenElement, WrittenSound, value_text};
+use crate::note_edits::{NoteRange, clear_broken_ties};
+use crate::session_music::Target;
 use crate::song_source::{LineSource, SongSource};
+use crate::work_music::{work_line_of, write_work};
 
 /// One element of a cue line's bar: where it starts, how long it is, and,
 /// for a cue, how it is written before its colon (`"LPF" 30`).
@@ -157,10 +164,11 @@ fn length_text(length_ticks: u64) -> Result<String, String> {
         })
 }
 
-/// A line of `cue_definitions`: `  cue "LPF"  cc 74`.
+/// A line of `cue_definitions`:
+/// `  cue "LPF"  cc 74  delay_cue 20 ms  symbol "fad-filter-lowpass"`.
 #[must_use]
-pub fn definition_line(name: &str, message: CueMessage) -> String {
-    format!("  cue \"{name}\"  {message}")
+pub fn definition_line(definition: &CueDefinition) -> String {
+    format!("  cue {definition}")
 }
 
 /// Where the `cue_definitions` block is: the index of its own text line,
@@ -205,11 +213,10 @@ fn definition_index(lines: &TextLines, name: &str) -> Option<usize> {
 pub fn add_cue_definition(
     text: &str,
     source: &SongSource,
-    name: &str,
-    message: CueMessage,
+    definition: &CueDefinition,
 ) -> Result<String, String> {
     let mut lines: TextLines = TextLines::of(text);
-    let new_line: String = definition_line(name, message);
+    let new_line: String = definition_line(definition);
     if let Some((_, last)) = definitions_block(&lines) {
         lines.lines.insert(last + 1, new_line);
     } else {
@@ -223,35 +230,41 @@ pub fn add_cue_definition(
             [String::from("cue_definitions"), new_line, String::new()],
         );
     }
-    Ok(lines.joined())
+    Ok(with_notes_of(
+        &lines.joined(),
+        definition.name(),
+        Some(definition),
+    ))
 }
 
-/// The text with the definition named `old_name` changed to `new_name` and
-/// `message`; a new name is written on every cue line that places it.
+/// The text with the definition named `old_name` replaced by `definition`;
+/// a new name is written on every cue line that places it.
 ///
 /// # Errors
 ///
 /// When the song has no such definition.
 pub fn change_cue_definition(
     text: &str,
-    (source, song): (&SongSource, &Song),
+    source: &SongSource,
     old_name: &str,
-    (new_name, message): (&str, CueMessage),
+    definition: &CueDefinition,
 ) -> Result<String, String> {
     let mut lines: TextLines = TextLines::of(text);
     let index: usize = definition_index(&lines, old_name)
         .ok_or_else(|| format!("the song defines no cue \"{old_name}\""))?;
-    lines.lines[index] = definition_line(new_name, message);
+    lines.lines[index] = definition_line(definition);
+    let new_name: &str = definition.name();
     if new_name != old_name {
         let old_quoted: String = format!("\"{old_name}\"");
         let new_quoted: String = format!("\"{new_name}\"");
-        for line_index in cue_line_indices(source, song) {
+        for line_index in cue_line_indices(source) {
             if let Some(line) = lines.lines.get_mut(line_index) {
                 *line = in_bars(line, |bars: &str| bars.replace(&old_quoted, &new_quoted));
             }
         }
     }
-    Ok(lines.joined())
+    // The notes go with the definition, under its new name if renamed.
+    Ok(with_notes_of(&lines.joined(), old_name, Some(definition)))
 }
 
 /// The text with the definition named `name` deleted, and every use of it
@@ -262,34 +275,81 @@ pub fn change_cue_definition(
 /// When the song has no such definition.
 pub fn delete_cue_definition(
     text: &str,
-    (source, song): (&SongSource, &Song),
+    source: &SongSource,
     name: &str,
 ) -> Result<String, String> {
     let mut lines: TextLines = TextLines::of(text);
     let index: usize = definition_index(&lines, name)
         .ok_or_else(|| format!("the song defines no cue \"{name}\""))?;
     let quoted: String = format!("\"{name}\"");
-    for line_index in cue_line_indices(source, song) {
+    for line_index in cue_line_indices(source) {
         if let Some(line) = lines.lines.get_mut(line_index) {
             *line = in_bars(line, |bars: &str| uses_resting(bars, &quoted));
         }
     }
     lines.lines.remove(index);
-    Ok(lines.joined())
+    // Its notes go with it.
+    Ok(with_notes_of(&lines.joined(), name, None))
 }
 
-/// The text lines that carry the bars of a cue control track's line.
-fn cue_line_indices(source: &SongSource, song: &Song) -> Vec<usize> {
-    let is_cue_track = |line: &LineSource| {
-        song.tracks()
-            .iter()
-            .any(|track| track.name() == line.track_name && *track.kind() == TrackKind::CueControl)
+/// The `cue_notes` block of `definition`, as the song writes it: the
+/// block's lines indented by two spaces, blank lines left blank. Empty when
+/// the definition has no notes.
+fn notes_block(definition: &CueDefinition) -> Vec<String> {
+    let Some(notes) = definition.notes() else {
+        return Vec::new();
     };
+    let mut block: Vec<String> = vec![format!("cue_notes \"{}\"", definition.name())];
+    block.extend(notes.lines().map(|line: &str| {
+        if line.trim().is_empty() {
+            String::new()
+        } else {
+            format!("  {line}")
+        }
+    }));
+    block.push(String::from(CUE_NOTES_CLOSE));
+    block
+}
+
+/// `text` with the `cue_notes` block of the cue once named `old_name` (or
+/// named as `definition` is) written as `definition`'s notes: replaced
+/// where it stands, removed when it has none, or added after the
+/// `cue_definitions` block. `definition` `None` removes the block of
+/// `old_name`.
+fn with_notes_of(text: &str, old_name: &str, definition: Option<&CueDefinition>) -> String {
+    let source: SongSource = SongSource::read(text);
+    let mut lines: TextLines = TextLines::of(text);
+    let new_block: Vec<String> = definition.map_or_else(Vec::new, notes_block);
+    let existing = source
+        .cue_notes
+        .iter()
+        .find(|block| block.name == old_name || definition.is_some_and(|d| d.name() == block.name));
+    match existing {
+        Some(block) => {
+            let close: usize = block.close_index.unwrap_or(block.open_index);
+            let last: usize = close.min(lines.lines.len().saturating_sub(1));
+            lines.lines.splice(block.open_index..=last, new_block);
+        }
+        None if !new_block.is_empty() => {
+            if let Some((_, last)) = definitions_block(&lines) {
+                let after: usize = last + 1;
+                let mut inserted: Vec<String> = vec![String::new()];
+                inserted.extend(new_block);
+                lines.lines.splice(after..after, inserted);
+            }
+        }
+        None => {}
+    }
+    lines.joined()
+}
+
+/// The text lines that carry the bars of every cue line.
+fn cue_line_indices(source: &SongSource) -> Vec<usize> {
     source
         .sections
         .iter()
         .flat_map(|section| section.lines.iter())
-        .filter(|line: &&LineSource| is_cue_track(line))
+        .filter(|line: &&LineSource| line.cue_line.is_some())
         .flat_map(|line: &LineSource| line.first_index..=line.last_index)
         .collect()
 }
@@ -304,13 +364,18 @@ fn in_bars(line: &str, change: impl Fn(&str) -> String) -> String {
 }
 
 /// `bars` with each cue written `quoted` (and what follows it before its
-/// colon) made a rest: `"LPF" 30:q` becomes `r:q`.
+/// colon) made a rest: `"LPF" 30:q` and `"LPF"(delay_cue:20ms) 30:q` become
+/// `r:q`.
 fn uses_resting(bars: &str, quoted: &str) -> String {
     let mut written: String = String::new();
     let mut rest: &str = bars;
     while let Some(at) = rest.find(quoted) {
         let after: &str = &rest[at + quoted.len()..];
-        let Some(colon_at) = after.find(':') else {
+        // The colon of the length comes after the options, which may hold
+        // one of their own (`delay_cue:20ms`).
+        let Some(colon_at) = options_end(after)
+            .and_then(|end: usize| after[end..].find(':').map(|colon: usize| end + colon))
+        else {
             break;
         };
         written.push_str(&rest[..at]);
@@ -333,7 +398,7 @@ pub fn cue_uses(song: &Song, name: &str) -> Vec<(String, usize)> {
                 let Some(ElementContents::Cue(placed)) = line_element.contents() else {
                     continue;
                 };
-                if placed.defined_name() != Some(name) {
+                if placed.name() != name {
                     continue;
                 }
                 let bar_number: usize = section
@@ -384,6 +449,164 @@ pub fn definition_named<'a>(
     definitions
         .iter()
         .find(|definition: &&CueDefinition| definition.name() == name)
+}
+
+/// R on a cue line (`Cue_Spec.md`, section 6): each selected rest becomes
+/// a cue of its length, and each cue a rest. The first selected element
+/// decides which way all go. The cue placed is the nearest one before it on
+/// the line, its name and values, or the song's first definition when none
+/// comes before. Returns whether they are now rests.
+///
+/// # Errors
+///
+/// When the song defines no cue, or the first definition needs a value.
+pub fn toggle_cue_rests(
+    definitions: &[CueDefinition],
+    work: &mut WorkLine,
+    range: NoteRange,
+) -> Result<bool, String> {
+    let to_rest: bool = work
+        .element(range.first)
+        .ok_or_else(|| String::from("nothing is selected"))?
+        .written
+        .sound
+        != WrittenSound::Rest;
+    for index in range.first..=range.last {
+        let Some((bar_index, place)) = work.locate(index) else {
+            continue;
+        };
+        let is_rest: bool = work.bars[bar_index][place].written.sound == WrittenSound::Rest;
+        let sound: WrittenSound = if to_rest {
+            WrittenSound::Rest
+        } else if is_rest {
+            WrittenSound::Plays(ElementContents::Cue(cue_to_place(
+                definitions,
+                work,
+                index,
+            )?))
+        } else {
+            continue;
+        };
+        let written: &mut WrittenElement = &mut work.bars[bar_index][place].written;
+        written.sound = sound;
+        if to_rest {
+            // A rest carries no mark.
+            written.marks = ElementMarks::NONE;
+        }
+    }
+    clear_broken_ties(work);
+    Ok(to_rest)
+}
+
+/// A library rhythm over the selected bars of the target's cue line
+/// (`target.role` a cue line): each sounding element of the rhythm is a
+/// cue, each rest a rest. The cue is the first in the selected bars, or the
+/// one R would place at their start (the nearest before them, else the
+/// song's first definition), with its value. The rhythm's bars repeat when
+/// fewer than the bars selected.
+///
+/// # Errors
+///
+/// When the rhythm's meter is not a selected bar's, the song defines no
+/// cue, or the line cannot be written.
+pub fn rhythm_on_cue_line(target: &Target<'_>, rhythm: &RhythmBars) -> Result<String, String> {
+    let original: WorkLine = work_line_of(target)?;
+    let mut work: WorkLine = original.clone();
+    let first_bar: usize = target.first_bar;
+    let last_bar: usize = (first_bar + target.bar_count).min(work.bars.len());
+    if rhythm.bars.is_empty() || first_bar >= last_bar {
+        return Err(String::from("no bar is selected"));
+    }
+    let cue: PlacedCue = cue_for_rhythm(target.song.cue_definitions(), &work, first_bar..last_bar)?;
+    for (offset, bar_index) in (first_bar..last_bar).enumerate() {
+        let slots: &[RhythmSlot] = &rhythm.bars[offset % rhythm.bars.len()];
+        let meter: TimeSignature = rhythm.meters[offset % rhythm.meters.len()];
+        if meter != work.bar_meters[bar_index] {
+            return Err(format!(
+                "the rhythm is in {meter}, and bar {} is in {}",
+                bar_index + 1,
+                work.bar_meters[bar_index]
+            ));
+        }
+        work.bars[bar_index] = slots
+            .iter()
+            .map(|slot: &RhythmSlot| WorkElement {
+                written: WrittenElement {
+                    sound: if slot.sounding {
+                        WrittenSound::Plays(ElementContents::Cue(cue.clone()))
+                    } else {
+                        WrittenSound::Rest
+                    },
+                    length_ticks: slot.length_ticks,
+                    // A cue carries no marks and is not tied.
+                    marks: ElementMarks::NONE,
+                    tied_to_next: false,
+                    octave_shift_octaves: 0,
+                },
+                origin: None,
+            })
+            .collect();
+    }
+    write_work(target, &original, &work)
+}
+
+/// The cue a rhythm laid on the cue line's `bars` places on each of its
+/// notes: the first cue in those bars, with its value, or the one R would
+/// place at their start (the nearest before them, else the song's first
+/// definition).
+///
+/// # Errors
+///
+/// When the song defines no cue, or the first definition needs a value.
+pub fn cue_for_rhythm(
+    definitions: &[CueDefinition],
+    work: &WorkLine,
+    bars: std::ops::Range<usize>,
+) -> Result<PlacedCue, String> {
+    let first_bar: usize = bars.start;
+    let in_bars: Option<PlacedCue> = bars
+        .flat_map(|bar_index: usize| work.bars.get(bar_index).into_iter().flatten())
+        .find_map(|element| match &element.written.sound {
+            WrittenSound::Plays(ElementContents::Cue(placed)) => Some(placed.clone()),
+            _ => None,
+        });
+    match in_bars {
+        Some(placed) => Ok(placed),
+        None => cue_to_place(definitions, work, work.index_of(first_bar, 0)),
+    }
+}
+
+/// The cue R places at element `index`: the nearest cue before it on the
+/// line, by its name and values, without its options; else the song's
+/// first definition.
+fn cue_to_place(
+    definitions: &[CueDefinition],
+    work: &WorkLine,
+    index: usize,
+) -> Result<PlacedCue, String> {
+    let before: Option<&PlacedCue> = (0..index)
+        .rev()
+        .filter_map(|earlier: usize| work.element(earlier))
+        .find_map(|element| match &element.written.sound {
+            WrittenSound::Plays(ElementContents::Cue(placed)) => Some(placed),
+            _ => None,
+        });
+    let written: String = if let Some(placed) = before {
+        let WrittenCue { name, values, .. } = written_cue(placed.written())?;
+        WrittenCue {
+            name,
+            first_repeat_only: false,
+            delay: None,
+            values,
+        }
+        .text()
+    } else {
+        let first: &CueDefinition = definitions.first().ok_or_else(|| {
+            String::from("the song defines no cue. Define one under cue_definitions first")
+        })?;
+        format!("\"{}\"", first.name())
+    };
+    parse_placed_cue(&written, definitions)
 }
 
 #[cfg(test)]
@@ -443,5 +666,16 @@ mod tests {
             (String::from("Chorus"), 1),
         ];
         assert_eq!(uses_words(&uses), "Verse bars 2 and 4, Chorus bar 1");
+    }
+
+    #[test]
+    fn a_use_with_options_becomes_a_rest_of_its_length() {
+        assert_eq!(
+            uses_resting(
+                "| \"LPF\"(delay_cue:20ms) 30:q \"Go\":q \"LPF\":h |",
+                "\"LPF\""
+            ),
+            "| r:q \"Go\":q r:h |"
+        );
     }
 }

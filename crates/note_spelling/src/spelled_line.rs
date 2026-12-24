@@ -20,7 +20,7 @@ pub enum Sound {
     Rest,
     /// One note, or the notes of a chord, lowest first as written.
     Pitches(Vec<Pitch>),
-    /// A cue's name, or its plain message, on a cue control track.
+    /// A cue's name, on a voice track's cue line.
     Cue(String),
 }
 

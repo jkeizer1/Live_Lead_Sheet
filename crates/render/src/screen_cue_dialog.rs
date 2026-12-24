@@ -1,42 +1,54 @@
-//! F3's cue dialog (Enter on a cue line's bar) over the staff
-//! (`docs/Architecture/Cue_Spec.md`, section 11). On the left, the menu: the
-//! song's cue definitions, "+ New cue" and the plain messages; a definition
-//! opened for editing takes its row's place, with its name, five message
-//! check boxes, number and value. On the right, the fields of the chosen
-//! cue, the element Accept writes, what the dialog asks or why the song
-//! refused, and the Accept, Remove and Cancel buttons. Every row, choice,
-//! check box and button takes clicks as well as keys.
+//! F3's Cue Apply Dialog over the staff (`docs/Architecture/Cue_Spec.md`,
+//! section 7): two panels side by side. On the left, "Cue Definitions":
+//! each definition's name, symbol and message, ▸ on the one under the
+//! cursor, and New, Edit and Delete under them; a definition opened with New
+//! or Edit takes the list's place. On the right, the cue applied: its
+//! placement, the chosen cue's fields, the element as the song will hold
+//! it, and Apply and Cancel. Every row, choice and button takes clicks as
+//! well as keys.
 
 use composer::session::{
-    CueDialog, CueField, CueFocus, CueMenuItem, CueMessageKind, CueTarget, DefinitionEdit,
-    DefinitionRow, Session,
+    CueDialog, CueField, CueFocus, CueTarget, DefinitionEdit, DefinitionRow, ListButton,
+    NotesFocus, NotesWindow, SYMBOL_GRID_COLUMNS, Session,
 };
-use composer::session::{DEFINITION_ROWS, LENGTH_BASES};
 use composer::text_field::TextField;
-use note_spelling::note_value::BaseValue;
+use vocabulary::cue::{CueDefinition, CueMessage};
 
 use crate::canvas::{Align, Canvas, HitTarget, rect};
 use crate::error::RenderError;
 use crate::screen::count_as_f32;
-use crate::screen_form::{draw_f3_panel_of_width, draw_field, draw_hint_and_buttons};
+use crate::screen_form::{draw_button_face, draw_field_filled_when_focused};
 use crate::screen_theme as colors;
 use crate::strip_layout::ScreenRect;
 
-/// The panel, in units: wide enough for the menu and the fields side by
-/// side, tall enough for an opened definition's eight rows.
-const PANEL_WIDTH_UNITS: f32 = 96.0;
-const PANEL_HEIGHT_UNITS: f32 = 38.0;
-/// The menu's width, and where the fields start, from the inner left edge.
-const MENU_WIDTH_UNITS: f32 = 28.0;
-const FIELDS_LEFT_UNITS: f32 = 30.0;
-/// Where a field's value starts, after its label.
-const VALUE_LEFT_UNITS: f32 = 10.0;
-const MENU_ROW_UNITS: f32 = 2.1;
+/// The panel, in units: the two panels side by side, tall enough for an
+/// opened definition's ten rows.
+const PANEL_WIDTH_UNITS: f32 = 100.0;
+const PANEL_HEIGHT_UNITS: f32 = 34.0;
+/// The left panel's width, from the inner left edge; the right panel starts
+/// a little after it.
+const LEFT_WIDTH_UNITS: f32 = 42.0;
+const RIGHT_LEFT_UNITS: f32 = 45.0;
+/// Where a right-panel field's value starts, after its label.
+const VALUE_LEFT_UNITS: f32 = 12.0;
+const LIST_ROW_UNITS: f32 = 2.2;
 const FIELD_ROW_UNITS: f32 = 2.8;
 const ROW_HEIGHT_UNITS: f32 = 2.3;
 const TEXT_EMS: f32 = 1.05;
+/// The Cue Definition Dialog's width, and where its fields start after
+/// their labels (the longest, "Default program number").
+const DEFINITION_WIDTH_UNITS: f32 = 52.0;
+const DEFINITION_VALUE_LEFT_UNITS: f32 = 16.0;
+/// One square of the symbol grid.
+const SYMBOL_CELL_UNITS: f32 = 3.2;
+/// The Notes window, and the step from one line of notes to the next.
+const NOTES_WIDTH_UNITS: f32 = 90.0;
+const NOTES_HEIGHT_UNITS: f32 = 30.0;
+const NOTES_LINE_UNITS: f32 = 1.6;
+/// A definition's symbol in the list, in units high.
+const LIST_SYMBOL_UNITS: f32 = 1.4;
 
-/// Draws the cue dialog, when it is open.
+/// Draws the Cue Apply Dialog, when it is open.
 ///
 /// # Errors
 ///
@@ -50,425 +62,710 @@ pub fn draw_cue_dialog(
     let Some(dialog) = session.cue_dialog() else {
         return Ok(());
     };
-    let (panel, left, inner_width): (ScreenRect, f32, f32) = draw_f3_panel_of_width(
-        canvas,
-        area,
-        unit,
-        &dialog.title(),
-        (PANEL_WIDTH_UNITS, PANEL_HEIGHT_UNITS),
+    let width: f32 =
+        (PANEL_WIDTH_UNITS * unit).min(area.right_x_pixels - area.left_x_pixels - 2.0 * unit);
+    let panel: ScreenRect = rect(
+        f32::midpoint(area.left_x_pixels, area.right_x_pixels) - width / 2.0,
+        area.top_y_pixels + 3.0 * unit,
+        width,
+        PANEL_HEIGHT_UNITS * unit,
+    );
+    canvas.fill(panel, colors::panel_raised());
+    canvas.frame(panel, 2.0, colors::focus_edge());
+    let left: f32 = panel.left_x_pixels + 1.5 * unit;
+    let inner_width: f32 = width - 3.0 * unit;
+    let right_left: f32 = left + RIGHT_LEFT_UNITS * unit;
+    let right_width: f32 = inner_width - RIGHT_LEFT_UNITS * unit;
+    let heading_y: f32 = panel.top_y_pixels + 2.2 * unit;
+    canvas.text(
+        "Cue Definitions",
+        left,
+        heading_y,
+        1.35 * unit,
+        Align::Left,
+        colors::text(),
+    )?;
+    canvas.text_fitted(
+        &dialog.applied_heading(),
+        right_left,
+        heading_y,
+        1.35 * unit,
+        right_width,
+        colors::text(),
     )?;
     let body_top: f32 = panel.top_y_pixels + 3.6 * unit;
     let buttons_top: f32 = panel.bottom_y_pixels - 3.2 * unit;
-    let divider_x: f32 = left + (MENU_WIDTH_UNITS + 0.8) * unit;
+    let divider_x: f32 = left + (LEFT_WIDTH_UNITS + 1.4) * unit;
     canvas.line(
-        (divider_x, body_top - 0.5 * unit),
-        (divider_x, buttons_top - 2.0 * unit),
+        (divider_x, panel.top_y_pixels + 0.6 * unit),
+        (divider_x, panel.bottom_y_pixels - 0.6 * unit),
         1.0,
         colors::border(),
     );
-    draw_menu(
+    let list_bottom: f32 = buttons_top - 2.0 * unit;
+    draw_list(canvas, dialog, (left, body_top, list_bottom), unit)?;
+    draw_applied(canvas, dialog, (right_left, body_top, right_width), unit)?;
+    draw_buttons(
         canvas,
         dialog,
-        (left, body_top, buttons_top - 2.0 * unit),
+        (left, right_left, buttons_top),
+        inner_width,
         unit,
     )?;
-    let fields_left: f32 = left + FIELDS_LEFT_UNITS * unit;
-    let fields_width: f32 = inner_width - FIELDS_LEFT_UNITS * unit;
-    draw_fields(canvas, dialog, (fields_left, body_top, fields_width), unit)?;
-    let hint: &str = match dialog.focus {
-        CueFocus::Menu => {
-            "Up/Down choose   Right or Enter: the fields   Ins new   E change   Delete deletes   Esc closes"
+    // New or Edit: the Cue Definition Dialog over this one, on the layer
+    // above so none of this dialog's text shows through it; while the grid
+    // of symbols is open, the grid in its place. This dialog is drawn on
+    // the overlay layer, which later drawing expects back.
+    if let Some(edit) = &dialog.editing {
+        canvas.begin_top();
+        match (edit.grid, &edit.notes_window) {
+            (Some(place), _) => draw_symbol_grid(canvas, (panel, unit), place)?,
+            (None, Some(window)) => draw_notes_window(canvas, (panel, unit), edit, window)?,
+            (None, None) => {
+                draw_definition_dialog(canvas, (panel, unit), edit, dialog.problem.as_deref())?;
+            }
         }
+        canvas.begin_overlay();
+    }
+    Ok(())
+}
+
+/// The keys hint along the bottom, New, Edit and Delete under the left
+/// panel, and Apply and Cancel under the right.
+fn draw_buttons(
+    canvas: &mut Canvas<'_>,
+    dialog: &CueDialog,
+    (left, right_left, buttons_top): (f32, f32, f32),
+    inner_width: f32,
+    unit: f32,
+) -> Result<(), RenderError> {
+    let hint: &str = match dialog.focus {
+        CueFocus::List => {
+            "Up/Down choose   Enter: its fields   Tab: the right panel   Delete deletes   Esc closes"
+        }
+        CueFocus::ListButton(_) => "Left/Right choose   Enter does it   Up: the list   Esc closes",
         CueFocus::Definition => {
-            "Up/Down row   Type the name and numbers   Enter marks a box   Enter on Value writes   Esc drops"
+            "Up/Down field   Type the name and numbers   Enter on Symbol: the symbols   Enter on Update writes   Esc drops"
         }
         CueFocus::Field(field) if field.is_button() => {
-            "Left/Right choose   Enter does it   Up: the fields   Esc closes"
+            "Left/Right choose   Enter does it   Tab: the left panel   Esc closes"
         }
         CueFocus::Field(_) => {
-            "Up/Down row   Left/Right choose   Type numbers   . adds a dot   Enter accepts   Esc closes"
+            "Up/Down row   Type numbers   Enter applies   Tab: the left panel   Esc closes"
         }
     };
-    let focused = |field: CueField| dialog.focus == CueFocus::Field(field);
-    draw_hint_and_buttons(
-        canvas,
+    canvas.text_fitted(
         hint,
-        &[
-            ("Accept", focused(CueField::Accept)),
-            ("Remove", focused(CueField::Remove)),
-            ("Cancel", focused(CueField::Cancel)),
-        ],
-        (left, buttons_top, inner_width),
-        unit,
-        &[
-            HitTarget::Cue(CueTarget::Field(CueField::Accept)),
-            HitTarget::Cue(CueTarget::Field(CueField::Remove)),
-            HitTarget::Cue(CueTarget::Field(CueField::Cancel)),
-        ],
-    )
+        left,
+        buttons_top - 0.8 * unit,
+        1.0 * unit,
+        inner_width,
+        colors::text_soft(),
+    )?;
+    let list_buttons: Vec<(&str, bool, HitTarget)> = ListButton::ALL
+        .iter()
+        .map(|button: &ListButton| {
+            (
+                button.word(),
+                dialog.focus == CueFocus::ListButton(*button),
+                HitTarget::Cue(CueTarget::ListButton(*button)),
+            )
+        })
+        .collect();
+    draw_button_row(canvas, &list_buttons, (left, buttons_top), unit)?;
+    let applied_buttons: Vec<(&str, bool, HitTarget)> =
+        [("Apply", CueField::Apply), ("Cancel", CueField::Cancel)]
+            .iter()
+            .map(|(label, field): &(&str, CueField)| {
+                (
+                    *label,
+                    dialog.focus == CueFocus::Field(*field),
+                    HitTarget::Cue(CueTarget::Field(*field)),
+                )
+            })
+            .collect();
+    draw_button_row(canvas, &applied_buttons, (right_left, buttons_top), unit)
 }
 
-/// One row of the left side, as drawn top to bottom.
-enum MenuLine {
-    Heading(&'static str),
-    Item(usize, CueMenuItem),
-    /// An opened definition, in place of its row (or of "+ New cue").
-    Editing,
-}
-
-/// The menu's lines: the headings, the rows, and an opened definition in
-/// the place of the row it changes.
-fn menu_lines(dialog: &CueDialog) -> Vec<MenuLine> {
-    let editing_place: Option<usize> = dialog.editing.as_ref().map(|edit: &DefinitionEdit| {
-        edit.original
-            .as_ref()
-            .and_then(|name| dialog.definitions.iter().position(|d| d.name() == name))
-            .unwrap_or(dialog.definitions.len())
-    });
-    let mut lines: Vec<MenuLine> = vec![MenuLine::Heading("Defined cues")];
-    for (place, item) in dialog.menu_items().into_iter().enumerate() {
-        if item == CueMenuItem::Plain(CueMessageKind::Start) {
-            lines.push(MenuLine::Heading("Plain message"));
+/// A row of buttons, each filled only while the cursor is on it, so the eye
+/// goes to the one thing the next key acts on.
+fn draw_button_row(
+    canvas: &mut Canvas<'_>,
+    buttons: &[(&str, bool, HitTarget)],
+    (left, top): (f32, f32),
+    unit: f32,
+) -> Result<(), RenderError> {
+    let mut button_left: f32 = left;
+    for (label, focused, target) in buttons {
+        let width: f32 = (canvas.text_width(label, 1.15 * unit) + 3.0 * unit).max(10.0 * unit);
+        let button: ScreenRect = rect(button_left, top, width, 2.4 * unit);
+        draw_button_face(canvas, button, label, unit, *focused)?;
+        if *focused {
+            canvas.frame(button, 2.0, colors::focus_edge());
         }
-        if editing_place == Some(place) {
-            lines.push(MenuLine::Editing);
-        } else {
-            lines.push(MenuLine::Item(place, item));
-        }
+        canvas.hit(button, *target);
+        button_left += width + unit;
     }
-    lines
+    Ok(())
 }
 
-/// The left side: the menu, scrolled so the chosen row shows.
-fn draw_menu(
+/// What a definition sends, as the list shows it: `cc 41 32`, `cc 43`,
+/// `14` for a program with its number, nothing for the others.
+fn message_words(definition: &CueDefinition) -> String {
+    match definition.message() {
+        CueMessage::ControlChange { controller, value } => match value {
+            Some(value) => format!("cc {} {}", controller.value(), value.value()),
+            None => format!("cc {}", controller.value()),
+        },
+        CueMessage::ProgramChange { program } => {
+            program.map_or_else(String::new, |p| p.value().to_string())
+        }
+        CueMessage::Start | CueMessage::Stop | CueMessage::Continue => String::new(),
+    }
+}
+
+/// The left panel's list, scrolled so ▸ shows.
+fn draw_list(
     canvas: &mut Canvas<'_>,
     dialog: &CueDialog,
     (left, top, bottom): (f32, f32, f32),
     unit: f32,
 ) -> Result<(), RenderError> {
-    let step: f32 = MENU_ROW_UNITS * unit;
-    let width: f32 = MENU_WIDTH_UNITS * unit;
-    let lines: Vec<MenuLine> = menu_lines(dialog);
-    let height_of = |line: &MenuLine| -> f32 {
-        match line {
-            MenuLine::Editing => count_as_f32(DEFINITION_ROWS.len()) * step,
-            MenuLine::Heading(_) | MenuLine::Item(..) => step,
-        }
+    let step: f32 = LIST_ROW_UNITS * unit;
+    let width: f32 = LEFT_WIDTH_UNITS * unit;
+    // A note takes the list's last row, above the keys hint, so the two
+    // never overlap.
+    let rows_bottom: f32 = if dialog.note.is_some() {
+        bottom - step
+    } else {
+        bottom
     };
-    // Scrolled so the chosen row, or the opened definition, ends inside.
-    let chosen_line: usize = lines
+    // Rows that fit, at least one; the first row shown keeps the cursor in
+    // view.
+    let mut fitting: usize = 1;
+    while top + count_as_f32(fitting + 1) * step <= rows_bottom {
+        fitting += 1;
+    }
+    let first: usize = (dialog.list + 1).saturating_sub(fitting);
+    for (place, definition) in dialog
+        .definitions
         .iter()
-        .position(|line| match line {
-            MenuLine::Editing => true,
-            MenuLine::Item(place, _) => *place == dialog.menu && dialog.editing.is_none(),
-            MenuLine::Heading(_) => false,
-        })
-        .unwrap_or(0);
-    let room: f32 = bottom - top;
-    let mut first_line: usize = 0;
-    while first_line < chosen_line
-        && lines[first_line..=chosen_line]
-            .iter()
-            .map(height_of)
-            .sum::<f32>()
-            > room
+        .enumerate()
+        .skip(first)
+        .take(fitting)
     {
-        first_line += 1;
-    }
-    let mut row_top: f32 = top;
-    for line in &lines[first_line..] {
-        let height: f32 = height_of(line);
-        if row_top + height > bottom + 0.1 * unit {
-            break;
-        }
-        match line {
-            MenuLine::Heading(words) => {
-                canvas.text(
-                    words,
-                    left,
-                    row_top + 1.5 * unit,
-                    0.95 * unit,
-                    Align::Left,
-                    colors::text_faint(),
-                )?;
-            }
-            MenuLine::Item(place, item) => {
-                draw_menu_item(
-                    canvas,
-                    dialog,
-                    (*place, *item),
-                    (left, row_top, width),
-                    unit,
-                )?;
-            }
-            MenuLine::Editing => {
-                if let Some(edit) = &dialog.editing {
-                    let focused: bool = dialog.focus == CueFocus::Definition;
-                    draw_definition(canvas, edit, focused, (left, row_top, width), unit)?;
-                }
-            }
-        }
-        row_top += height;
-    }
-    Ok(())
-}
-
-fn draw_menu_item(
-    canvas: &mut Canvas<'_>,
-    dialog: &CueDialog,
-    (place, item): (usize, CueMenuItem),
-    (left, top, width): (f32, f32, f32),
-    unit: f32,
-) -> Result<(), RenderError> {
-    let row: ScreenRect = rect(left, top, width, ROW_HEIGHT_UNITS * unit);
-    let chosen: bool = place == dialog.menu;
-    if chosen {
-        canvas.fill(row, colors::selection_fill());
-        canvas.frame(row, 1.0, colors::selection_edge());
-        if dialog.focus == CueFocus::Menu {
+        let row_top: f32 = top + count_as_f32(place - first) * step;
+        let row: ScreenRect = rect(left, row_top, width, ROW_HEIGHT_UNITS * unit);
+        // The filled box is only where the cursor is; > marks the cue chosen
+        // for the right panel.
+        let cursor_here: bool = place == dialog.list && dialog.focus == CueFocus::List;
+        let chosen: bool = dialog.chosen == Some(place);
+        if cursor_here {
+            canvas.fill(row, colors::selection_fill());
             canvas.frame(row, 2.0, colors::focus_edge());
         }
-    }
-    let (name, message): (String, String) = match item {
-        CueMenuItem::Defined(index) => dialog.definitions.get(index).map_or_else(
-            || (String::new(), String::new()),
-            |definition| {
-                (
-                    definition.name().to_string(),
-                    definition.message().to_string(),
-                )
-            },
-        ),
-        CueMenuItem::NewCue => (String::from("+ New cue"), String::new()),
-        CueMenuItem::Plain(kind) => (kind.word().to_string(), String::new()),
-    };
-    let color: [f32; 4] = if chosen {
-        colors::text()
-    } else {
-        colors::text_soft()
-    };
-    let baseline: f32 = top + 1.6 * unit;
-    canvas.text_fitted(
-        &name,
-        left + 0.8 * unit,
-        baseline,
-        TEXT_EMS * unit,
-        13.0 * unit,
-        color,
-    )?;
-    canvas.text_fitted(
-        &message,
-        left + 14.5 * unit,
-        baseline,
-        TEXT_EMS * unit,
-        width - 15.0 * unit,
-        colors::text_faint(),
-    )?;
-    canvas.hit(row, HitTarget::Cue(CueTarget::Menu(place)));
-    Ok(())
-}
-
-/// An opened definition: its name, the five message check boxes, its number
-/// and value, each `[not applicable]` where the marked message takes none.
-fn draw_definition(
-    canvas: &mut Canvas<'_>,
-    edit: &DefinitionEdit,
-    focused: bool,
-    (left, top, width): (f32, f32, f32),
-    unit: f32,
-) -> Result<(), RenderError> {
-    let step: f32 = MENU_ROW_UNITS * unit;
-    let height: f32 = ROW_HEIGHT_UNITS * unit;
-    canvas.frame(
-        rect(
-            left - 0.3 * unit,
-            top - 0.2 * unit,
-            width + 0.6 * unit,
-            count_as_f32(DEFINITION_ROWS.len()) * step,
-        ),
-        1.0,
-        colors::focus_edge(),
-    );
-    let label_x: f32 = left + 0.6 * unit;
-    let value_x: f32 = left + 9.0 * unit;
-    let value_width: f32 = width - 9.5 * unit;
-    for (index, row) in DEFINITION_ROWS.iter().enumerate() {
-        let row_top: f32 = top + count_as_f32(index) * step;
-        let row_focused: bool = focused && edit.row == *row;
-        let label_color: [f32; 4] = if row_focused {
+        let color: [f32; 4] = if cursor_here || chosen {
             colors::text()
         } else {
             colors::text_soft()
         };
         let baseline: f32 = row_top + 1.6 * unit;
-        let label: &str = match row {
-            DefinitionRow::Name => "Name",
-            DefinitionRow::Message(CueMessageKind::Start) => "Message",
-            DefinitionRow::Message(_) => "",
-            DefinitionRow::Number => "Number",
-            DefinitionRow::Value => "Value",
-        };
-        canvas.text(
-            label,
-            label_x,
+        if chosen {
+            // The spec's ▸; the text font has no such glyph, so `>`.
+            canvas.text(
+                ">",
+                left + 0.3 * unit,
+                baseline,
+                TEXT_EMS * unit,
+                Align::Left,
+                color,
+            )?;
+        }
+        canvas.text_fitted(
+            definition.name(),
+            left + 1.8 * unit,
             baseline,
             TEXT_EMS * unit,
-            Align::Left,
-            label_color,
+            9.5 * unit,
+            color,
         )?;
-        let value_box: ScreenRect = rect(value_x, row_top, value_width, height);
-        match row {
-            DefinitionRow::Name => {
-                draw_field(canvas, value_box, unit, &edit.name, row_focused)?;
-            }
-            DefinitionRow::Message(kind) => {
-                let mark: &str = if edit.kind == *kind { "[X]" } else { "[  ]" };
-                canvas.text(
-                    &format!("{mark} {}", kind.word()),
-                    value_x + 0.4 * unit,
-                    baseline,
-                    TEXT_EMS * unit,
-                    Align::Left,
-                    label_color,
-                )?;
-                if row_focused {
-                    canvas.frame(value_box, 2.0, colors::focus_edge());
-                }
-            }
-            DefinitionRow::Number => {
-                let applies: bool = edit.kind.takes_number();
-                draw_number_box(
-                    canvas,
-                    (value_box, unit),
-                    &edit.number,
-                    applies,
-                    row_focused,
-                )?;
-            }
-            DefinitionRow::Value => {
-                let applies: bool = edit.kind.takes_value();
-                draw_number_box(canvas, (value_box, unit), &edit.value, applies, row_focused)?;
-            }
+        canvas.cue_symbol(
+            definition.symbol().glyph_name(),
+            (left + 12.5 * unit, row_top + 1.15 * unit),
+            LIST_SYMBOL_UNITS * unit,
+            color,
+        )?;
+        // The hint after the symbol: what the cue does, in a few words.
+        if let Some(hint) = definition.hint() {
+            canvas.text_fitted(
+                hint.text(),
+                left + 14.5 * unit,
+                baseline,
+                TEXT_EMS * unit,
+                16.5 * unit,
+                color,
+            )?;
         }
-        canvas.hit(
-            rect(left, row_top, width, height),
-            HitTarget::Cue(CueTarget::Definition(*row)),
-        );
+        canvas.text_fitted(
+            &message_words(definition),
+            left + 31.5 * unit,
+            baseline,
+            TEXT_EMS * unit,
+            width - 32.0 * unit,
+            colors::text_soft(),
+        )?;
+        canvas.hit(row, HitTarget::Cue(CueTarget::List(place)));
+    }
+    if let Some(note) = &dialog.note {
+        canvas.text_fitted(
+            note,
+            left,
+            bottom - 0.5 * unit,
+            TEXT_EMS * unit,
+            width,
+            colors::text_soft(),
+        )?;
     }
     Ok(())
 }
 
-/// A number of an opened definition: the field, `[ none ]` while empty and
-/// not being typed, or `[not applicable]`.
-fn draw_number_box(
+/// The Cue Definition Dialog (`Cue_Spec.md`, section 8) over the Cue Apply
+/// Dialog: its title, only the fields of its kind of cue, the symbol shown
+/// beside its glyph name, why the song refused the last Update, and the
+/// Update and Cancel buttons.
+fn draw_definition_dialog(
     canvas: &mut Canvas<'_>,
-    (value_box, unit): (ScreenRect, f32),
-    field: &TextField,
-    applies: bool,
-    focused: bool,
+    (over, unit): (ScreenRect, f32),
+    edit: &DefinitionEdit,
+    problem: Option<&str>,
 ) -> Result<(), RenderError> {
-    let words: Option<&str> = if !applies {
-        Some("[not applicable]")
-    } else if field.text().is_empty() && !focused {
-        Some("[ none ]")
-    } else {
-        None
-    };
-    match words {
-        Some(words) => {
-            canvas.text(
-                words,
-                value_box.left_x_pixels + 0.4 * unit,
-                value_box.top_y_pixels + 1.6 * unit,
-                TEXT_EMS * unit,
-                Align::Left,
-                colors::text_faint(),
-            )?;
-            if focused {
-                canvas.frame(value_box, 2.0, colors::focus_edge());
-            }
-            Ok(())
-        }
-        None => draw_field(canvas, value_box, unit, field, focused),
+    let step: f32 = FIELD_ROW_UNITS * unit;
+    let fields: Vec<DefinitionRow> = edit
+        .rows()
+        .into_iter()
+        // The + for the notes stands beside Hint, on its row.
+        .filter(|row: &DefinitionRow| !row.is_button() && *row != DefinitionRow::Notes)
+        .collect();
+    let width: f32 = DEFINITION_WIDTH_UNITS * unit;
+    let height: f32 = 4.0 * unit + count_as_f32(fields.len()) * step + 7.0 * unit;
+    let panel: ScreenRect = rect(
+        f32::midpoint(over.left_x_pixels, over.right_x_pixels) - width / 2.0,
+        over.top_y_pixels + 2.5 * unit,
+        width,
+        height,
+    );
+    canvas.fill(panel, colors::panel_raised());
+    canvas.frame(panel, 2.0, colors::focus_edge());
+    let left: f32 = panel.left_x_pixels + 1.5 * unit;
+    canvas.text(
+        &edit.title(),
+        left,
+        panel.top_y_pixels + 2.2 * unit,
+        1.35 * unit,
+        Align::Left,
+        colors::text(),
+    )?;
+    let value_x: f32 = left + DEFINITION_VALUE_LEFT_UNITS * unit;
+    let grid_open: bool = edit.grid.is_some();
+    for (index, row) in fields.iter().enumerate() {
+        let row_top: f32 = panel.top_y_pixels + 4.0 * unit + count_as_f32(index) * step;
+        draw_definition_row(
+            canvas,
+            edit,
+            *row,
+            (left, value_x, row_top, width - 3.0 * unit),
+            unit,
+        )?;
     }
+    let buttons_top: f32 = panel.bottom_y_pixels - 3.2 * unit;
+    if let Some(problem) = problem {
+        canvas.text_fitted(
+            problem,
+            left,
+            buttons_top - 1.2 * unit,
+            TEXT_EMS * unit,
+            width - 3.0 * unit,
+            colors::problem(),
+        )?;
+    }
+    let buttons: Vec<(&str, bool, HitTarget)> = DefinitionRow::BUTTONS
+        .iter()
+        .map(|row: &DefinitionRow| {
+            (
+                edit.label(*row),
+                edit.row == *row && !grid_open,
+                HitTarget::Cue(CueTarget::Definition(*row)),
+            )
+        })
+        .collect();
+    draw_button_row(canvas, &buttons, (left, buttons_top), unit)
 }
 
-/// The right side: the chosen cue in words, its fields, the element
-/// Accept writes, and the note or problem.
-fn draw_fields(
+/// One field of the Cue Definition Dialog: its label, its box (filled
+/// while it has the cursor), and after it `ms`, `none` for an empty
+/// default, or the symbol the glyph name names.
+fn draw_definition_row(
+    canvas: &mut Canvas<'_>,
+    edit: &DefinitionEdit,
+    row: DefinitionRow,
+    (left, value_x, row_top, width): (f32, f32, f32, f32),
+    unit: f32,
+) -> Result<(), RenderError> {
+    let focused: bool = edit.row == row && edit.grid.is_none();
+    canvas.text(
+        edit.label(row),
+        left,
+        row_top + 1.6 * unit,
+        TEXT_EMS * unit,
+        Align::Left,
+        if focused {
+            colors::text()
+        } else {
+            colors::text_soft()
+        },
+    )?;
+    let box_width: f32 = match row {
+        DefinitionRow::Symbol | DefinitionRow::Name => 18.0 * unit,
+        // Room for 20 characters.
+        DefinitionRow::Hint => 14.0 * unit,
+        _ => 6.0 * unit,
+    };
+    let field_box: ScreenRect = rect(value_x, row_top, box_width, ROW_HEIGHT_UNITS * unit);
+    if let Some(field) = edit.field(row) {
+        draw_field_filled_when_focused(canvas, field_box, unit, field, (focused, TEXT_EMS * unit))?;
+    }
+    let after_x: f32 = value_x + box_width + 1.0 * unit;
+    let after_words: Option<&str> = match row {
+        DefinitionRow::Delay => Some("ms"),
+        DefinitionRow::Value | DefinitionRow::Number
+            if edit.field(row).is_some_and(|field| field.text().is_empty()) =>
+        {
+            Some("none")
+        }
+        _ => None,
+    };
+    if let Some(words) = after_words {
+        canvas.text(
+            words,
+            after_x,
+            row_top + 1.6 * unit,
+            TEXT_EMS * unit,
+            Align::Left,
+            colors::text_faint(),
+        )?;
+    }
+    if row == DefinitionRow::Symbol && edit.symbol_is_known() {
+        canvas.cue_symbol(
+            edit.symbol.text().trim(),
+            (after_x + 1.0 * unit, row_top + 1.15 * unit),
+            1.8 * unit,
+            colors::text(),
+        )?;
+    }
+    canvas.hit(
+        rect(left, row_top, after_x - left, ROW_HEIGHT_UNITS * unit),
+        HitTarget::Cue(CueTarget::Definition(row)),
+    );
+    if row == DefinitionRow::Hint {
+        draw_notes_button(canvas, edit, (after_x, row_top, left + width), unit)?;
+    }
+    Ok(())
+}
+
+/// The + beside Hint, filled while the cursor is on it, and how many lines
+/// of notes the cue has.
+fn draw_notes_button(
+    canvas: &mut Canvas<'_>,
+    edit: &DefinitionEdit,
+    (left, top, right): (f32, f32, f32),
+    unit: f32,
+) -> Result<(), RenderError> {
+    let focused: bool = edit.row == DefinitionRow::Notes && edit.grid.is_none();
+    let button: ScreenRect = rect(left, top, 2.6 * unit, ROW_HEIGHT_UNITS * unit);
+    draw_button_face(canvas, button, "+", unit, focused)?;
+    if focused {
+        canvas.frame(button, 2.0, colors::focus_edge());
+    }
+    canvas.hit(
+        button,
+        HitTarget::Cue(CueTarget::Definition(DefinitionRow::Notes)),
+    );
+    let lines: usize = edit.notes_line_count();
+    let words: String = match lines {
+        0 => String::from("notes"),
+        1 => String::from("notes: 1 line"),
+        many => format!("notes: {many} lines"),
+    };
+    let words_left: f32 = left + 3.2 * unit;
+    canvas.text_fitted(
+        &words,
+        words_left,
+        top + 1.6 * unit,
+        TEXT_EMS * unit,
+        (right - words_left).max(0.0),
+        colors::text_faint(),
+    )
+}
+
+/// The Notes window, over the Cue Definition Dialog: the cue's notes with
+/// the cursor, scrolled to keep it in view, and Done and Cancel.
+fn draw_notes_window(
+    canvas: &mut Canvas<'_>,
+    (over, unit): (ScreenRect, f32),
+    edit: &DefinitionEdit,
+    window: &NotesWindow,
+) -> Result<(), RenderError> {
+    let width: f32 = (NOTES_WIDTH_UNITS * unit).min(over.right_x_pixels - over.left_x_pixels);
+    let height: f32 = NOTES_HEIGHT_UNITS * unit;
+    let panel: ScreenRect = rect(
+        f32::midpoint(over.left_x_pixels, over.right_x_pixels) - width / 2.0,
+        over.top_y_pixels + 1.0 * unit,
+        width,
+        height,
+    );
+    canvas.fill(panel, colors::panel_raised());
+    canvas.frame(panel, 2.0, colors::focus_edge());
+    let left: f32 = panel.left_x_pixels + 1.5 * unit;
+    let name: &str = edit.name.text();
+    let title: String = if name.is_empty() {
+        String::from("Notes")
+    } else {
+        format!("Notes of \"{name}\"")
+    };
+    canvas.text(
+        &title,
+        left,
+        panel.top_y_pixels + 2.2 * unit,
+        1.35 * unit,
+        Align::Left,
+        colors::text(),
+    )?;
+    let text_box: ScreenRect = rect(
+        left,
+        panel.top_y_pixels + 3.4 * unit,
+        width - 3.0 * unit,
+        height - 9.0 * unit,
+    );
+    let text_focused: bool = window.focus == NotesFocus::Text;
+    canvas.fill(text_box, colors::panel());
+    canvas.frame(
+        text_box,
+        if text_focused { 2.0 } else { 1.0 },
+        if text_focused {
+            colors::focus_edge()
+        } else {
+            colors::border()
+        },
+    );
+    let line_step: f32 = NOTES_LINE_UNITS * unit;
+    let em: f32 = TEXT_EMS * unit;
+    // Lines that fit, at least one; the first shown keeps the cursor in view.
+    let mut fitting: usize = 1;
+    while count_as_f32(fitting + 1) * line_step
+        <= text_box.bottom_y_pixels - text_box.top_y_pixels - 0.6 * unit
+    {
+        fitting += 1;
+    }
+    let (cursor_line, _): (usize, usize) = window.text.cursor();
+    let first: usize = (cursor_line + 1).saturating_sub(fitting);
+    let text_left: f32 = text_box.left_x_pixels + 0.8 * unit;
+    let text_width: f32 = text_box.right_x_pixels - text_left - 0.8 * unit;
+    for (index, line) in window
+        .text
+        .lines()
+        .iter()
+        .enumerate()
+        .skip(first)
+        .take(fitting)
+    {
+        let baseline: f32 =
+            text_box.top_y_pixels + 0.3 * unit + count_as_f32(index - first + 1) * line_step
+                - 0.4 * unit;
+        canvas.text_fitted(line, text_left, baseline, em, text_width, colors::text())?;
+        if text_focused && index == cursor_line {
+            let cursor_x: f32 = text_left + canvas.text_width(window.text.text_before_cursor(), em);
+            canvas.fill(
+                rect(cursor_x, baseline - 1.0 * em, 0.12 * unit, 1.25 * em),
+                colors::focus_edge(),
+            );
+        }
+    }
+    let buttons_top: f32 = panel.bottom_y_pixels - 3.2 * unit;
+    canvas.text_fitted(
+        "Type or paste (Ctrl+V)   Enter: a new line   Tab: Done, Cancel   Esc drops the change",
+        left,
+        buttons_top - 0.8 * unit,
+        1.0 * unit,
+        width - 3.0 * unit,
+        colors::text_soft(),
+    )?;
+    let buttons: Vec<(&str, bool, HitTarget)> =
+        [("Done", NotesFocus::Done), ("Cancel", NotesFocus::Cancel)]
+            .iter()
+            .map(|(label, focus): &(&str, NotesFocus)| {
+                (
+                    *label,
+                    window.focus == *focus,
+                    HitTarget::Cue(CueTarget::Notes(*focus)),
+                )
+            })
+            .collect();
+    draw_button_row(canvas, &buttons, (left, buttons_top), unit)
+}
+
+/// The grid of fontaudio's symbols, over the Cue Definition Dialog: the
+/// symbol under the cursor filled, its glyph name under the grid.
+fn draw_symbol_grid(
+    canvas: &mut Canvas<'_>,
+    (over, unit): (ScreenRect, f32),
+    place: usize,
+) -> Result<(), RenderError> {
+    let names: Vec<&str> = DefinitionEdit::symbol_names();
+    let cell: f32 = SYMBOL_CELL_UNITS * unit;
+    let mut rows: usize = names.len() / SYMBOL_GRID_COLUMNS;
+    if !names.len().is_multiple_of(SYMBOL_GRID_COLUMNS) {
+        rows += 1;
+    }
+    let width: f32 = count_as_f32(SYMBOL_GRID_COLUMNS) * cell + 3.0 * unit;
+    let height: f32 = count_as_f32(rows) * cell + 7.5 * unit;
+    let panel: ScreenRect = rect(
+        f32::midpoint(over.left_x_pixels, over.right_x_pixels) - width / 2.0,
+        over.top_y_pixels + 2.0 * unit,
+        width,
+        height,
+    );
+    canvas.fill(panel, colors::panel_raised());
+    canvas.frame(panel, 2.0, colors::focus_edge());
+    let left: f32 = panel.left_x_pixels + 1.5 * unit;
+    canvas.text(
+        "Symbol",
+        left,
+        panel.top_y_pixels + 2.2 * unit,
+        1.35 * unit,
+        Align::Left,
+        colors::text(),
+    )?;
+    let grid_top: f32 = panel.top_y_pixels + 3.4 * unit;
+    for (index, name) in names.iter().enumerate() {
+        let x: f32 = left + count_as_f32(index % SYMBOL_GRID_COLUMNS) * cell;
+        let y: f32 = grid_top + count_as_f32(index / SYMBOL_GRID_COLUMNS) * cell;
+        let square: ScreenRect = rect(x, y, cell - 0.3 * unit, cell - 0.3 * unit);
+        let under: bool = index == place;
+        if under {
+            canvas.fill(square, colors::selection_fill());
+            canvas.frame(square, 2.0, colors::focus_edge());
+        }
+        // 0.6 of the square high, or less for a wide symbol, so its width
+        // stays within 0.8 of the square.
+        let aspect: f32 = canvas.cue_symbol_aspect(name)?.max(0.01);
+        let symbol_height: f32 = (0.6 * cell).min(0.8 * cell / aspect);
+        canvas.cue_symbol(
+            name,
+            (x + (cell - 0.3 * unit) / 2.0, y + (cell - 0.3 * unit) / 2.0),
+            symbol_height,
+            if under {
+                colors::text()
+            } else {
+                colors::text_soft()
+            },
+        )?;
+        canvas.hit(square, HitTarget::Cue(CueTarget::Symbol(index)));
+    }
+    let words: String = names.get(place).map_or_else(String::new, |name| {
+        format!("{name}   Arrows choose   Enter picks it   Esc closes")
+    });
+    canvas.text_fitted(
+        &words,
+        left,
+        panel.bottom_y_pixels - 1.4 * unit,
+        TEXT_EMS * unit,
+        width - 3.0 * unit,
+        colors::text_soft(),
+    )
+}
+
+/// The right panel: the placement, the chosen cue's name and fields, the
+/// element Apply writes, and why the song refused the last edit.
+fn draw_applied(
     canvas: &mut Canvas<'_>,
     dialog: &CueDialog,
     (left, top, width): (f32, f32, f32),
     unit: f32,
 ) -> Result<(), RenderError> {
-    let heading: String = match dialog.chosen() {
-        CueMenuItem::Defined(_) => dialog.chosen_definition().map_or_else(String::new, |d| {
-            format!("\"{}\"   {}", d.name(), dialog.chosen_words())
-        }),
-        CueMenuItem::NewCue | CueMenuItem::Plain(_) => dialog.chosen_words(),
-    };
-    canvas.text_fitted(
-        &heading,
-        left,
-        top + 1.6 * unit,
-        1.15 * unit,
-        width,
-        colors::text(),
-    )?;
     let step: f32 = FIELD_ROW_UNITS * unit;
-    let mut row_top: f32 = top + step;
+    let words_left: f32 = left + 2.0 * unit;
+    let mut row_top: f32 = top;
+    let line = |canvas: &mut Canvas<'_>, words: &str, x: f32, color: [f32; 4], row_top: f32| {
+        canvas.text_fitted(
+            words,
+            x,
+            row_top + 1.6 * unit,
+            TEXT_EMS * unit,
+            left + width - x,
+            color,
+        )
+    };
+    line(canvas, "Placement", left, colors::text_soft(), row_top)?;
+    row_top += 0.8 * step;
+    line(
+        canvas,
+        &dialog.placement.line_words(),
+        words_left,
+        colors::text(),
+        row_top,
+    )?;
+    row_top += 0.8 * step;
+    line(
+        canvas,
+        &dialog.placement.beat_words(),
+        words_left,
+        colors::text(),
+        row_top,
+    )?;
+    row_top += step;
+    let name: String = dialog.chosen_definition().map_or_else(
+        || String::from("Choose a cue on the left"),
+        // The cue's hint after its name, when it has one.
+        |d| match d.hint() {
+            Some(hint) => format!("{}   {}", d.name(), hint.text()),
+            None => d.name().to_string(),
+        },
+    );
+    line(canvas, &name, left, colors::text(), row_top)?;
+    row_top += step;
     for field in dialog.fields() {
         if field.is_button() {
             continue;
         }
-        draw_field_row(canvas, dialog, field, (left, row_top, width), unit)?;
+        draw_field_row(
+            canvas,
+            dialog,
+            field,
+            (words_left, row_top, width - 2.0 * unit),
+            unit,
+        )?;
         row_top += step;
     }
+    row_top += 0.4 * step;
     let writes: String = dialog
         .element_text()
         .unwrap_or_else(|why| format!("(not yet: {why})"));
-    canvas.text(
-        "Writes",
-        left,
-        row_top + 1.6 * unit,
-        TEXT_EMS * unit,
-        Align::Left,
-        colors::text_soft(),
-    )?;
-    canvas.text_fitted(
+    line(canvas, "Writes", left, colors::text_soft(), row_top)?;
+    line(
+        canvas,
         &writes,
         left + VALUE_LEFT_UNITS * unit,
-        row_top + 1.6 * unit,
-        1.15 * unit,
-        width - VALUE_LEFT_UNITS * unit,
         colors::text(),
+        row_top,
     )?;
     row_top += step;
-    if let Some(note) = &dialog.note {
-        canvas.text_fitted(
-            note,
-            left,
-            row_top + 1.6 * unit,
-            TEXT_EMS * unit,
-            width,
-            colors::text_soft(),
-        )?;
-        row_top += step;
-    }
     if let Some(problem) = &dialog.problem {
-        canvas.text_fitted(
-            problem,
-            left,
-            row_top + 1.6 * unit,
-            TEXT_EMS * unit,
-            width,
-            colors::problem(),
-        )?;
+        line(canvas, problem, left, colors::problem(), row_top)?;
     }
     Ok(())
 }
 
-/// One field of the right side: its label and its choices or number.
+/// One field of the right panel: its label and its number or choices.
 fn draw_field_row(
     canvas: &mut Canvas<'_>,
     dialog: &CueDialog,
@@ -478,198 +775,88 @@ fn draw_field_row(
 ) -> Result<(), RenderError> {
     let focused: bool = dialog.focus == CueFocus::Field(field);
     let label: &str = match field {
-        CueField::At => "At",
-        CueField::Length => "Length",
-        CueField::Number => dialog.number_label().unwrap_or("Number"),
-        CueField::Value => "Value",
+        CueField::Value => dialog.value_label().unwrap_or("Value"),
+        CueField::Delay => "Cue delay",
         CueField::Passes => "Passes",
-        CueField::Accept | CueField::Remove | CueField::Cancel => "",
+        CueField::Apply | CueField::Cancel => "",
     };
-    canvas.text(
+    let label_color: [f32; 4] = if focused {
+        colors::text()
+    } else {
+        colors::text_soft()
+    };
+    canvas.text_fitted(
         label,
         left,
         top + 1.6 * unit,
         TEXT_EMS * unit,
-        Align::Left,
-        if focused {
-            colors::text()
-        } else {
-            colors::text_soft()
-        },
+        VALUE_LEFT_UNITS * unit - 0.5 * unit,
+        label_color,
     )?;
-    let value_left: f32 = left + VALUE_LEFT_UNITS * unit;
     canvas.hit(
         rect(left, top, VALUE_LEFT_UNITS * unit, ROW_HEIGHT_UNITS * unit),
         HitTarget::Cue(CueTarget::Field(field)),
     );
-    let chips = Chips { top, unit, focused };
+    let value_left: f32 = left + VALUE_LEFT_UNITS * unit;
     match field {
-        CueField::At => draw_at(canvas, dialog, &chips, value_left),
-        CueField::Length => draw_length(canvas, dialog, &chips, value_left),
-        CueField::Passes => {
-            let mut x: f32 = value_left;
-            for (words, first_only) in [("every pass", false), ("1st repeat only", true)] {
-                x += chips.draw(
-                    canvas,
-                    (x, words),
-                    dialog.first_repeat_only == first_only,
-                    CueTarget::Passes(first_only),
-                )?;
-            }
-            Ok(())
-        }
-        CueField::Number | CueField::Value => {
-            let text_field: &TextField = if field == CueField::Number {
-                &dialog.number
-            } else {
+        CueField::Value | CueField::Delay => {
+            let text_field: &TextField = if field == CueField::Value {
                 &dialog.value
+            } else {
+                &dialog.delay
             };
-            let field_box: ScreenRect = rect(value_left, top, 8.0 * unit, ROW_HEIGHT_UNITS * unit);
-            draw_field(canvas, field_box, unit, text_field, focused)?;
+            let field_box: ScreenRect = rect(value_left, top, 6.0 * unit, ROW_HEIGHT_UNITS * unit);
+            draw_field_filled_when_focused(
+                canvas,
+                field_box,
+                unit,
+                text_field,
+                (focused, 1.3 * unit),
+            )?;
             canvas.hit(field_box, HitTarget::Cue(CueTarget::Field(field)));
-            let words: &str = match (field, dialog.chosen()) {
-                (CueField::Value, CueMenuItem::Defined(_)) => "empty: the definition's value",
-                _ => "0 to 127",
+            let after: &str = if field == CueField::Delay {
+                "ms"
+            } else {
+                "0 to 127"
             };
             canvas.text_fitted(
-                words,
-                value_left + 9.0 * unit,
+                after,
+                value_left + 7.0 * unit,
                 top + 1.6 * unit,
                 TEXT_EMS * unit,
-                width - VALUE_LEFT_UNITS * unit - 9.0 * unit,
+                width - VALUE_LEFT_UNITS * unit - 7.0 * unit,
                 colors::text_faint(),
             )
         }
-        CueField::Accept | CueField::Remove | CueField::Cancel => Ok(()),
-    }
-}
-
-/// At: the beats of the bar, then where in the beat (`–` on it, `e` a
-/// sixteenth after, `+` an eighth after, `a` three sixteenths after).
-fn draw_at(
-    canvas: &mut Canvas<'_>,
-    dialog: &CueDialog,
-    chips: &Chips,
-    value_left: f32,
-) -> Result<(), RenderError> {
-    let (beat, sixteenth): (usize, u64) = dialog.beat_and_sixteenth();
-    let mut x: f32 = value_left;
-    canvas.text(
-        "beat",
-        x,
-        chips.top + 1.6 * chips.unit,
-        TEXT_EMS * chips.unit,
-        Align::Left,
-        colors::text_faint(),
-    )?;
-    x += 3.0 * chips.unit;
-    for index in 0..dialog.beat_count() {
-        let words: String = (index + 1).to_string();
-        x += chips.draw(canvas, (x, &words), index == beat, CueTarget::Beat(index))?;
-    }
-    x += chips.unit;
-    let in_beat: u64 = dialog.beat_sixteenths();
-    for place in 0..in_beat {
-        let words: String = if in_beat == 4 {
-            ["-", "e", "+", "a"][usize::try_from(place).unwrap_or(0)].to_string()
-        } else if place == 0 {
-            String::from("-")
-        } else {
-            format!("+{place}/16")
-        };
-        x += chips.draw(
-            canvas,
-            (x, &words),
-            place == sixteenth,
-            CueTarget::Sixteenth(place),
-        )?;
-    }
-    Ok(())
-}
-
-/// Length: the note values, then the dots.
-fn draw_length(
-    canvas: &mut Canvas<'_>,
-    dialog: &CueDialog,
-    chips: &Chips,
-    value_left: f32,
-) -> Result<(), RenderError> {
-    let mut x: f32 = value_left;
-    for base in LENGTH_BASES {
-        let words: &str = match base {
-            BaseValue::Whole => "w",
-            BaseValue::Half => "h",
-            BaseValue::Quarter => "q",
-            BaseValue::Eighth => "e",
-            BaseValue::Sixteenth => "sx",
-            BaseValue::ThirtySecond => "tx",
-        };
-        x += chips.draw(
-            canvas,
-            (x, words),
-            dialog.length.base() == base,
-            CueTarget::Base(base),
-        )?;
-    }
-    x += chips.unit;
-    canvas.text(
-        "dots",
-        x,
-        chips.top + 1.6 * chips.unit,
-        TEXT_EMS * chips.unit,
-        Align::Left,
-        colors::text_faint(),
-    )?;
-    x += 3.0 * chips.unit;
-    for dots in 0..=3_u8 {
-        let words: String = dots.to_string();
-        x += chips.draw(
-            canvas,
-            (x, &words),
-            dialog.length.dots() == dots,
-            CueTarget::Dots(dots),
-        )?;
-    }
-    Ok(())
-}
-
-/// A row's chips: each a choice that takes a click, the chosen one filled
-/// and, while the row has the cursor, framed.
-struct Chips {
-    top: f32,
-    unit: f32,
-    focused: bool,
-}
-
-impl Chips {
-    /// Draws one chip at `x`; returns the room it takes.
-    fn draw(
-        &self,
-        canvas: &mut Canvas<'_>,
-        (x, words): (f32, &str),
-        chosen: bool,
-        target: CueTarget,
-    ) -> Result<f32, RenderError> {
-        let width: f32 = canvas.text_width(words, TEXT_EMS * self.unit) + 1.4 * self.unit;
-        let chip: ScreenRect = rect(x, self.top, width, ROW_HEIGHT_UNITS * self.unit);
-        if chosen {
-            canvas.fill(chip, colors::selection_fill());
-            canvas.frame(chip, 1.0, colors::selection_edge());
-            if self.focused {
-                canvas.frame(chip, 2.0, colors::focus_edge());
+        CueField::Passes => {
+            let mut x: f32 = value_left;
+            for (words, first_only) in [("every pass", false), ("1st repeat only", true)] {
+                let chip_width: f32 = canvas.text_width(words, TEXT_EMS * unit) + 1.4 * unit;
+                let chip: ScreenRect = rect(x, top, chip_width, ROW_HEIGHT_UNITS * unit);
+                let chosen: bool = dialog.first_repeat_only == first_only;
+                // The chosen choice is outlined; it is filled only while the
+                // cursor is on the row.
+                if chosen && focused {
+                    canvas.fill(chip, colors::selection_fill());
+                    canvas.frame(chip, 2.0, colors::focus_edge());
+                } else if chosen {
+                    canvas.frame(chip, 1.0, colors::border());
+                }
+                canvas.text_in(
+                    words,
+                    chip,
+                    TEXT_EMS * unit,
+                    if chosen {
+                        colors::text()
+                    } else {
+                        colors::text_soft()
+                    },
+                )?;
+                canvas.hit(chip, HitTarget::Cue(CueTarget::Passes(first_only)));
+                x += chip_width + 0.4 * unit;
             }
+            Ok(())
         }
-        canvas.text_in(
-            words,
-            chip,
-            TEXT_EMS * self.unit,
-            if chosen {
-                colors::text()
-            } else {
-                colors::text_soft()
-            },
-        )?;
-        canvas.hit(chip, HitTarget::Cue(target));
-        Ok(width + 0.4 * self.unit)
+        CueField::Apply | CueField::Cancel => Ok(()),
     }
 }

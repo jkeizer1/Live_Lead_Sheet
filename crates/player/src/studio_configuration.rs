@@ -11,7 +11,7 @@ use std::fmt;
 use vocabulary::duration::Duration;
 use vocabulary::midi_values::{MidiChannel, Velocity};
 use vocabulary::rhythm_pattern::AccentLevel;
-use vocabulary::song::{ElementContents, Line, LineElement, Section, Song, Track, TrackKind};
+use vocabulary::song::{Song, Track, TrackKind};
 use vocabulary::velocity_range::VelocityRange;
 
 use crate::dynamics_timeline::VelocityInForce;
@@ -349,12 +349,12 @@ impl StudioConfiguration {
     pub fn unmet_needs(&self, song: &Song) -> Vec<UnmetNeed> {
         let mut unmet: Vec<UnmetNeed> = Vec::new();
         for track in song.tracks() {
-            self.check_track(song, track, &mut unmet);
+            self.check_track(track, &mut unmet);
         }
         unmet
     }
 
-    fn check_track(&self, song: &Song, track: &Track, unmet: &mut Vec<UnmetNeed>) {
+    fn check_track(&self, track: &Track, unmet: &mut Vec<UnmetNeed>) {
         let track_name: &str = track.name();
         let Some(output) = self.output_of(track_name) else {
             unmet.push(UnmetNeed::NoTrackBlock {
@@ -365,58 +365,22 @@ impl StudioConfiguration {
         if output.channel.is_some() {
             return;
         }
+        // A voice track's notes and the cues of its cue lines go on its
+        // channel; the clock and transport track has none.
         match track.kind() {
             TrackKind::Voice { .. } => unmet.push(UnmetNeed::NoChannel {
                 track_name: track_name.to_string(),
             }),
-            // A cue track needs a channel only when its line places a
-            // program or controller change; Start, Stop and Continue have
-            // none.
-            TrackKind::CueControl => {
-                if let Some(cue_label) = first_cue_needing_channel(song, track_name) {
-                    unmet.push(UnmetNeed::CueTrackNeedsChannel {
-                        track_name: track_name.to_string(),
-                        cue_label,
-                    });
-                }
-            }
             TrackKind::ClockAndTransport => {}
         }
     }
 }
 
-/// The first cue on the lines of `track_name` that sends on a channel, by
-/// its label, if any.
-fn first_cue_needing_channel(song: &Song, track_name: &str) -> Option<String> {
-    song.composed_sections()
-        .iter()
-        .flat_map(Section::lines)
-        .filter(|line: &&Line| line.track_name() == track_name)
-        .flat_map(Line::elements)
-        .find_map(|line_element: &LineElement| match line_element.contents() {
-            Some(ElementContents::Cue(placed)) if placed.send().needs_channel() => {
-                Some(placed.label())
-            }
-            _ => None,
-        })
-}
-
 /// What a song needs that a studio configuration does not give.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UnmetNeed {
-    NoTrackBlock {
-        track_name: String,
-    },
-    NoChannel {
-        track_name: String,
-    },
-    /// A cue track whose line places a program or controller change, and
-    /// whose studio entry gives no channel.
-    CueTrackNeedsChannel {
-        track_name: String,
-        /// The first such cue, as named on screen.
-        cue_label: String,
-    },
+    NoTrackBlock { track_name: String },
+    NoChannel { track_name: String },
 }
 
 impl fmt::Display for UnmetNeed {
@@ -431,14 +395,6 @@ impl fmt::Display for UnmetNeed {
                 f,
                 "the studio gives track \"{track_name}\" no channel. Add channel 1 (or 1 to 16) \
                  after its port"
-            ),
-            UnmetNeed::CueTrackNeedsChannel {
-                track_name,
-                cue_label,
-            } => write!(
-                f,
-                "cue track \"{track_name}\" places \"{cue_label}\", which goes on a channel, and \
-                 the studio gives the track none. Add channel 1 (or 1 to 16) after its port"
             ),
         }
     }

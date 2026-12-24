@@ -27,5 +27,5 @@ track "Not the bass"
   velocity mezzo_forte 100  accent 115
   retrigger_gap 2 ms
 
-track "Cues"
+track "SQ-1"
   port "To SQ-1"  channel 1
