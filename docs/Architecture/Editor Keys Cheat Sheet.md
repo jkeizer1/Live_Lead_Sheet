@@ -1,4 +1,6 @@
 # Live Lead Sheet — Editor Keys
+Revision 70 — 24 Dec 2026 (F3: ~ is refused when the next note plays another chord or note)
+
 Revision 69 — 23 Dec 2026 (F3: notes copied onto a cue line give it their rhythm, as cues)
 
 Revision 68 — 23 Dec 2026 (F3: a note made shorter is followed by a rest; the notes after keep their places)
@@ -342,7 +344,7 @@ Either may be left empty, not both. Nothing is written until Accept.
 | Softer, still softer, none | < | |
 | Staccato on or off | ' | |
 | Legato on or off | _ | |
-| Tie to the next note on or off | ~ | |
+| Tie to the next note on or off | ~ | Only into the same note or chord; for a change with no new gate, use _ |
 | Octave sign: +8va, −8va, loco, none | O | A print sign: the notes after it stay as written and sound an octave away; to move a chord itself, use Alt+↑ or ↓ |
 | **Functions** | | |
 | Put a function on the selected notes, or remove one | ( | Choose along the bottom. trp makes the selected time a triplet; a fit then asks for the notes inside its ( ), starting from the selected notes, and fits them into its length; a function in the selection is replaced. remove, offered only on a function, leaves plain notes in its time |

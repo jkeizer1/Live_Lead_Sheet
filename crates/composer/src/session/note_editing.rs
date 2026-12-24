@@ -12,11 +12,13 @@ use super::{Command, Mode, SelectedLine, Session, step_round};
 use crate::bar_again_edit::bars_written_out_text;
 use crate::cue_edit::toggle_cue_rests;
 use crate::line_edit::WorkLine;
+use crate::line_text::NoteSpelling;
 use crate::note_edits::{
-    NoteRange, change_length, delete, fit_bar, insert_copy, length_words, mark_words, toggle_mark,
+    DifferingTie, MarkKey, NoteRange, change_length, delete, fit_bar, insert_copy, length_words,
+    mark_words, toggle_mark, untie_differing,
 };
 use crate::session::MessageKind;
-use crate::session_music::Target;
+use crate::session_music::{Target, spelling_for};
 use crate::timeline::{EntryView, cue_work_views, work_views};
 use crate::work_music::{move_notes, move_to_chord_tones, toggle_rests, work_line_of, write_work};
 use vocabulary::song::{LineRole, Section, Track};
@@ -367,7 +369,7 @@ impl Session {
             }
             Command::Mark(mark) => self.edit_notes(
                 &format!("{} on the selected notes", mark_words(mark)),
-                |_, work, range| toggle_mark(work, range, mark).map(|()| range),
+                |target, work, range| mark_selected(target, work, range, mark),
             ),
             Command::ToggleRest => {
                 self.edit_notes("Rests and notes changed over", |target, work, range| {
@@ -497,16 +499,42 @@ impl Session {
             );
             return;
         }
-        let written: Result<String, String> =
-            self.with_line_target(|target| write_work(target, &original, &work));
-        match written {
-            Ok(text) => {
+        let mut work: WorkLine = work;
+        match self.write_untied(&original, &mut work) {
+            Ok((text, untied)) => {
                 self.held = None;
-                self.take(text, what);
+                self.take_and_tell(text, what, &untied);
                 self.select_notes(selected);
             }
             Err(why) => self.say(MessageKind::Problem, format!("{what}: not done. {why}.")),
         }
+    }
+
+    /// The song text with the work copy written back, after every tie
+    /// between two notes that differ is taken off (an edit to either note
+    /// can leave one), and a sentence for each tie taken off.
+    fn write_untied(
+        &self,
+        original: &WorkLine,
+        work: &mut WorkLine,
+    ) -> Result<(String, Vec<String>), String> {
+        let untied: Vec<DifferingTie> = untie_differing(work);
+        let work: &WorkLine = work;
+        self.with_line_target(|target| {
+            let text: String = write_work(target, original, work)?;
+            let spelling = spelling_for(target.section, target.track);
+            let told: Vec<String> = untied
+                .iter()
+                .map(|tie: &DifferingTie| {
+                    Ok(format!(
+                        "Tie in bar {} taken off: {}",
+                        tie.bar_index + 1,
+                        tie.differ_words(spelling)?
+                    ))
+                })
+                .collect::<Result<Vec<String>, String>>()?;
+            Ok((text, told))
+        })
     }
 
     /// Ctrl+Z while a bar is held: the work copy before the last step.
@@ -754,12 +782,10 @@ impl Session {
             self.clamp_selection();
             self.say(MessageKind::Done, format!("{what}."));
         } else {
-            let written: Result<String, String> =
-                self.with_line_target(|target| write_work(target, &held.original, &work));
-            match written {
-                Ok(text) => {
+            match self.write_untied(&held.original, &mut work) {
+                Ok((text, untied)) => {
                     self.held = None;
-                    self.take(text, what);
+                    self.take_and_tell(text, what, &untied);
                 }
                 Err(why) => {
                     self.say(MessageKind::Problem, format!("{what}: not done. {why}."));
@@ -775,4 +801,17 @@ impl Session {
             None => {}
         }
     }
+}
+
+/// A mark key on the selected notes of the target's line; the notes stay
+/// selected. The target's spelling words a refused tie as the line writes
+/// its notes.
+fn mark_selected(
+    target: &Target<'_>,
+    work: &mut WorkLine,
+    range: NoteRange,
+    mark: MarkKey,
+) -> Result<NoteRange, String> {
+    let spelling: NoteSpelling = spelling_for(target.section, target.track);
+    toggle_mark(work, range, mark, spelling).map(|()| range)
 }

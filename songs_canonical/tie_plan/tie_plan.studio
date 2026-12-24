@@ -1,0 +1,13 @@
+# Canonical test studio: crates/song_text/tests/tie_plan.rs reads this with the songs in this folder.
+# A clock and one poly voice; tests expect exactly this.
+studio "Tie plan studio"
+
+port "Clock"
+port "Keys"
+
+track "Clock"
+  port "Clock"
+
+track "Keys"
+  port "Keys"  channel 1
+  velocity mezzo_forte 90  accent 115

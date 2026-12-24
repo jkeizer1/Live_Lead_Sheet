@@ -2,8 +2,12 @@
 # verse that plays twice. It names no port, channel or device; Demo.studio
 # says where each track goes.
 # Tossed 24 Nov 2026 (line 16): jim was here
+# Tossed 24 Dec 2026 (line 44): line "VolcaFM_CC"  | "ArpType" 0:q "AroDiv" 0:q r:q |
 song "DemoNov14"
 chord_numeral_standard key_dependent
+
+cue_definitions
+  cue "Some cue"  cc 1 value 1  symbol "fad-ADR"  hint "test"
 
 track "Keys"
   type poly_voice
@@ -36,11 +40,11 @@ song_composition_close
 # C – G – Am – F
 section "S1"
   key C major  meter 4/4  tempo 190 beats/min
-  line "Keys"  | I:q r:q r:h |% V:h V7:h | vi7:w %|% r:w %| I:w |
-  line "Bass"  | C2:q.>> C2:e r:h |% G2:q B2:q B2:q B2:q | C3:q E3:q E3:q E3:q %|% C3:q> C3:q E3:q> E3:e E3:e %| C2:w |
-  line "Bass"  dynamics  | r:w |% pp < | r:h r:q ff:q %|% mp:w %| pp:w |
-  line "Beat"  | C3:q>> C3:q F3:q> F3:q |% C3:q>> C3:q F3:q> F3:q | C3:q>> C3:q F3:q> F3:q %|% C3:q C3:q F3:q F3:q %| r:w |
-  line "Beat"  dynamics  | r:w |% r:w | r:w %|% f > p %| r:w |
-  line "VolcaFM_CC"  | "ArpType" 0:q "AroDiv" 0:q r:q | 
+  line "Keys"  | I:q r:q r:h |% V:h V7:h | vi7:w %|% r:w | r:w %| I:w |
+  line "Bass"  | C2:q.>> C2:e r:h |% G2:q B2:q B2:q B2:q~ | trp(B2:q> C3:q E3:q) trp(E3:q E3:q E3:q) %|% C3:q> C3:q E3:q> E3:e E3:e | E3:q.> E3:e r:h %| C2:w |
+  line "Bass"  dynamics  | r:w |% pp < | r:h r:q ff:q %|% mp:w | r:w %| pp:w |
+  line "Bass"  cue_line 1  | r:w |% "Some cue":w | r:w %|% "Some cue":q "Some cue":q "Some cue":q "Some cue":e "Some cue":e | "Some cue":q. "Some cue":e r:h %| r:w |
+  line "Beat"  | C3:q>> C3:q F3:q> F3:q |% C3:q>> C3:q F3:q> F3:q | r:h r:q r:e F3:e %|% C3:e> r:e C3:q E3:q> E3:e E3:e | E3:q.> E3:e r:h %| r:w |
+  line "Beat"  dynamics  | r:w |% r:w | r:w %|% f > p | r:w %| r:w |
 
 # G – Am

@@ -1,0 +1,22 @@
+# Read by crates/composer (session/tie_tests.rs, the tests of ~ in F3).
+# Bar 1 ends on V7 before vi7 (~ refused); bar 3 is I twice (~ allowed); bar 4 is a tied C4 whose second note is moved (tie taken off).
+song "Tie edits"
+chord_numeral_standard key_dependent
+
+track "Clock"
+  type clock_and_transport
+
+track "Keys"
+  type poly_voice
+  notes pitched
+  clef treble
+  lead
+
+section "Ties"
+  key C major  meter 4/4  tempo 120 beats/min
+  line "Keys"  | V:h V7:h | vi7:w | I:h I:h | C4:h~ C4:h |
+
+song_composition
+  key C major  meter 4/4  tempo 120 beats/min
+  "Ties"
+song_composition_close

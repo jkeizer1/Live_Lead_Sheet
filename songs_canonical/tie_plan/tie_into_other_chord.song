@@ -1,0 +1,22 @@
+# Canonical test song: crates/song_text/tests/tie_plan.rs, test a_tie_into_another_chord_is_refused_by_bar.
+# Bar 2's V7 is tied to vi7 in bar 3; the player must refuse it, since a tie joins only the same chord.
+song "Tie into another chord"
+chord_numeral_standard key_dependent
+
+track "Clock"
+  type clock_and_transport
+
+track "Keys"
+  type poly_voice
+  notes pitched
+  clef grand
+  lead
+
+section "S1"
+  key C major  meter 4/4  tempo 100 beats/min
+  line "Keys"  | I:w | V:h V7:h~ | vi7:w |
+
+song_composition
+  key C major  meter 4/4  tempo 100 beats/min
+  "S1"
+song_composition_close

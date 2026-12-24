@@ -15,7 +15,7 @@ use composer::song_settings::{
 use composer::studio_settings::{StudioEdit, StudioNeeds, apply_studio_edit, needs_of};
 use composer::timeline::EntryView;
 use player::schedule::{ScheduledEvent, schedule};
-use player::song_plan::{SongPlan, TempoChange, plan_song};
+use player::song_plan::{PlanError, SongPlan, TempoChange, plan_song};
 use player::studio_configuration::StudioConfiguration;
 use render::screen::PlayView;
 use sender::play_request::{ChangedEvents, PlayRequest};
@@ -593,13 +593,13 @@ impl Workspace {
             end_ticks.map_or_else(String::new, |end| format!(" to tick {end}")),
             if looping { ", looping" } else { "" },
         );
-        let scheduled: Result<ScheduledSong, String> =
+        let scheduled: Result<ScheduledSong, CannotPlay> =
             scheduled_song(self.session.playing_song(), studio);
         let time_map: Option<TimeMap> = scheduled
             .as_ref()
             .ok()
             .map(|scheduled: &ScheduledSong| scheduled.time_map.clone());
-        let request: Result<PlayRequest, String> =
+        let request: Result<PlayRequest, CannotPlay> =
             scheduled.map(|scheduled: ScheduledSong| PlayRequest {
                 events: scheduled.events,
                 tempo: scheduled.time_map.tempo,
@@ -613,13 +613,16 @@ impl Workspace {
                 // at once (`handle`).
                 muted_tracks: self.session.muted_tracks().clone(),
             });
-        match request.and_then(|request| player.play(request)) {
+        match request.and_then(|request| player.play(request).map_err(CannotPlay::said)) {
             Ok(()) => {
                 self.play_start_ticks = Some(start_ticks);
                 self.playing_time_map = time_map;
                 self.session.say(MessageKind::Done, what);
             }
-            Err(problem) => self.session.say(MessageKind::Problem, problem),
+            Err(problem) => {
+                self.session
+                    .say_with_hints(MessageKind::Problem, problem.text, problem.detail);
+            }
         }
     }
 
@@ -648,7 +651,8 @@ impl Workspace {
         let scheduled: ScheduledSong = match scheduled_song(self.session.playing_song(), studio) {
             Ok(scheduled) => scheduled,
             Err(problem) => {
-                self.session.say(MessageKind::Problem, problem);
+                self.session
+                    .say_with_hints(MessageKind::Problem, problem.text, problem.detail);
                 return;
             }
         };
@@ -696,21 +700,40 @@ struct ScheduledSong {
     time_map: TimeMap,
 }
 
+/// Why a song cannot be played: the message for the musician, and the
+/// detail that goes only into the message list's copy (Ctrl+?).
+struct CannotPlay {
+    text: String,
+    detail: Vec<String>,
+}
+
+impl CannotPlay {
+    /// A problem with no detail beyond its message.
+    fn said(text: String) -> CannotPlay {
+        CannotPlay {
+            text,
+            detail: Vec::new(),
+        }
+    }
+}
+
 /// Plans `song` against `studio` and schedules every event.
 ///
 /// # Errors
 ///
 /// When the song cannot be planned or scheduled, said for the musician.
-fn scheduled_song(song: &Song, studio: &StudioConfiguration) -> Result<ScheduledSong, String> {
-    let plan: SongPlan =
-        plan_song(song, studio).map_err(|error| format!("Cannot play: {error}"))?;
+fn scheduled_song(song: &Song, studio: &StudioConfiguration) -> Result<ScheduledSong, CannotPlay> {
+    let plan: SongPlan = plan_song(song, studio).map_err(|error: PlanError| CannotPlay {
+        text: format!("Cannot play: {error}"),
+        detail: error.detail(),
+    })?;
     let events: Vec<ScheduledEvent> = schedule(
         &plan.clock_port,
         &plan.note_tracks,
         &plan.control_tracks,
         plan.stretch_length,
     )
-    .map_err(|error| format!("Cannot play: {error}"))?;
+    .map_err(|error| CannotPlay::said(format!("Cannot play: {error}")))?;
     Ok(ScheduledSong {
         events,
         note_outputs: plan

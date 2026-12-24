@@ -68,6 +68,8 @@ mod tempo_mark_dialog;
 mod tempo_mark_tests;
 mod text_entry;
 #[cfg(test)]
+mod tie_tests;
+#[cfg(test)]
 mod triplet_tests;
 
 pub use bar_editing::Clip;
@@ -1762,10 +1764,22 @@ impl Session {
 
     /// Takes a new text into the song, or says why it was refused.
     fn take(&mut self, text: String, what: &str) {
+        self.take_and_tell(text, what, &[]);
+    }
+
+    /// Takes a new text into the song, as `take` does, and adds `also` to
+    /// the message: sentences on what the edit changed besides `what`.
+    fn take_and_tell(&mut self, text: String, what: &str, also: &[String]) {
         match self.document.replace(text, what) {
             Ok(()) => {
                 self.after_document_change();
-                self.say(MessageKind::Done, format!("{what}."));
+                let mut said: String = format!("{what}.");
+                for sentence in also {
+                    said.push(' ');
+                    said.push_str(sentence);
+                    said.push('.');
+                }
+                self.say(MessageKind::Done, said);
             }
             Err(refused) => self.say(
                 MessageKind::Problem,

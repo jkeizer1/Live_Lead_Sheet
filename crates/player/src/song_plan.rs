@@ -491,6 +491,8 @@ fn line_notes(
                 let source: &Line = source.ok_or_else(|| PlanError::NoSampleSource {
                     track_name: track.name().to_string(),
                     section_name: pass.section.name().to_string(),
+                    // Counted from 1 as the section plays.
+                    bar_number: pass.section.bar_meters().bar_at(line_start_ticks).0 + 1,
                     start_ticks: line_start_ticks,
                 })?;
                 held_stretches(source, line_start_ticks, sounding_ticks)
@@ -567,16 +569,47 @@ fn tied_length(
             break;
         };
         if next.contents() != elements[index].contents() {
+            // The bar is that of the note the `~` is written on, where the
+            // musician takes it off; counted from 1 as the section plays.
+            let (bar_index, _): (usize, u64) = pass
+                .section
+                .bar_meters()
+                .bar_at(elements[last].element().start().ticks());
             return Err(PlanError::TieIntoOtherContents {
                 track_name: track.name().to_string(),
                 section_name: pass.section.name().to_string(),
-                start_ticks: next.element().start().ticks(),
+                bar_number: bar_index + 1,
+                tied_words: contents_words(elements[last].contents()),
+                next_words: contents_words(next.contents()),
+                next_start_ticks: next.element().start().ticks(),
             });
         }
         written_ticks += next.element().length().ticks();
         last += 1;
     }
     Ok(written_ticks)
+}
+
+/// An element's contents as the song writes them before the colon
+/// (`V7`, `C3`, `[C3 E3]`), for a message to the musician.
+fn contents_words(contents: Option<&ElementContents>) -> String {
+    let notes_words = |notes: &[Pitch]| -> String {
+        let names: Vec<String> = notes.iter().map(Pitch::to_string).collect();
+        format!("[{}]", names.join(" "))
+    };
+    match contents {
+        None => String::from("a note with nothing before its colon"),
+        Some(ElementContents::Chord(voiced)) => voiced.to_string(),
+        Some(ElementContents::Notes(notes)) => match notes.as_slice() {
+            [single] => single.to_string(),
+            many => notes_words(many),
+        },
+        Some(ElementContents::ChordWithNotes { chord, notes }) => {
+            format!("{chord}{}", notes_words(notes))
+        }
+        Some(ElementContents::Dynamic(mark)) => mark.to_string(),
+        Some(ElementContents::Cue(placed)) => placed.written().to_string(),
+    }
 }
 
 /// The MIDI notes of a chord or of written notes, shifted by the song's
@@ -735,10 +768,19 @@ pub enum PlanError {
     NoChordPlace {
         track_name: String,
     },
+    /// A `~` joins two elements that play different chords or notes.
     TieIntoOtherContents {
         track_name: String,
         section_name: String,
-        start_ticks: u64,
+        /// The bar of the note the `~` is written on, counted from 1 as the
+        /// section plays.
+        bar_number: usize,
+        /// What the tied note and the note after it play, as written.
+        tied_words: String,
+        next_words: String,
+        /// Ticks from the start of the line to the note after the tie; only
+        /// in the detail, since the musician counts in bars.
+        next_start_ticks: u64,
     },
     /// A rhythm element takes its contents from a sample source the section
     /// does not have. A song refuses this when it is made, so it is
@@ -746,6 +788,10 @@ pub enum PlanError {
     NoSampleSource {
         track_name: String,
         section_name: String,
+        /// The element's bar, counted from 1 as the section plays.
+        bar_number: usize,
+        /// Ticks from the start of the line to the element; only in the
+        /// detail, since the musician counts in bars.
         start_ticks: u64,
     },
     OffsetOutOfRange {
@@ -785,22 +831,26 @@ impl fmt::Display for PlanError {
             PlanError::TieIntoOtherContents {
                 track_name,
                 section_name,
-                start_ticks,
+                bar_number,
+                tied_words,
+                next_words,
+                next_start_ticks: _,
             } => write!(
                 f,
-                "track \"{track_name}\", section \"{section_name}\": a tie runs into a note \
-                 that plays something else (at {start_ticks} ticks into the line). Remove the \
-                 ~ or give both notes the same contents"
+                "track \"{track_name}\", section \"{section_name}\", bar {bar_number}: \
+                 {tied_words} is tied to {next_words}. A tie joins only the same note or chord. \
+                 For no new gate between them, use _ (legato), not ~"
             ),
             PlanError::NoSampleSource {
                 track_name,
                 section_name,
-                start_ticks,
+                bar_number,
+                start_ticks: _,
             } => write!(
                 f,
-                "track \"{track_name}\", section \"{section_name}\": an element with nothing \
-                 before its colon (at {start_ticks} ticks into the line) has no sample_source \
-                 line to take its contents from. Add one, or write what the element plays"
+                "track \"{track_name}\", section \"{section_name}\", bar {bar_number}: an \
+                 element with nothing before its colon has no sample_source line to take its \
+                 contents from. Add one, or write what the element plays"
             ),
             PlanError::OffsetOutOfRange {
                 track_name,
@@ -818,6 +868,27 @@ impl fmt::Display for PlanError {
             }
             PlanError::Cue(error) => write!(f, "{error}"),
             PlanError::NoteTrack(error) => write!(f, "{error}"),
+        }
+    }
+}
+
+impl PlanError {
+    /// Lines of detail kept out of the message, for the copy of it in the
+    /// message list (Ctrl+?): positions in ticks, which help to find the
+    /// cause in the code but say nothing to the musician.
+    #[must_use]
+    pub fn detail(&self) -> Vec<String> {
+        match self {
+            PlanError::TieIntoOtherContents {
+                next_start_ticks, ..
+            } => vec![format!(
+                "The note after the tie starts {next_start_ticks} ticks into the line."
+            )],
+            PlanError::NoSampleSource { start_ticks, .. } => vec![format!(
+                "The element with nothing before its colon starts {start_ticks} ticks into the \
+                 line."
+            )],
+            _ => Vec::new(),
         }
     }
 }

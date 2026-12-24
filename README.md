@@ -152,7 +152,7 @@ holds nothing but rests (a new section), otherwise in the Section Editor.
 Every song and studio that a test uses (the unit tests, the integration tests and
 `song_notation_test`) is a file under `songs_canonical/`, in a folder named for
 the test that reads it (`song_file/`, `studio_file/`, `studio_writer/`, `repair/`, `song_settings/`, `sample_source/`,
-`legato_mark/`, `note_spelling/`, `lilypond_export/`, `song_notation_test/`,
+`legato_mark/`, `tie_plan/`, `tie_edit/`, `note_spelling/`, `lilypond_export/`, `song_notation_test/`,
 `count_in_and_verse/`, `chord_inversion/`, `layer_merge/`, `dynamics/`,
 `octave_annotation/`, `tempo_change/`, `meter_marks/`, `tempo_marks/`, `minor_key/`, `progression_library/`, `function_form/`, `line_places/`, `composer/`, `composed_bars/`, `differing_repeat_signs/`, `timeline/`, `tempo_mark_edit/`, `section_tempo/`, `dynamics_edit/`, `dynamics_placement/`, `octave_signs/`, `time_signatures/`, `line_menu/`, `cue_line_keys/`, `cue_dialog/`, `voice_lines/`, `meter_change/`, `sender/`). Each file starts with two comment lines: which test reads
 it, what case it is, and for a bad file, what the loader must say. A test checks

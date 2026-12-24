@@ -1,5 +1,7 @@
 # Live Lead Sheet — Experience Functional Specification
 
+Revision 54 — 24 Dec 2026 (EFS-5.15: a tie joins only the same note or chord; ~ is refused otherwise, and an edit that breaks a tie takes it off)
+
 Revision 53 — 23 Dec 2026 (EFS-5.15: a shorter note keeps its place, a rest after it; EFS-2.6: a track's notes change between pitched and MIDI notes keeping what its lines play)
 
 Revision 52 — 23 Dec 2026 (EFS-4.2: a cue definition's hint, shown while the cue is selected, and its notes, shown in the cue definition dialog only)
@@ -790,6 +792,10 @@ listed in the Editor Keys Cheat Sheet.
   track has no cue line (`Cue_Spec.md`, section 6).
 - **A mark on several notes** is set on all of them, or removed from all of
   them when every one already has it.
+- **A tie** joins only the same note or chord. ~ is refused where the next
+  note plays another one; legato (`_`) joins two different notes with no
+  new gate. An edit that leaves a tie between two notes that differ takes
+  the tie off, and the message says so.
 - **An octave sign (+8va, −8va, loco)** is a printed sign: the notes after
   it sound an octave away until the next sign.
 - **A one-bar repeat (`%`)** plays the bar before it again, on that line

@@ -15,7 +15,7 @@ use vocabulary::rhythm_pattern::{AccentLevel, ElementMarks};
 use vocabulary::time_signature::TimeSignature;
 
 use crate::line_edit::{WorkElement, WorkLine, rests};
-use crate::line_text::{WrittenElement, WrittenSound};
+use crate::line_text::{NoteSpelling, WrittenElement, WrittenSound, contents_text};
 
 /// The selected elements of a line: from `first` to `last`, both included,
 /// as indices in the line.
@@ -531,15 +531,99 @@ pub fn clear_broken_ties(work: &mut WorkLine) {
     }
 }
 
+/// A tie between two notes that play different chords or notes. A tie
+/// joins only the same note or chord (Song Notation, section 3); `_`
+/// (legato) is the mark for a change with no new gate.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DifferingTie {
+    /// The bar of the note the `~` is on, counted from 0.
+    pub bar_index: usize,
+    pub tied: WrittenSound,
+    pub next: WrittenSound,
+}
+
+impl DifferingTie {
+    /// `V7 and vi7 differ`, the notes as the line writes them.
+    ///
+    /// # Errors
+    ///
+    /// When a note cannot be written in the section's own key.
+    pub fn differ_words(&self, spelling: NoteSpelling) -> Result<String, String> {
+        Ok(format!(
+            "{} and {} differ",
+            sound_words(&self.tied, spelling)?,
+            sound_words(&self.next, spelling)?
+        ))
+    }
+}
+
+/// What an element plays, for a message: as written before its colon.
+fn sound_words(sound: &WrittenSound, spelling: NoteSpelling) -> Result<String, String> {
+    match sound {
+        WrittenSound::Rest => Ok(String::from("a rest")),
+        WrittenSound::FromSource => Ok(String::from("a note with nothing before its colon")),
+        WrittenSound::Plays(contents) => {
+            contents_text(contents, spelling).map_err(|error| error.to_string())
+        }
+    }
+}
+
+/// The tie from element `index` when the next element sounds and plays
+/// something else; `None` when there is no tie there, or it is sound.
+fn differing_tie(work: &WorkLine, index: usize) -> Option<DifferingTie> {
+    let (bar_index, _) = work.locate(index)?;
+    let tied: &WrittenElement = &work.element(index)?.written;
+    let next: &WrittenElement = &work.element(index + 1)?.written;
+    let differs: bool = tied.sound != WrittenSound::Rest
+        && next.sound != WrittenSound::Rest
+        && tied.sound != next.sound;
+    differs.then(|| DifferingTie {
+        bar_index,
+        tied: tied.sound.clone(),
+        next: next.sound.clone(),
+    })
+}
+
+/// Takes off every tie between two notes that play different chords or
+/// notes, and returns them so the musician is told. An edit to either note
+/// of a tie (a new pitch or chord, a paste) can leave one.
+#[must_use]
+pub fn untie_differing(work: &mut WorkLine) -> Vec<DifferingTie> {
+    let mut untied: Vec<DifferingTie> = Vec::new();
+    for index in 0..work.element_count() {
+        let tied: bool = work
+            .element(index)
+            .is_some_and(|element: &WorkElement| element.written.tied_to_next);
+        if !tied {
+            continue;
+        }
+        if let Some(differing) = differing_tie(work, index)
+            && let Some((bar_index, place)) = work.locate(index)
+        {
+            work.bars[bar_index][place].written.tied_to_next = false;
+            untied.push(differing);
+        }
+    }
+    untied
+}
+
 /// A mark set on every selected note, or taken off every one when each
 /// has it. The level marks go round instead: none, the mark, its stronger
 /// form, none (`>`: accent, marcato; `<`: softer, still softer), taking the
 /// next step from the first selected note. A rest takes no mark.
 ///
+/// A tie is refused where the next note plays another chord or note.
+///
 /// # Errors
 ///
-/// When no selected element is a note.
-pub fn toggle_mark(work: &mut WorkLine, range: NoteRange, mark: MarkKey) -> Result<(), String> {
+/// When no selected element is a note, or a tie would join two notes that
+/// differ.
+pub fn toggle_mark(
+    work: &mut WorkLine,
+    range: NoteRange,
+    mark: MarkKey,
+    spelling: NoteSpelling,
+) -> Result<(), String> {
     let chosen: Vec<usize> = range
         .indices()
         .filter(|index| {
@@ -564,6 +648,16 @@ pub fn toggle_mark(work: &mut WorkLine, range: NoteRange, mark: MarkKey) -> Resu
             .is_some_and(|element| has(&element.written))
     });
     let on: bool = !all_have;
+    if mark == MarkKey::Tie && on {
+        for index in &chosen {
+            if let Some(differing) = differing_tie(work, *index) {
+                return Err(format!(
+                    "no tie: {}. Use _ for legato",
+                    differing.differ_words(spelling)?
+                ));
+            }
+        }
+    }
     let first_level: AccentLevel = work.element(first).map_or(AccentLevel::Normal, |element| {
         element.written.marks.accent()
     });
