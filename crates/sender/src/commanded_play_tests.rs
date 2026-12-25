@@ -677,6 +677,118 @@ fn a_loop_shortened_behind_the_play_plays_the_entry_playing_to_its_end_then_come
     assert_eq!(pairs(&output.delivered()), due_by(expected, silenced[0]));
 }
 
+/// Events taken back before they were due, and due at or after `from_ns`.
+fn taken_back_from(output: &RecordingOutput, from_ns: u64) -> usize {
+    output
+        .sent()
+        .iter()
+        .filter(|sent| sent.cancelled && sent.due_instant_ns >= from_ns)
+        .count()
+}
+
+#[test]
+fn a_loop_ended_after_its_jump_back_is_queued_takes_the_jump_back_and_plays_on() {
+    assert_a_queued_jump_is_taken_back(STUDIO);
+}
+
+#[test]
+fn a_loop_ended_after_its_jump_back_is_queued_hands_a_delayed_tracks_last_events_over_again() {
+    // The bass is 20 ms late: its Note Offs at the loop's end are due after
+    // the jump, so taking the jump back takes them too, and they go again.
+    assert_a_queued_jump_is_taken_back(DELAYED_STUDIO);
+}
+
+/// Bars 2 and 3 in a loop, ended 20 ms before the loop would go back to
+/// bar 2: the jump is already queued, so it is taken back, and the song
+/// plays on from bar 4 as if no jump had been queued.
+fn assert_a_queued_jump_is_taken_back(studio_text: &str) {
+    let song: TestSong = load(studio_text);
+    let start_ticks: u64 = TICKS_PER_BAR;
+    let end_ticks: u64 = 3 * TICKS_PER_BAR;
+    let first_ns: u64 = START_NS + START_DELAY_NS;
+    let jump_ns: u64 = first_ns + duration_ns(end_ticks - start_ticks);
+    let end_loop_ns: u64 = jump_ns - 20_000_000;
+    let (output, problems) = run(
+        request(&song, start_ticks, Some(end_ticks), true),
+        1,
+        |output| output.at(end_loop_ns, ScriptedCommand::EndLoop),
+    );
+    assert_eq!(problems, Vec::<String>::new());
+    assert!(
+        taken_back_from(&output, jump_ns) > 0,
+        "the jump was queued when the loop ended"
+    );
+    // Bar 2 to the end of the song, on one anchor: no jump back, no break.
+    let mut expected: Vec<(SentEvent, u64)> = vec![(
+        SentEvent::Start {
+            port: String::from("Clock"),
+        },
+        first_ns,
+    )];
+    expected.extend(expected_stretch(&song, start_ticks, None, first_ns));
+    assert_eq!(pairs(&output.delivered()), expected);
+    // Nothing was ended at once: every note ended as written.
+    let silenced: Vec<u64> = output.silenced_at_ns();
+    assert_eq!(silenced.len(), 1, "silenced once, at the end: {silenced:?}");
+    assert!(
+        output
+            .sent_now()
+            .iter()
+            .all(|(sent_ns, _)| *sent_ns >= silenced[0]),
+        "sent at once before the end: {:?}",
+        output.sent_now()
+    );
+}
+
+#[test]
+fn a_loop_lengthened_after_its_jump_back_is_queued_takes_the_jump_back_and_plays_the_new_bar() {
+    let song: TestSong = load(STUDIO);
+    // Bars 2 and 3 in a loop; bar 4 is added 20 ms before the loop would
+    // go back to bar 2. The jump is taken back, bar 4 follows bar 3, and
+    // the loop then comes round after bar 4.
+    let start_ticks: u64 = TICKS_PER_BAR;
+    let end_ticks: u64 = 3 * TICKS_PER_BAR;
+    let new_end_ticks: u64 = 4 * TICKS_PER_BAR;
+    let first_ns: u64 = START_NS + START_DELAY_NS;
+    let jump_ns: u64 = first_ns + duration_ns(end_ticks - start_ticks);
+    let change_ns: u64 = jump_ns - 20_000_000;
+    let second_pass_ns: u64 = first_ns + duration_ns(new_end_ticks - start_ticks);
+    let stop_ns: u64 = second_pass_ns + duration_ns(TICKS_PER_BAR);
+    let (output, problems) = run(
+        request(&song, start_ticks, Some(end_ticks), true),
+        1,
+        |output| {
+            output.at(
+                change_ns,
+                ScriptedCommand::ChangeLoop(loop_change(start_ticks, new_end_ticks)),
+            );
+            output.at(stop_ns, ScriptedCommand::Stop);
+        },
+    );
+    assert_eq!(problems, Vec::<String>::new());
+    assert!(
+        taken_back_from(&output, jump_ns) > 0,
+        "the jump was queued when the loop changed"
+    );
+    let silenced: Vec<u64> = output.silenced_at_ns();
+    assert_eq!(silenced.len(), 1, "silenced once, at Stop: {silenced:?}");
+    let mut expected: Vec<(SentEvent, u64)> = vec![(
+        SentEvent::Start {
+            port: String::from("Clock"),
+        },
+        first_ns,
+    )];
+    for pass_ns in [first_ns, second_pass_ns] {
+        expected.extend(expected_stretch(
+            &song,
+            start_ticks,
+            Some(new_end_ticks),
+            pass_ns,
+        ));
+    }
+    assert_eq!(pairs(&output.delivered()), due_by(expected, silenced[0]));
+}
+
 #[test]
 fn a_play_command_while_playing_takes_back_the_first_plays_events_and_starts_the_second_clean() {
     let song: TestSong = load(STUDIO);

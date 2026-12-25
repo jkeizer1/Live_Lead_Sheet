@@ -100,6 +100,14 @@ pub trait EventOutput {
     /// When the output refuses.
     fn remove_queued_events(&self) -> Result<(), String>;
 
+    /// Takes back the events sent and not yet delivered that are due at
+    /// or after `from`; those due before it are delivered as sent.
+    ///
+    /// # Errors
+    ///
+    /// When the output refuses.
+    fn remove_queued_events_from(&self, from: Instant) -> Result<(), String>;
+
     /// A Note Off on a port and channel, at once.
     #[allow(clippy::missing_errors_doc)]
     fn send_note_off_now(&self, port_name: &str, channel: u8, note: u8) -> Result<(), String>;

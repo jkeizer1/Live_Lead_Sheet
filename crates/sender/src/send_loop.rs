@@ -201,15 +201,15 @@ fn play_until_interrupted<O: EventOutput>(
         .now()?
         .checked_add(START_DELAY)
         .map_err(|error| error.to_string())?;
-    let mut anchors: Vec<Anchor> = vec![Anchor::new(start, first_instant, tempo_at(play, start))];
-    let mut next_change: usize = play
-        .tempo_changes
-        .partition_point(|change: &TempoChange| change.position <= start);
+    let mut timing: Timing = Timing {
+        anchors: vec![Anchor::new(start, first_instant, tempo_at(play, start))],
+        next_change: play
+            .tempo_changes
+            .partition_point(|change: &TempoChange| change.position <= start),
+        last_due: first_instant,
+        jump: None,
+    };
     let mut pool_full: bool = false;
-    // The latest instant anything handed over is due, delays included: the
-    // play is not over before it, or the last delayed events would be
-    // taken back unsent.
-    let mut last_due: Instant = first_instant;
     let mut previous_look: Option<Instant> = None;
     // Followers start with the song: Start before the first clock pulse
     // when playing from anywhere but the start (the schedule has its own
@@ -219,9 +219,13 @@ fn play_until_interrupted<O: EventOutput>(
     }
     let mut muted: BTreeSet<String> = play.muted_tracks.clone();
     loop {
-        if let WhilePlaying::End(interrupted_by) =
-            take_request(output, requests, (play, &mut place), sounding, &mut muted)?
-        {
+        if let WhilePlaying::End(interrupted_by) = take_request(
+            output,
+            requests,
+            (play, &mut place, &mut timing),
+            sounding,
+            &mut muted,
+        )? {
             return Ok(interrupted_by);
         }
         // Read on each look: End Loop and Change Loop move the start and
@@ -237,24 +241,14 @@ fn play_until_interrupted<O: EventOutput>(
         }
         previous_look = Some(now);
         sounding.forget_ended(now);
-        publish_position(shared, &anchors, now);
+        publish_position(shared, &timing.anchors, now);
         let horizon: Instant = now.checked_add(LEAD).map_err(|error| error.to_string())?;
         while let Some(event) = play.events.get(place.next) {
             if pool_full || past_end(event, end) {
                 break;
             }
-            while let Some(change) = play.tempo_changes.get(next_change) {
-                if change.position > event.position {
-                    break;
-                }
-                let before: Anchor = anchors[anchors.len() - 1];
-                let instant: Instant = before
-                    .instant_at(change.position)
-                    .map_err(|error| error.to_string())?;
-                anchors.push(Anchor::new(change.position, instant, change.tempo));
-                next_change += 1;
-            }
-            let at: Instant = instant_in(&anchors, event.position)?
+            timing.anchor_tempo_changes(&play.tempo_changes, event.position)?;
+            let at: Instant = instant_in(&timing.anchors, event.position)?
                 .checked_add(event.delay)
                 .map_err(|error| error.to_string())?;
             if at > horizon {
@@ -263,13 +257,9 @@ fn play_until_interrupted<O: EventOutput>(
             // Decided as each event is handed over, so a mute or unmute
             // counts from the next event due.
             if !held_back(event, &muted) {
-                report.note_event(lateness(now, event, at, &anchors)?);
+                report.note_event(lateness(now, event, at, &timing.anchors)?);
                 report.note_first(first_note_text(event, at, first_instant));
-                send(output, event, at, &anchors)?;
-                track_sounding(sounding, event, at, &anchors);
-                if at > last_due {
-                    last_due = at;
-                }
+                hand_over(output, event, at, &mut timing, sounding)?;
             }
             place.passed(event.position);
         }
@@ -284,16 +274,10 @@ fn play_until_interrupted<O: EventOutput>(
         if finished && !pool_full {
             let end_position: ScorePosition =
                 end.unwrap_or_else(|| play.events.last().map_or(start, |event| event.position));
-            let end_instant: Instant = instant_in(&anchors, end_position)?;
+            let end_instant: Instant = instant_in(&timing.anchors, end_position)?;
             if play.looping {
-                // Round again: the start comes at the instant the end
-                // would have, with the start's tempo.
-                anchors = vec![Anchor::new(start, end_instant, tempo_at(play, start))];
-                next_change = play
-                    .tempo_changes
-                    .partition_point(|change: &TempoChange| change.position <= start);
-                place.round_again();
-            } else if now >= end_instant && now >= last_due {
+                come_round(play, &mut place, &mut timing, sounding, end_instant);
+            } else if now >= end_instant && now >= timing.last_due {
                 return Ok(None);
             }
         }
@@ -310,6 +294,7 @@ enum WhilePlaying {
 }
 
 /// Where the play is in its events.
+#[derive(Clone)]
 struct Place {
     /// The first event of the stretch played: where a loop comes round to.
     first_event: usize,
@@ -344,6 +329,172 @@ impl Place {
     }
 }
 
+/// Where the play is in time.
+struct Timing {
+    /// The anchors of this time round, the latest last.
+    anchors: Vec<Anchor>,
+    /// The next tempo change to make an anchor for.
+    next_change: usize,
+    /// The latest instant anything handed over is due, delays included: the
+    /// play is not over before it, or the last delayed events would be
+    /// taken back unsent.
+    last_due: Instant,
+    /// The loop's latest jump back to its start, kept until the next one, so
+    /// a release or change of the loop before the jump sounds can take it
+    /// back.
+    jump: Option<QueuedJump>,
+}
+
+impl Timing {
+    /// An anchor for each tempo change at or before `position` not yet
+    /// anchored, at the instant the anchor before it reaches the change.
+    fn anchor_tempo_changes(
+        &mut self,
+        tempo_changes: &[TempoChange],
+        position: ScorePosition,
+    ) -> Result<(), String> {
+        while let Some(change) = tempo_changes.get(self.next_change) {
+            if change.position > position {
+                break;
+            }
+            let before: Anchor = self.anchors[self.anchors.len() - 1];
+            let instant: Instant = before
+                .instant_at(change.position)
+                .map_err(|error| error.to_string())?;
+            self.anchors
+                .push(Anchor::new(change.position, instant, change.tempo));
+            self.next_change += 1;
+        }
+        Ok(())
+    }
+}
+
+/// A loop's jump back to its start, and the play as it stood just before
+/// the jump.
+struct QueuedJump {
+    /// When the start sounds again: the instant the end would have.
+    instant: Instant,
+    /// The anchors of the time round that ended at the jump.
+    anchors: Vec<Anchor>,
+    /// The next tempo change of that time round.
+    next_change: usize,
+    /// Where that time round was in its events: its next event is the
+    /// first one past its end.
+    place: Place,
+    /// The notes sounding as that time round stood.
+    sounding: SoundingNotes,
+}
+
+/// Hands `event` over for `at`, and notes what it starts or ends.
+fn hand_over<O: EventOutput>(
+    output: &O,
+    event: &ScheduledEvent,
+    at: Instant,
+    timing: &mut Timing,
+    sounding: &mut SoundingNotes,
+) -> Result<(), String> {
+    send(output, event, at, &timing.anchors)?;
+    track_sounding(sounding, event, at, &timing.anchors);
+    if at > timing.last_due {
+        timing.last_due = at;
+    }
+    Ok(())
+}
+
+/// A loop comes round: its start sounds at `end_instant`, the instant the
+/// end would have, with the start's tempo. The play as it stood is kept in
+/// `timing.jump`.
+fn come_round(
+    play: &PlayRequest,
+    place: &mut Place,
+    timing: &mut Timing,
+    sounding: &SoundingNotes,
+    end_instant: Instant,
+) {
+    let start: ScorePosition = ScorePosition::from_ticks(play.start_ticks);
+    let anchors_before: Vec<Anchor> = std::mem::replace(
+        &mut timing.anchors,
+        vec![Anchor::new(start, end_instant, tempo_at(play, start))],
+    );
+    let next_change_before: usize = std::mem::replace(
+        &mut timing.next_change,
+        play.tempo_changes
+            .partition_point(|change: &TempoChange| change.position <= start),
+    );
+    timing.jump = Some(QueuedJump {
+        instant: end_instant,
+        anchors: anchors_before,
+        next_change: next_change_before,
+        place: place.clone(),
+        sounding: sounding.clone(),
+    });
+    place.round_again();
+}
+
+/// A loop released or changed in the last moments before its jump back
+/// (Musical Time and Clock, section 8, loop release): a jump that has not
+/// sounded yet is taken back. The events queued from the jump's instant on
+/// are removed; the time round before the jump stands again, so the play
+/// goes on from its end as if the jump had never been queued. A jump that
+/// has sounded stays.
+fn take_back_jump<O: EventOutput>(
+    output: &O,
+    (play, place, timing): (&PlayRequest, &mut Place, &mut Timing),
+    sounding: &mut SoundingNotes,
+    muted: &BTreeSet<String>,
+) -> Result<(), String> {
+    let Some(jump) = timing.jump.take() else {
+        return Ok(());
+    };
+    if output.now()? >= jump.instant {
+        return Ok(());
+    }
+    output.remove_queued_events_from(jump.instant)?;
+    timing.anchors = jump.anchors;
+    timing.next_change = jump.next_change;
+    *place = jump.place;
+    *sounding = jump.sounding;
+    // The removal also took the time round's own events due from the
+    // jump's instant on: its Note Offs at the end, and a delayed track's
+    // last events. They are handed over again. None of them is due later
+    // after its position than the largest delay of any event; with no
+    // events there is nothing to scan, so zero is harmless.
+    let largest_delay: Duration = play
+        .events
+        .iter()
+        .map(|event: &ScheduledEvent| event.delay)
+        .max()
+        .unwrap_or(Duration::ZERO);
+    let pass_start: ScorePosition = timing.anchors[0].position();
+    let mut again: Vec<(usize, Instant)> = Vec::new();
+    for index in (0..place.next).rev() {
+        let event: &ScheduledEvent = &play.events[index];
+        if event.position < pass_start {
+            break;
+        }
+        let sounds_at: Instant = instant_in(&timing.anchors, event.position)?;
+        let latest: Instant = sounds_at
+            .checked_add(largest_delay)
+            .map_err(|error| error.to_string())?;
+        if latest < jump.instant {
+            break;
+        }
+        let at: Instant = sounds_at
+            .checked_add(event.delay)
+            .map_err(|error| error.to_string())?;
+        let lead: Duration = send_lead(event, &timing.anchors);
+        // A touching note-off goes out earlier than `at` by its lead.
+        let due: Instant = at.ns().checked_sub(lead.ns()).map_or(at, Instant::from_ns);
+        if due >= jump.instant && !held_back(event, muted) {
+            again.push((index, at));
+        }
+    }
+    for (index, at) in again.into_iter().rev() {
+        hand_over(output, &play.events[index], at, timing, sounding)?;
+    }
+    Ok(())
+}
+
 /// Takes a request waiting while playing, if any. A change of the muted
 /// tracks, or of the events after an edit, is carried out here and kept for
 /// the rest of the play, loops included; End Loop lets the play run on past
@@ -351,7 +502,7 @@ impl Place {
 fn take_request<O: EventOutput>(
     output: &O,
     requests: &Receiver<Request>,
-    (play, place): (&mut PlayRequest, &mut Place),
+    (play, place, timing): (&mut PlayRequest, &mut Place, &mut Timing),
     sounding: &mut SoundingNotes,
     muted: &mut BTreeSet<String>,
 ) -> Result<WhilePlaying, String> {
@@ -363,6 +514,8 @@ fn take_request<O: EventOutput>(
             Ok(WhilePlaying::GoOn)
         }
         Ok(Request::ReplaceEvents(changed)) => {
+            // The jump kept counts in the old events; it stays as queued.
+            timing.jump = None;
             replace_events(output, play, place, sounding, *changed)?;
             Ok(WhilePlaying::GoOn)
         }
@@ -371,6 +524,7 @@ fn take_request<O: EventOutput>(
             // their instants follow from the anchors as they stand, so the
             // play goes on past the end without a break.
             if play.looping {
+                take_back_jump(output, (play, place, timing), sounding, muted)?;
                 play.looping = false;
                 play.end_ticks = None;
                 place.pass_end = None;
@@ -378,7 +532,10 @@ fn take_request<O: EventOutput>(
             Ok(WhilePlaying::GoOn)
         }
         Ok(Request::ChangeLoop(change)) => {
+            // A jump not yet sounded is taken back, so the changed loop
+            // decides afresh where this time round ends and where it goes.
             if play.looping {
+                take_back_jump(output, (play, place, timing), sounding, muted)?;
                 change_loop(play, place, &change);
             }
             Ok(WhilePlaying::GoOn)

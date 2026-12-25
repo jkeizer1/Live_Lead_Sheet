@@ -979,10 +979,14 @@ impl Session {
 
     /// While playing with Follow on: entry `entry` of the composition is
     /// playing, so it becomes the selected entry, which the editors show
-    /// and edits go to. A section shown as composed is left as it is.
+    /// and edits go to. A section shown as composed is left as it is, and
+    /// so is a selection of several entries (Shift+PageUp, Shift+PageDown
+    /// or Shift+click), so it can be looped while playing; Follow goes on
+    /// once the selection is one entry again.
     pub fn follow_playing_entry(&mut self, entry: usize) {
         if self.follow
             && self.composed_section.is_none()
+            && self.selection.entry_range_anchor.is_none()
             && entry != self.selection.entry
             && entry < self.composition.entries.len()
         {
@@ -4089,6 +4093,25 @@ mod tests {
         assert_eq!(session.entry_range(), 0..=2);
         session.handle(Command::Cancel);
         assert_eq!(session.entry_range(), 0..=0);
+    }
+
+    #[test]
+    fn follow_leaves_a_range_of_entries_selected_and_moves_one_entry() {
+        let mut session: Session = compose_key_session(0);
+        session.toggle_follow();
+        // Entry 1 plays; Shift+PageDown twice: entries 1 to 3 stay selected.
+        session.handle(Command::ExtendEntries(1));
+        session.handle(Command::ExtendEntries(1));
+        session.follow_playing_entry(0);
+        assert_eq!(session.entry_range(), 0..=2);
+        assert_eq!(session.selection.entry, 2);
+        // L loops them while the song plays on.
+        session.handle(Command::ToggleLoopEntries);
+        assert_eq!(session.loop_entries(), Some(0..=2));
+        // Esc: one entry again, and Follow moves it to the entry playing.
+        session.handle(Command::Cancel);
+        session.follow_playing_entry(1);
+        assert_eq!(session.entry_range(), 1..=1);
     }
 
     #[test]

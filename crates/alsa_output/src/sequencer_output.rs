@@ -469,6 +469,41 @@ impl SequencerOutput {
             .map_err(|e| AlsaOutputError::alsa(doing, e))
     }
 
+    /// Removes the events this client has queued that are due at or after
+    /// `from`, and keeps those due before it: a jump queued ahead is taken
+    /// back while the music before it plays as queued. alsa-lib's
+    /// `snd_seq_remove_events` applies the same condition to the events
+    /// still in our own output buffer, then to the kernel's queue.
+    ///
+    /// # Errors
+    ///
+    /// When `from` is past the largest instant the queue takes, or the
+    /// kernel refuses the removal.
+    pub fn remove_queued_events_from(&self, from: Instant) -> Result<(), AlsaOutputError> {
+        let stamp: StdDuration = StdDuration::from_nanos(from.ns());
+        if stamp.as_secs() > LARGEST_STAMP_SECONDS {
+            return Err(AlsaOutputError::InstantOutOfRange {
+                instant_ns: from.ns(),
+            });
+        }
+        let doing: String = format!(
+            "removing the events queued on queue {} from {} ns on",
+            self.queue_id,
+            from.ns()
+        );
+        // OUTPUT selects the events this client sent, on our queue;
+        // TIME_AFTER keeps only those due at or after `from` (real time,
+        // as every event is stamped).
+        let removal: RemoveEvents =
+            RemoveEvents::new().map_err(|e| AlsaOutputError::alsa(doing.clone(), e))?;
+        removal.set_condition(Remove::OUTPUT | Remove::TIME_AFTER);
+        removal.set_queue(self.queue_id);
+        removal.set_time(stamp);
+        self.seq
+            .remove_events(removal)
+            .map_err(|e| AlsaOutputError::alsa(doing, e))
+    }
+
     /// Sends a note-off on `port` immediately, bypassing the queue. For
     /// the notes the player knows are sounding when it stops.
     ///

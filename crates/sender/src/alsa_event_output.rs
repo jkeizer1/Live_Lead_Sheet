@@ -123,6 +123,10 @@ impl EventOutput for SequencerOutput {
         SequencerOutput::remove_queued_events(self).map_err(|error| error.to_string())
     }
 
+    fn remove_queued_events_from(&self, from: Instant) -> Result<(), String> {
+        SequencerOutput::remove_queued_events_from(self, from).map_err(|error| error.to_string())
+    }
+
     fn send_note_off_now(&self, port_name: &str, channel: u8, note: u8) -> Result<(), String> {
         SequencerOutput::send_note_off_now(self, find_port(self, port_name)?, channel, note)
             .map_err(|error| error.to_string())

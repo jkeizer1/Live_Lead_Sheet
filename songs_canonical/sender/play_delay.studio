@@ -1,4 +1,4 @@
-# crates/sender, src/commanded_play_tests.rs: the test that plays to the natural end with a delay_trigger.
+# crates/sender, src/commanded_play_tests.rs: the test that plays to the natural end with a delay_trigger, and the loop ended after its jump back is queued with a delayed track.
 # The studio for play_plain.song with the bass delayed 20 ms, so the last event is sent after its instant.
 studio "Sender test studio, delayed bass"
 

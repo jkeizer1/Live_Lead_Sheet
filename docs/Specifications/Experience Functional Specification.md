@@ -1,5 +1,7 @@
 # Live Lead Sheet — Experience Functional Specification
 
+Revision 68 — 25 Dec 2026 (EFS-5.12: with Follow on, a selection of several entries made while playing stays as made)
+
 Revision 67 — 25 Dec 2026 (EFS-2.8: a loop changed or removed while it plays goes on without a break)
 
 Revision 66 — 25 Dec 2026 (EFS-5.12: Follow, on or off; EFS-1.7: reading ahead while playing with Follow on)
@@ -707,7 +709,10 @@ what is composed:
   edit focus while hearing the music; the playhead shows where the entry
   shown is playing. On, while playing, the selected entry moves with the
   entry playing, so the views follow the music (a loop included) and the
-  staff turns its pages (EFS-1.7). A badge on the view says Follow is on.
+  staff turns its pages (EFS-1.7). A selection of several entries made
+  while playing stays as made, so it can be looped; Follow moves the
+  selection again once one entry is selected. A badge on the view says
+  Follow is on.
 - The section view (F2) shows the section's lines as lanes across its
   bars, for the selected entry. Its title names the entry shown (its number among the entries,
   and the section it plays), the key it plays in and where that key comes

@@ -376,6 +376,18 @@ impl EventOutput for RecordingOutput {
         Ok(())
     }
 
+    /// A taking back, not the end of a play: counted in neither
+    /// `silenced_at_ns` nor the plays that end the test.
+    fn remove_queued_events_from(&self, from: Instant) -> Result<(), String> {
+        let now: u64 = self.clock_ns.get();
+        for sent in self.sent.borrow_mut().iter_mut() {
+            if sent.due_instant_ns > now && sent.due_instant_ns >= from.ns() {
+                sent.cancelled = true;
+            }
+        }
+        Ok(())
+    }
+
     fn send_note_off_now(&self, port_name: &str, channel: u8, note: u8) -> Result<(), String> {
         self.sent_now.borrow_mut().push((
             self.clock_ns.get(),

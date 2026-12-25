@@ -1,5 +1,7 @@
 # Live Lead Sheet — Musical Time and Clock
 
+Revision 24 — 25 Dec 2026 (section 8: a loop released or changed after its jump back is queued)
+
 Revision 23 — 20 Dec 2026 (section 8: muting a track and edits heard while playing)
 
 Revision 22 — 16 Dec 2026 (meter marks on the lead line; the tempo counts the beat of the section's first meter in every bar)
@@ -578,12 +580,16 @@ change, the release takes effect at the first position not yet queued:
   jump is queued only within 50 ms of the section's end. The player
   carries on into the next section. Nothing is removed.
 - *The jump back has already been queued* — the release came within the
-  last 50 ms before the jump. The queued events are removed, and a
-  Note Off is sent directly for exactly the notes the player knows are
-  sounding. All Notes Off is **not** sent: it would also cut notes the
-  musician is playing on the same channel. A new anchor is made at the
-  next section's first position, at the instant the jump would have
-  happened, with the current tempo.
+  last 50 ms before the jump. The events queued from the jump's instant
+  on are removed; those due before it stay queued and sound. The loop's
+  own events that the removal also took (its Note Offs at the end, a
+  delayed track's last events) are queued again. The player carries on
+  into the next section on the anchors it had before the jump, so the
+  next section's first position falls at the instant the jump would have
+  happened. Nothing is sent directly, and All Notes Off is **not** sent:
+  it would also cut notes the musician is playing on the same channel. A
+  loop changed in that window takes back its jump the same way, so the
+  changed loop decides where it goes.
 
 **Stop** (EFS-2.1), in this order:
 

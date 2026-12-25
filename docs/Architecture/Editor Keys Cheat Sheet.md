@@ -1,4 +1,6 @@
 # Live Lead Sheet — Editor Keys
+Revision 85 — 25 Dec 2026 (with Follow on, Shift+PageUp, Shift+PageDown and Shift+click select several entries while playing)
+
 Revision 84 — 25 Dec 2026 (L changes a loop that plays without a break; L or Shift+L removing it lets the song play on)
 
 Revision 83 — 25 Dec 2026 (F turns Follow on or off; the key a fifth moves from F to G in F2 to F5)
@@ -144,7 +146,7 @@ Revision 22 — 7 Dec 2026 (a new key in the section settings form (S) moves the
 | Previous or next section | PageUp or PageDown, in every mode; also Ctrl+← or Ctrl+→ in F1, and S then ← or → in F3 | Between the composition's entries. In the composed view: the previous or next section of F1's sections list, still as composed. In F3, Ctrl+← or → step bars |
 | Play from the selected entry; stop | Space | With a loop marked (L), plays the loop round and round instead. From the composed view: goes to the first entry that plays the section and plays it; with none, says "Add the section to an entry to play." Refused while a section's lines' repeat signs differ (Esc in F3 settles it). |
 | Play from the start | Shift+Space | |
-| Follow on or off | F | On: a FOLLOW badge; while playing, the editors move with the entry playing, and the staff turns its pages. Off: they stay on the selected entry. Off when the song opens |
+| Follow on or off | F | On: a FOLLOW badge; while playing, the editors move with the entry playing, and the staff turns its pages. Several entries selected with Shift stay selected; Follow goes on once one entry is selected again. Off: they stay on the selected entry. Off when the song opens |
 | Remove the whole loop | Shift+L | Whatever is selected; a loop that plays goes on to the end of the song |
 | Add the selected entries to the loop, or remove them | L | The loop is outlined on the form strip and labelled LOOP. Removes when every selected entry is in it, from its first or last entry only. With a loop, Space plays it round and round. While it plays, the loop changes without a break. Removing its last entries lets the song play on to its end |
 | Select several entries | Click an entry on the form strip, then Shift+click another; or Shift+PageUp or Shift+PageDown | The entries between are shaded; the editors show the entry clicked. A plain click, PageUp or PageDown, or Esc goes back to one entry; the loop stays |

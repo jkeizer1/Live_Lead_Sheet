@@ -27,7 +27,7 @@ pub(crate) struct SoundingNote {
     note_off_due: Option<Instant>,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub(crate) struct SoundingNotes {
     notes: Vec<SoundingNote>,
 }
