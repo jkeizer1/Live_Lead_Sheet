@@ -130,7 +130,8 @@ pub fn repeat_mark() -> [f32; 4] {
 
 /// The menu of a key waiting for the next one (B, S, `"`, B I): a bright
 /// yellow, the one colour on the screen that is not soft, since every other
-/// key waits on it.
+/// key waits on it. F2's SECTION ONLY badge takes it too, since the key
+/// keys then act otherwise than usual.
 #[must_use]
 pub fn waiting_for_key() -> [f32; 4] {
     srgb(255, 214, 72)

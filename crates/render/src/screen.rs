@@ -219,23 +219,66 @@ fn draw_song_screen(
     if session.pane == Pane::Main {
         canvas.frame(layout.main, 2.0, colors::focus_edge());
     }
+    // Badges at the main area's top right, right to left.
+    let mut badges_left_x_pixels: f32 = layout.main.right_x_pixels;
+    if session.section_only() {
+        // Bright: F2's key keys then act otherwise than usual, and the mode
+        // must not be missed.
+        badges_left_x_pixels = draw_badge(
+            canvas,
+            layout,
+            "SECTION ONLY",
+            badges_left_x_pixels,
+            colors::waiting_for_key(),
+        )?;
+    }
+    // Follow on: in the playhead's colour, since the view moves with it.
+    if session.follow() {
+        badges_left_x_pixels = draw_badge(
+            canvas,
+            layout,
+            "FOLLOW",
+            badges_left_x_pixels,
+            colors::playhead(),
+        )?;
+    }
     if let Some(preview) = session.preview() {
         let label: String = format!("PREVIEW  {}", preview.label);
-        let em: f32 = 1.3 * layout.unit_pixels;
-        let width: f32 = canvas.text_width(&label, em) + 2.0 * layout.unit_pixels;
-        let badge: ScreenRect = rect(
-            layout.main.right_x_pixels - width - layout.unit_pixels,
-            layout.main.top_y_pixels + 0.5 * layout.unit_pixels,
-            width,
-            2.0 * layout.unit_pixels,
-        );
-        canvas.fill(badge, colors::panel_raised());
-        canvas.frame(badge, 2.0, colors::preview());
-        canvas.text_in(&label, badge, em, colors::preview())?;
+        draw_badge(
+            canvas,
+            layout,
+            &label,
+            badges_left_x_pixels,
+            colors::preview(),
+        )?;
     }
     screen_library::draw(canvas, layout.library, layout.unit_pixels, session)?;
     draw_footer(canvas, layout, session)?;
     Ok(())
+}
+
+/// A framed label at the main area's top, its right edge one unit left of
+/// `right_x_pixels`. Returns its left edge, for the next badge.
+fn draw_badge(
+    canvas: &mut Canvas<'_>,
+    layout: &ScreenLayout,
+    label: &str,
+    right_x_pixels: f32,
+    color: [f32; 4],
+) -> Result<f32, RenderError> {
+    let em: f32 = 1.3 * layout.unit_pixels;
+    let width: f32 = canvas.text_width(label, em) + 2.0 * layout.unit_pixels;
+    let left_x_pixels: f32 = right_x_pixels - width - layout.unit_pixels;
+    let badge: ScreenRect = rect(
+        left_x_pixels,
+        layout.main.top_y_pixels + 0.5 * layout.unit_pixels,
+        width,
+        2.0 * layout.unit_pixels,
+    );
+    canvas.fill(badge, colors::panel_raised());
+    canvas.frame(badge, 2.0, color);
+    canvas.text_in(label, badge, em, color)?;
+    Ok(left_x_pixels)
 }
 
 fn draw_header(
@@ -474,8 +517,9 @@ fn draw_form_strip(
     let blocks_top: f32 = layout.form_strip.top_y_pixels + 0.6 * unit;
     let blocks: Vec<(f32, f32)> = strip_blocks(timeline, layout.form_strip, unit);
     for (index, (entry, (x, width))) in timeline.entries.iter().zip(&blocks).enumerate() {
+        // Every entry of a selected range is shaded: what L loops.
         let selected: bool =
-            session.composed_section().is_none() && index == session.selection.entry;
+            session.composed_section().is_none() && session.selection.entries().contains(&index);
         draw_strip_block(canvas, entry, *x, *width, blocks_top, unit, selected)?;
         canvas.hit(
             rect(
@@ -486,6 +530,32 @@ fn draw_form_strip(
             ),
             HitTarget::CompositionEntry(index),
         );
+    }
+    // The loop marked with L: an outline round its entries, apart from the
+    // selection's shading, labelled LOOP on its top edge.
+    if let Some(entries) = session.loop_entries()
+        && let (Some((first_x, _)), Some((last_x, last_width))) =
+            (blocks.get(*entries.start()), blocks.get(*entries.end()))
+    {
+        let outline: ScreenRect = rect(
+            first_x - 0.25 * unit,
+            blocks_top - 0.45 * unit,
+            last_x + last_width - first_x + 0.5 * unit,
+            STRIP_BLOCK_UNITS * unit + 2.3 * unit,
+        );
+        canvas.frame(outline, 2.0, colors::repeat_mark());
+        let em: f32 = 0.8 * unit;
+        let label_width: f32 = canvas.text_width("LOOP", em) + 0.6 * unit;
+        let label: ScreenRect = rect(
+            outline.left_x_pixels + 0.4 * unit,
+            // Within the strip: from just above the outline's top edge to
+            // over the blocks' top edges, clear of the entries' names.
+            outline.top_y_pixels - 0.1 * unit,
+            label_width,
+            0.9 * unit,
+        );
+        canvas.fill(label, colors::panel());
+        canvas.text_in("LOOP", label, em, colors::repeat_mark())?;
     }
     if let Some(position_ticks) = play.position_ticks {
         // The playhead across the strip, where the song is.
@@ -756,7 +826,7 @@ pub fn help_lines(session: &Session) -> (String, String) {
                 "F1:  Up/Down row   Left/Right cell   Enter edit   K key   T tempo   S settings   + - plays, tempo   Del clear   Shift+Del delete   Alt+Up/Down move   N new section   E add entry   \" copy"
             }
             Mode::ComposeSections => {
-                "F2:  Left/Right bar   Up/Down line   K key by semitone   F key by fifth   T tempo   (Shift: down)   C coupled/sampled"
+                "F2:  Left/Right bar   Up/Down line   Ctrl+Shift+arrows widen   Alt+Home row   Alt+End column   Esc one bar   Shift/Ctrl/Alt+Up/Down move selection   K key by semitone   G key by fifth   (Shift: down)   O section only   M mute   Ctrl+R restore"
             }
             Mode::SectionEditor => {
                 "F3:  Left/Right note   Ctrl+Left/Right bar   Shift select   1 2 4 8 6 3 length   . dots   D delete   R rest   > < ' _ ~ marks   E text   * cue   B bars   S section   K key   T tempo   M mute   H hide   Alt+Home line itself   Home/End line   Shift/Ctrl/Alt+Up/Down pitch"
@@ -769,11 +839,17 @@ pub fn help_lines(session: &Session) -> (String, String) {
             }
         }
     };
-    // In F3 Ctrl+Left/Right step bars, and S then Left/Right the section.
-    let always: &str = if session.mode == Mode::SectionEditor {
-        "F1-F5 mode   S Left/Right section   Tab library   Space play/stop   Shift+Space from start   L loop   Ctrl+Z/Y undo/redo   Ctrl+S save   Ctrl+Q quit"
-    } else {
-        "F1-F5 mode   Ctrl+Left/Right section   Tab library   Space play/stop   Shift+Space from start   L loop   Ctrl+Z/Y undo/redo   Ctrl+S save   Ctrl+Q quit"
+    // PageUp and PageDown step the entries in every mode. F2 has no library.
+    let always: &str = match session.mode {
+        Mode::ComposeSections => {
+            "F1-F5 mode   PgUp/PgDn entry   Space play/stop   Shift+Space from start   L loop   F follow   Ctrl+Z/Y undo/redo   Ctrl+S save   Ctrl+Q quit"
+        }
+        Mode::ArrangeSongSections
+        | Mode::SectionEditor
+        | Mode::SongHarmony
+        | Mode::TrackHarmony => {
+            "F1-F5 mode   PgUp/PgDn entry   Tab library   Space play/stop   Shift+Space from start   L loop   F follow   Ctrl+Z/Y undo/redo   Ctrl+S save   Ctrl+Q quit"
+        }
     };
     (specific.to_string(), always.to_string())
 }

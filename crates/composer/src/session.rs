@@ -20,7 +20,7 @@ use crate::arrange_editor::{
     ArrangeContext, ArrangeEdit, ArrangeEditor, ArrangeKey, ArrangeRequest, ArrangeTarget,
 };
 use crate::arrange_writer::write_arrange_edit;
-use crate::arrangement::{ArrangeRow, SectionRow, arrangement_rows};
+use crate::arrangement::{ArrangeRow, Origin, SectionRow, arrangement_rows};
 use crate::composed_bars::BarsAsComposed;
 use crate::cue_edit::rhythm_on_cue_line;
 use crate::differing_repeat_signs;
@@ -206,6 +206,22 @@ pub struct Selection {
     /// click on its name): Alt+↑ or Alt+↓ move it; ← or → return to the
     /// notes (EFS-5.14). On a notes line this selects the track.
     pub line_itself: bool,
+    /// F2: the block's other end, when it spans several lines, above or
+    /// below `track` (Ctrl+Shift+↑ or ↓, Alt+End). `None`: `track` alone.
+    /// Any other selection of a bar or line sets it back to `None`.
+    pub last_track: Option<usize>,
+    /// The bar the bar range was started from (F2, F4, F5): Shift+← or →
+    /// move the range's other end, so the range widens left or right of it
+    /// and narrows back towards it. When it is neither end of the range
+    /// (the range was set another way), the range's first bar counts.
+    pub anchor_bar: usize,
+    /// The entry a range of entries was started from (Shift+click on the
+    /// form strip, Shift+PageUp or Shift+PageDown), when several are selected:
+    /// the range runs from it to `entry`, which the editors show. L loops
+    /// the range and Space plays from its first entry. `None`: `entry`
+    /// alone. Selecting another entry any other way, or Esc, sets it back
+    /// to `None`.
+    pub entry_range_anchor: Option<usize>,
 }
 
 /// Which of a voice track's lines, as the screen draws them one under
@@ -247,6 +263,22 @@ impl Selection {
     #[must_use]
     pub fn contains_bar(&self, entry: usize, bar: usize) -> bool {
         entry == self.entry && (self.first_bar..=self.last_bar).contains(&bar)
+    }
+
+    /// The selected entries, from the earlier of `entry` and
+    /// `entry_range_anchor` to the later.
+    #[must_use]
+    pub fn entries(&self) -> std::ops::RangeInclusive<usize> {
+        let anchor: usize = self.entry_range_anchor.unwrap_or(self.entry);
+        self.entry.min(anchor)..=self.entry.max(anchor)
+    }
+
+    /// The selected tracks, from the upper of `track` and `last_track` to
+    /// the lower.
+    #[must_use]
+    pub fn tracks(&self) -> std::ops::RangeInclusive<usize> {
+        let end: usize = self.last_track.unwrap_or(self.track);
+        self.track.min(end)..=self.track.max(end)
     }
 }
 
@@ -407,6 +439,27 @@ pub enum Command {
     KeyBySemitones(i16),
     /// The same, round the circle of fifths.
     KeyByFifths(i16),
+    /// O in F2: Section Only on or off.
+    ToggleSectionOnly,
+    /// Ctrl+Shift+↓ or ↑ in F2: the block one line longer or shorter.
+    ExtendLines(isize),
+    /// Alt+Home in F2: the selected line across every bar.
+    SelectRow,
+    /// Alt+End in F2: the selected bars on every line.
+    SelectColumn,
+    /// Ctrl+R in F2: the song back as it was when F2 was opened.
+    RestoreCompose,
+    /// Shift+PageUp or Shift+PageDown: the range of entries one entry wider or
+    /// narrower, at the end that is not where it started.
+    ExtendEntries(isize),
+    /// Shift+click on the form strip: the entries from the one the range
+    /// started from to entry `to`.
+    ExtendEntriesTo(usize),
+    /// L: the selected entries added to the loop, or removed from it when
+    /// every one of them is in it already.
+    ToggleLoopEntries,
+    /// Shift+L: the whole loop removed.
+    ClearLoop,
     /// Tempo by beats per minute.
     Tempo(i16),
     Repeat(i16),
@@ -508,6 +561,23 @@ pub struct Session {
     /// list or by the `Section Key:` line of F3. `None` shows the selected
     /// entry, as it plays.
     composed_section: Option<String>,
+    /// F2's Section Only mode (O): the key keys move the section's own key
+    /// and its notes whatever the entry plays, and no entry is changed.
+    /// Off, F2 moves the key the selected entry plays. Not written to the
+    /// song.
+    section_only: bool,
+    /// The song text as it was when F2 was last opened from another mode,
+    /// for Ctrl+R there. It does not depend on how far undo reaches.
+    compose_snapshot: Option<String>,
+    /// The entries marked as the loop with L: one run of neighbouring
+    /// entries of the composition, apart from the selection, so the
+    /// musician can edit one entry while the loop plays others too. Space
+    /// plays it round and round. Not written to the song.
+    loop_entries: Option<std::ops::RangeInclusive<usize>>,
+    /// Follow (F): while the song or a loop plays, the selected entry, and
+    /// so the editors, move with the entry playing. Off, the editors stay
+    /// on the entry the musician selected. Not written to the song.
+    follow: bool,
     preview: Option<Preview>,
     pub mode: Mode,
     pub zoom: Zoom,
@@ -650,6 +720,9 @@ pub enum BarInsertPlace {
 
 /// Bars from about half (1.25^-3 ≈ 0.51) to 2.4 times (1.25^4 ≈ 2.44)
 /// their usual width. Narrower than half, eighth notes crowd together.
+/// What Tab, or a click on the library, says in F2.
+const NO_LIBRARY_IN_F2: &str = "F2 has no library. Rhythms are in F3, progressions in F4 and F5.";
+
 const STAFF_BAR_NARROWEST_STEPS: i8 = -3;
 const STAFF_BAR_WIDEST_STEPS: i8 = 4;
 
@@ -678,6 +751,14 @@ impl Session {
             composition: timeline.clone(),
             timeline,
             composed_section: None,
+            // F2 opens moving the key the entry plays.
+            section_only: false,
+            // Taken when F2 opens.
+            compose_snapshot: None,
+            // A song opens with no loop.
+            loop_entries: None,
+            // Off: the edit focus stays where the musician puts it.
+            follow: false,
             preview: None,
             // The program opens on F1, the song's composition.
             mode: Mode::ArrangeSongSections,
@@ -694,6 +775,9 @@ impl Session {
                 pass_number: 1,
                 line: SelectedLine::Notes,
                 line_itself: false,
+                last_track: None,
+                anchor_bar: 0,
+                entry_range_anchor: None,
             },
             cursors: [0, 0],
             staff_bar_width_steps: 0,
@@ -829,6 +913,149 @@ impl Session {
             self.rebuild_timeline();
         }
         self.select(entry, 0, None, None);
+    }
+
+    /// Shift+PageUp or Shift+PageDown: the range's moving end, the entry
+    /// the editors show, one entry earlier or later.
+    fn extend_entries(&mut self, delta: isize) {
+        if let Some(to) = self.selection.entry.checked_add_signed(delta) {
+            self.extend_entries_to(to);
+        }
+    }
+
+    /// The entries from the one the range started from to entry `to`,
+    /// which the editors then show. From a section shown as composed, no
+    /// entry was selected, so the range starts at `to`.
+    fn extend_entries_to(&mut self, to: usize) {
+        if to >= self.composition.entries.len() {
+            return;
+        }
+        if self.composed_section.is_some() {
+            self.show_entry(to);
+            return;
+        }
+        let anchor: usize = self
+            .selection
+            .entry_range_anchor
+            .unwrap_or(self.selection.entry);
+        self.select(to, 0, None, None);
+        self.selection.entry_range_anchor = (anchor != to).then_some(anchor);
+    }
+
+    /// The selected entries of the composition, from the first to the
+    /// last: what L adds to the loop or removes from it. One entry unless a
+    /// range was selected.
+    #[must_use]
+    pub fn entry_range(&self) -> std::ops::RangeInclusive<usize> {
+        self.selection.entries()
+    }
+
+    /// The entries marked as the loop, when there is one: what Space
+    /// plays round and round. None once an edit in F1 leaves the marked
+    /// entries past the composition's end.
+    #[must_use]
+    pub fn loop_entries(&self) -> Option<std::ops::RangeInclusive<usize>> {
+        self.loop_entries
+            .clone()
+            .filter(|entries| *entries.end() < self.composition.entries.len())
+    }
+
+    /// Whether Follow is on: the editors move with the entry playing.
+    #[must_use]
+    pub fn follow(&self) -> bool {
+        self.follow
+    }
+
+    /// F: Follow on or off, in every mode.
+    pub fn toggle_follow(&mut self) {
+        self.follow = !self.follow;
+        let text: &str = if self.follow {
+            "Follow on: while playing, the editors move with the entry playing."
+        } else {
+            "Follow off: the editors stay on the selected entry."
+        };
+        self.say(MessageKind::Done, text.to_string());
+    }
+
+    /// While playing with Follow on: entry `entry` of the composition is
+    /// playing, so it becomes the selected entry, which the editors show
+    /// and edits go to. A section shown as composed is left as it is.
+    pub fn follow_playing_entry(&mut self, entry: usize) {
+        if self.follow
+            && self.composed_section.is_none()
+            && entry != self.selection.entry
+            && entry < self.composition.entries.len()
+        {
+            self.select(entry, 0, None, None);
+        }
+    }
+
+    /// L and Shift+L.
+    fn loop_command(&mut self, command: Command) {
+        match command {
+            Command::ToggleLoopEntries => self.toggle_loop_entries(),
+            Command::ClearLoop => self.clear_loop(),
+            _ => {}
+        }
+    }
+
+    /// Shift+L: the whole loop removed, whatever is selected.
+    fn clear_loop(&mut self) {
+        let text: &str = if self.loop_entries.take().is_some() {
+            "Loop removed. Space plays from the selected entry."
+        } else {
+            "There is no loop to remove."
+        };
+        self.say(MessageKind::Done, text.to_string());
+    }
+
+    /// L: the selected entries added to the loop, which stays one run of
+    /// neighbouring entries (adding entry 8 to a loop of 4 to 6 makes it 4
+    /// to 8). When every selected entry is in the loop already, they are
+    /// removed instead, from the loop's start or end only, so the loop
+    /// stays one run.
+    fn toggle_loop_entries(&mut self) {
+        if self.composed_section.is_some() {
+            self.say(
+                MessageKind::Problem,
+                String::from("A section shown as composed has no entry to loop. Click an entry on the form strip."),
+            );
+            return;
+        }
+        let selected: std::ops::RangeInclusive<usize> = self.selection.entries();
+        let (first, last): (usize, usize) = (*selected.start(), *selected.end());
+        let new_loop: Option<std::ops::RangeInclusive<usize>> = match self.loop_entries() {
+            None => Some(selected),
+            Some(marked) if marked.contains(&first) && marked.contains(&last) => {
+                if marked == selected {
+                    None
+                } else if first == *marked.start() {
+                    Some(last + 1..=*marked.end())
+                } else if last == *marked.end() {
+                    Some(*marked.start()..=first - 1)
+                } else {
+                    self.say(
+                        MessageKind::Problem,
+                        String::from("The loop is one run of entries. Remove entries from its first or last entry."),
+                    );
+                    return;
+                }
+            }
+            Some(marked) => Some(first.min(*marked.start())..=last.max(*marked.end())),
+        };
+        let text: String = match &new_loop {
+            None => String::from("Loop removed. Space plays from the selected entry."),
+            Some(entries) if entries.start() == entries.end() => {
+                format!("Loop: entry {}. Space plays it.", entries.start() + 1)
+            }
+            Some(entries) => format!(
+                "Loop: entries {} to {}. Space plays them.",
+                entries.start() + 1,
+                entries.end() + 1
+            ),
+        };
+        self.loop_entries = new_loop;
+        self.say(MessageKind::Done, text);
     }
 
     /// What Play plays: the preview when there is one, so a library row
@@ -1139,6 +1366,10 @@ impl Session {
 
     /// A click on a library row: it is browsed, unless it is a heading.
     fn select_library_row(&mut self, row: usize) {
+        if self.mode == Mode::ComposeSections {
+            self.say(MessageKind::Problem, String::from(NO_LIBRARY_IN_F2));
+            return;
+        }
         let rows: Vec<LibraryRow> = self.library_rows();
         if rows
             .get(row)
@@ -1262,6 +1493,11 @@ impl Session {
         self.form_change_asked = None;
         match command {
             Command::SetMode(mode) => self.set_mode(mode),
+            Command::ToggleSectionOnly
+            | Command::ExtendLines(_)
+            | Command::SelectRow
+            | Command::SelectColumn
+            | Command::RestoreCompose => self.compose_command(command),
             Command::StaffBarWidth(steps) => self.change_staff_bar_width(steps),
             Command::SwitchPane => self.switch_pane(),
             Command::SetTab(tab) => {
@@ -1296,13 +1532,7 @@ impl Session {
             Command::Redo => self.redo(),
             Command::SelectEntry(entry) => self.select(entry, 0, None, None),
             Command::SelectBar { entry, bar } => self.select(entry, bar, None, None),
-            Command::SelectTrack(track) => {
-                self.selection.line = SelectedLine::Notes;
-                self.selection.track = track.min(self.timeline.tracks.len().saturating_sub(1));
-                self.selection.element = self.first_element_in(self.selection.first_bar);
-                self.selection.last_element = self.selection.element;
-                self.refresh_preview_if_browsing();
-            }
+            Command::SelectTrack(track) => self.select_track(track),
             Command::SelectElement {
                 entry,
                 bar,
@@ -1334,6 +1564,9 @@ impl Session {
                 }
             }
             Command::SelectCompositionEntry(entry) => self.show_entry(entry),
+            Command::ExtendEntries(delta) => self.extend_entries(delta),
+            Command::ExtendEntriesTo(to) => self.extend_entries_to(to),
+            Command::ToggleLoopEntries | Command::ClearLoop => self.loop_command(command),
             // Only an open field or dynamics dialog takes these; it is asked
             // before this.
             Command::EntryKey(_)
@@ -1346,6 +1579,12 @@ impl Session {
 
     /// Tab: the keys go to the library pane, or back to the main one.
     fn switch_pane(&mut self) {
+        // F2 works on a block of lines and bars, and takes nothing from the
+        // libraries.
+        if self.mode == Mode::ComposeSections && self.pane == Pane::Main {
+            self.say(MessageKind::Problem, String::from(NO_LIBRARY_IN_F2));
+            return;
+        }
         self.pane = match self.pane {
             Pane::Main => Pane::Library,
             Pane::Library => Pane::Main,
@@ -1404,7 +1643,10 @@ impl Session {
             self.write_out_differing_repeat_signs();
         } else {
             self.selection.last_bar = self.selection.first_bar;
+            self.selection.anchor_bar = self.selection.first_bar;
             self.selection.last_element = self.selection.element;
+            self.selection.last_track = None;
+            self.selection.entry_range_anchor = None;
             self.pane = Pane::Main;
         }
     }
@@ -1443,9 +1685,18 @@ impl Session {
         if mode == Mode::ArrangeSongSections {
             self.arrange_select_entry_row();
         }
+        // Each time F2 opens from another mode, the song as it is then is
+        // kept, so Ctrl+R can bring it back.
+        if mode == Mode::ComposeSections && self.mode != Mode::ComposeSections {
+            self.compose_snapshot = Some(self.document.text().to_string());
+        }
         self.mode = mode;
         self.zoom = mode.view();
         self.tab = mode.tab();
+        // F2 has no library to browse.
+        if mode == Mode::ComposeSections {
+            self.pane = Pane::Main;
+        }
         self.say(
             MessageKind::Done,
             format!("{} {}.", mode.key_name(), mode.title()),
@@ -1582,6 +1833,10 @@ impl Session {
                 self.show_entry(entry.entry_index);
             }
             Some(ArrangeRow::Entry(entry)) => {
+                // Another entry row: the range of entries goes back to one.
+                if entry.entry_index != self.selection.entry {
+                    self.selection.entry_range_anchor = None;
+                }
                 self.selection.entry = entry.entry_index;
                 self.clamp_selection();
             }
@@ -1862,10 +2117,16 @@ impl Session {
     }
 
     fn select(&mut self, entry: usize, bar: usize, track: Option<usize>, element: Option<usize>) {
+        // Another entry chosen: the range of entries goes back to one.
+        if entry != self.selection.entry {
+            self.selection.entry_range_anchor = None;
+        }
         self.selection.entry = entry;
         self.selection.first_bar = bar;
         self.selection.last_bar = bar;
+        self.selection.anchor_bar = bar;
         self.selection.pass_number = 1;
+        self.selection.last_track = None;
         if let Some(track) = track {
             self.selection.track = track;
             self.selection.line = SelectedLine::Notes;
@@ -1997,6 +2258,15 @@ impl Session {
         // through each time it plays before leaving it. F3 draws each entry
         // once (EFS-5.12), so there it leaves at the section's end.
         let passes_drawn: bool = self.zoom == Zoom::Staff && self.mode != Mode::SectionEditor;
+        // F2 goes round the section, as F3's notes do; another entry is
+        // chosen by its block on the form strip, or Ctrl+← or →.
+        if self.mode == Mode::ComposeSections {
+            let every_bar: Vec<usize> = (0..bars).collect();
+            if let Some(bar) = step_round(&every_bar, self.selection.first_bar, delta) {
+                self.select(self.selection.entry, bar, None, None);
+            }
+            return;
+        }
         match self.selection.first_bar.checked_add_signed(delta) {
             Some(bar) if bar < bars => {
                 self.select(self.selection.entry, bar, None, None);
@@ -2035,17 +2305,31 @@ impl Session {
         }
     }
 
+    /// Shift+← or →: the bar range's moving end one bar left or right, so
+    /// the range widens away from the bar it was started from and narrows
+    /// back towards it, on either side, within the entry.
     fn extend(&mut self, delta: isize) {
         let bars: usize = self
             .timeline
             .entries
             .get(self.selection.entry)
             .map_or(0, EntryView::bar_count);
-        if let Some(last) = self.selection.last_bar.checked_add_signed(delta)
-            && last < bars
-            && last >= self.selection.first_bar
+        let selection: &mut Selection = &mut self.selection;
+        if selection.anchor_bar != selection.first_bar && selection.anchor_bar != selection.last_bar
         {
-            self.selection.last_bar = last;
+            selection.anchor_bar = selection.first_bar;
+        }
+        let anchor: usize = selection.anchor_bar;
+        let end: usize = if anchor == selection.first_bar {
+            selection.last_bar
+        } else {
+            selection.first_bar
+        };
+        if let Some(new_end) = end.checked_add_signed(delta)
+            && new_end < bars
+        {
+            selection.first_bar = anchor.min(new_end);
+            selection.last_bar = anchor.max(new_end);
             self.refresh_preview_if_browsing();
         }
     }
@@ -2537,9 +2821,11 @@ impl Session {
 
     fn move_selected(&self, step: Step) -> Result<(String, String), String> {
         match self.mode {
-            // The entry's key (Arrange) or the section's, notes moving
-            // with it (Compose); `change_key` tells them apart by the view.
-            Mode::ArrangeSongSections | Mode::ComposeSections => match step {
+            // In Compose, the notes and chords of the selected block; the
+            // key is K and F.
+            Mode::ComposeSections => self.move_block(step),
+            // The entry's key.
+            Mode::ArrangeSongSections => match step {
                 Step::Chromatic(semitones) => self.change_key(semitones, false),
                 Step::Diatonic(steps) => self.change_key(steps, true),
                 Step::Octave(_) => Err(String::from(
@@ -2570,6 +2856,78 @@ impl Session {
                 })
             }
         }
+    }
+
+    /// F2: the notes and chords of the selected block (its lines across its
+    /// bars) moved by `step`, line by line. The text is read again after
+    /// each line, so the next line's move starts from the text as changed.
+    fn move_block(&self, step: Step) -> Result<(String, String), String> {
+        let voice_tracks = |song: &Song| -> Vec<Track> {
+            song.tracks()
+                .iter()
+                .filter(|track: &&Track| matches!(track.kind(), TrackKind::Voice { .. }))
+                .cloned()
+                .collect()
+        };
+        let names: Vec<String> = voice_tracks(self.document.song())
+            .iter()
+            .map(|track: &Track| track.name().to_string())
+            .collect();
+        let mut text: String = self.document.text().to_string();
+        for track_index in self.selection.tracks() {
+            let song: Song =
+                read_song("the edited song", &text).map_err(|errors: Vec<String>| {
+                    format!(
+                        "the song could not be read again after moving a line: {}",
+                        errors.join("; ")
+                    )
+                })?;
+            let source: SongSource = SongSource::read(&text);
+            let section: &Section = self
+                .section_of_entry_in(&song, self.selection.entry)
+                .ok_or_else(|| String::from("no section is selected"))?;
+            let tracks: Vec<Track> = voice_tracks(&song);
+            let track: &Track = tracks
+                .get(track_index)
+                .ok_or_else(|| format!("the song has no voice track {}", track_index + 1))?;
+            let target: Target = Target {
+                song: &song,
+                text: &text,
+                source: &source,
+                section,
+                first_bar: self.selection.first_bar,
+                bar_count: self.selection.bar_count(),
+                track,
+                role: FIRST_LAYER,
+            };
+            target.writable()?;
+            text = move_contents(&target, step, None)?;
+        }
+        let block: std::ops::RangeInclusive<usize> = self.selection.tracks();
+        let name = |index: usize| -> &str { names.get(index).map_or("?", String::as_str) };
+        let lines: String = if block.start() == block.end() {
+            name(*block.start()).to_string()
+        } else {
+            format!("{} to {}", name(*block.start()), name(*block.end()))
+        };
+        let section: &str = self
+            .timeline
+            .entries
+            .get(self.selection.entry)
+            .map_or("?", |entry: &EntryView| entry.section_name.as_str());
+        let bars: String = if self.selection.bar_count() == 1 {
+            format!("bar {}", self.selection.first_bar + 1)
+        } else {
+            format!(
+                "bars {}–{}",
+                self.selection.first_bar + 1,
+                self.selection.last_bar + 1
+            )
+        };
+        Ok((
+            text,
+            format!("\"{section}\" {bars}, {lines}: {}", step.describe()),
+        ))
     }
 
     fn move_by_chord_tones(&self, steps: i16) -> Result<(String, String), String> {
@@ -2620,8 +2978,13 @@ impl Session {
         operation(&target)
     }
 
-    /// The form view moves the entry's own key; every other view moves the
-    /// section, its written notes with it.
+    /// What the key keys move. In the form view (F1): the entry's own key.
+    /// In every other view: the key the selected entry plays. An entry that
+    /// plays a key of its own or a key line's gets its own key, one step on
+    /// from the key it plays; its section's notes as composed stay, and the
+    /// player transposes them. An entry that plays its section's own key,
+    /// and a section shown as composed, move the section's key with its
+    /// notes.
     fn change_key(&self, amount: i16, by_fifths: bool) -> Result<(String, String), String> {
         let entry: &EntryView = self
             .timeline
@@ -2654,10 +3017,28 @@ impl Session {
                 ),
             ));
         }
-        if entry.key_written_on_entry {
-            return Err(format!(
-                "this entry of \"{}\" writes its own key; change it in the form view (F5), or take the entry's key off",
-                entry.section_name
+        let plays_section_key: bool = self.section_only()
+            || self.composed_section.is_some()
+            || self.entry_key_origin().ok_or_else(|| {
+                format!(
+                    "entry {} is not in the composition",
+                    self.selection.entry + 1
+                )
+            })? == Origin::Section;
+        if !plays_section_key {
+            let new_text: String = set_entry_key(
+                text,
+                source,
+                self.selection.entry,
+                EntryKeyChoice::SectionKeyOverride(new_key.to_string()),
+            )?;
+            return Ok((
+                new_text,
+                format!(
+                    "Entry {} \"{}\" now plays in {new_key}; the section's notes as composed stay",
+                    self.selection.entry + 1,
+                    entry.section_name
+                ),
             ));
         }
         let section: &Section = self
@@ -2687,6 +3068,174 @@ impl Session {
                 section.name()
             ),
         ))
+    }
+
+    /// O in F2: Section Only on or off.
+    fn toggle_section_only(&mut self) {
+        if self.mode != Mode::ComposeSections {
+            self.say(
+                MessageKind::Problem,
+                String::from("O sets Section Only in F2."),
+            );
+            return;
+        }
+        self.section_only = !self.section_only;
+        let text: &str = if self.section_only {
+            "Section Only: the key keys move the section's own key and notes; entries stay as they are"
+        } else {
+            "Section Only off: the key keys move the key the entry plays"
+        };
+        self.say(MessageKind::Done, text.to_string());
+    }
+
+    /// Track `track`'s notes line selected, alone, in the selected bars.
+    fn select_track(&mut self, track: usize) {
+        self.selection.line = SelectedLine::Notes;
+        self.selection.last_track = None;
+        self.selection.track = track.min(self.timeline.tracks.len().saturating_sub(1));
+        self.selection.element = self.first_element_in(self.selection.first_bar);
+        self.selection.last_element = self.selection.element;
+        self.refresh_preview_if_browsing();
+    }
+
+    /// F2's own commands: Section Only, and the block's selection.
+    fn compose_command(&mut self, command: Command) {
+        match command {
+            Command::ToggleSectionOnly => self.toggle_section_only(),
+            Command::ExtendLines(delta) => {
+                self.block_command(|session| session.extend_lines(delta));
+            }
+            Command::SelectRow => self.block_command(Session::select_row),
+            Command::SelectColumn => self.block_command(Session::select_column),
+            Command::RestoreCompose => self.restore_compose(),
+            _ => {}
+        }
+    }
+
+    /// Ctrl+R in F2: the song back as it was when F2 was opened, as one
+    /// edit, so Ctrl+Z takes the restore back. The edits made in F2 stay
+    /// when F2 is left; the next opening keeps the song as it is then.
+    fn restore_compose(&mut self) {
+        if self.mode != Mode::ComposeSections {
+            self.say(MessageKind::Problem, String::from("Ctrl+R restores in F2."));
+            return;
+        }
+        let Some(snapshot) = self.compose_snapshot.clone() else {
+            self.say(
+                MessageKind::Problem,
+                String::from("Nothing to restore: F2 kept no song when it opened."),
+            );
+            return;
+        };
+        if snapshot == self.document.text() {
+            self.say(
+                MessageKind::Done,
+                String::from("Nothing to restore: nothing changed since F2 opened."),
+            );
+            return;
+        }
+        self.drop_preview();
+        self.take(snapshot, "Restored the song as it was when F2 opened");
+    }
+
+    /// A block selection key: F2's only, so elsewhere it says so.
+    fn block_command(&mut self, selection: impl FnOnce(&mut Session)) {
+        if self.mode != Mode::ComposeSections || self.pane != Pane::Main {
+            self.say(
+                MessageKind::Problem,
+                String::from("Rows, columns and blocks of lines are selected in F2."),
+            );
+            return;
+        }
+        self.drop_preview();
+        selection(self);
+    }
+
+    /// The block's moving end one line down (`delta` 1) or up (-1): the
+    /// block widens away from the selected line and narrows back towards
+    /// it, above or below it, within the tracks.
+    fn extend_lines(&mut self, delta: isize) {
+        let end: usize = self.selection.last_track.unwrap_or(self.selection.track);
+        if let Some(new_end) = end.checked_add_signed(delta)
+            && new_end < self.timeline.tracks.len()
+        {
+            self.selection.last_track = (new_end != self.selection.track).then_some(new_end);
+        }
+    }
+
+    /// The selected line across every bar of the entry.
+    fn select_row(&mut self) {
+        let bars: usize = self
+            .timeline
+            .entries
+            .get(self.selection.entry)
+            .map_or(0, EntryView::bar_count);
+        self.selection.first_bar = 0;
+        self.selection.last_bar = bars.saturating_sub(1);
+        self.selection.anchor_bar = 0;
+        self.selection.last_track = None;
+    }
+
+    /// The selected bars on every line.
+    fn select_column(&mut self) {
+        let last_track: usize = self.timeline.tracks.len().saturating_sub(1);
+        self.selection.track = 0;
+        self.selection.line = SelectedLine::Notes;
+        self.selection.last_track = (last_track > 0).then_some(last_track);
+    }
+
+    /// M in F2: the tracks of the selected block's lines muted for playback,
+    /// or, when every one of them is muted already, played again. As in F3,
+    /// at once, also while playing, and never written to the song.
+    fn toggle_block_mute(&mut self) {
+        let names: Vec<String> = self
+            .selection
+            .tracks()
+            .filter_map(|index: usize| self.timeline.tracks.get(index))
+            .map(|track| track.name.clone())
+            .collect();
+        if names.is_empty() {
+            self.say(MessageKind::Problem, String::from("No line is selected."));
+            return;
+        }
+        let all_muted: bool = names
+            .iter()
+            .all(|name: &String| self.muted_tracks.contains(name));
+        let listed: String = names
+            .iter()
+            .map(|name: &String| format!("\"{name}\""))
+            .collect::<Vec<String>>()
+            .join(", ");
+        let text: String = if all_muted {
+            for name in &names {
+                self.muted_tracks.remove(name);
+            }
+            format!("{listed} unmuted.")
+        } else {
+            self.muted_tracks.extend(names);
+            format!("{listed} muted.")
+        };
+        self.say(MessageKind::Done, text);
+    }
+
+    /// Whether F2 is in Section Only mode, for the screen's annotation.
+    #[must_use]
+    pub fn section_only(&self) -> bool {
+        self.mode == Mode::ComposeSections && self.section_only
+    }
+
+    /// Where the key of the selected composition entry comes from: its own
+    /// key, its section's, or the composition's (a key line above it, or the
+    /// song's starting key for `use_song_key`), as F1 shows it.
+    fn entry_key_origin(&self) -> Option<Origin> {
+        self.arrange_rows()
+            .iter()
+            .find_map(|row: &ArrangeRow| match row {
+                ArrangeRow::Entry(entry) if entry.entry_index == self.selection.entry => {
+                    Some(entry.key_origin)
+                }
+                _ => None,
+            })
     }
 
     fn change_tempo(&self, delta: i16) -> Result<(String, String), String> {
@@ -2776,6 +3325,10 @@ impl Session {
     /// Nothing is written to the song. The window hands the muted tracks to
     /// the player: at once while it plays, else with the next Play.
     fn toggle_line_mute(&mut self) {
+        if self.mode == Mode::ComposeSections {
+            self.toggle_block_mute();
+            return;
+        }
         if self.mode != Mode::SectionEditor {
             return;
         }
@@ -3211,6 +3764,397 @@ mod tests {
             text.contains("line \"Keys\"  | I:q> /:q /:q /:q | vi:q /:q /:q /:q |"),
             "{text}"
         );
+    }
+
+    const COMPOSE_KEY_TARGET: &str =
+        include_str!("../../../songs_canonical/composer/compose_key_target.song");
+
+    /// `compose_key_target.song` in F2, entry `entry` selected.
+    fn compose_key_session(entry: usize) -> Session {
+        let document: SongDocument =
+            SongDocument::new("compose_key_target.song", COMPOSE_KEY_TARGET.to_string()).unwrap();
+        let libraries: Libraries =
+            Libraries::read("p.library", PROGRESSIONS, "r.library", RHYTHMS).unwrap();
+        let mut session: Session = Session::new(document, libraries);
+        session.handle(Command::SetMode(Mode::ComposeSections));
+        session.handle(Command::SelectElement {
+            entry,
+            bar: 0,
+            track: 1,
+            element: 0,
+            pass_number: 1,
+        });
+        session
+    }
+
+    /// The text line that starts with `start`, trimmed.
+    fn text_line(session: &Session, start: &str) -> String {
+        session
+            .document()
+            .text()
+            .lines()
+            .map(str::trim)
+            .find(|line: &&str| line.starts_with(start))
+            .unwrap()
+            .to_string()
+    }
+
+    #[test]
+    fn f2_key_keys_move_what_the_entry_plays() {
+        let melody: &str = "line \"Melody\"  | C5:q E5:q G5:q E5:q | D5:h B4:h |";
+        // Entry 2 plays its own D major: K gives it Eb major, and the
+        // section's notes as composed stay.
+        let mut session: Session = compose_key_session(1);
+        session.handle(Command::KeyBySemitones(1));
+        expect_done(&session);
+        assert_eq!(
+            text_line(&session, "\"Verse\"  key"),
+            "\"Verse\"  key Eb major"
+        );
+        assert_eq!(text_line(&session, "line \"Melody\""), melody);
+        assert_eq!(
+            text_line(&session, "section \"Verse\""),
+            "section \"Verse\"  key C major  meter 4/4"
+        );
+        // Entry 3 plays the key line's E minor: F, a fifth up, gives it its
+        // own B minor.
+        let mut session: Session = compose_key_session(2);
+        session.handle(Command::KeyByFifths(1));
+        expect_done(&session);
+        assert!(
+            session
+                .document()
+                .text()
+                .contains("key E minor\n  \"Verse\"  key B minor\n"),
+            "{}",
+            session.document().text()
+        );
+        assert_eq!(text_line(&session, "line \"Melody\""), melody);
+        // Entry 4 plays its section's own key: the section's key moves, its
+        // notes with it.
+        let mut session: Session = compose_key_session(3);
+        session.handle(Command::KeyBySemitones(1));
+        expect_done(&session);
+        assert_eq!(
+            text_line(&session, "section \"Verse\""),
+            "section \"Verse\"  key Db major  meter 4/4"
+        );
+        assert_eq!(
+            text_line(&session, "line \"Melody\""),
+            "line \"Melody\"  | Db5:q F5:q Ab5:q F5:q | Eb5:h C5:h |"
+        );
+    }
+
+    #[test]
+    fn f2_section_only_moves_the_section_and_leaves_the_entries() {
+        // Entry 2 plays its own D major. With Section Only on, K moves the
+        // section's own key and notes; the entry keeps D major.
+        let mut session: Session = compose_key_session(1);
+        session.handle(Command::ToggleSectionOnly);
+        expect_done(&session);
+        assert!(session.section_only());
+        session.handle(Command::KeyBySemitones(1));
+        expect_done(&session);
+        assert_eq!(
+            text_line(&session, "\"Verse\"  key"),
+            "\"Verse\"  key D major"
+        );
+        assert_eq!(
+            text_line(&session, "section \"Verse\""),
+            "section \"Verse\"  key Db major  meter 4/4"
+        );
+        assert_eq!(
+            text_line(&session, "line \"Melody\""),
+            "line \"Melody\"  | Db5:q F5:q Ab5:q F5:q | Eb5:h C5:h |"
+        );
+        // A second O turns it off: the entry's key moves again.
+        session.handle(Command::ToggleSectionOnly);
+        assert!(!session.section_only());
+        session.handle(Command::KeyBySemitones(1));
+        expect_done(&session);
+        assert_eq!(
+            text_line(&session, "\"Verse\"  key"),
+            "\"Verse\"  key Eb major"
+        );
+        // Section Only belongs to F2: elsewhere it is not shown as on.
+        session.handle(Command::ToggleSectionOnly);
+        session.handle(Command::SetMode(Mode::SongHarmony));
+        assert!(!session.section_only());
+    }
+
+    #[test]
+    fn f2_fifths_round_the_circle_keep_the_notes_on_their_staves() {
+        // Entry 1 plays its section's own key. Twelve fifths up come back to
+        // C major. Each step moves the notes the way that keeps them nearer
+        // the middles of their staves, so they come back where they started,
+        // not five octaves lower.
+        let mut session: Session = compose_key_session(0);
+        for _ in 0..12 {
+            session.handle(Command::KeyByFifths(1));
+            expect_done(&session);
+        }
+        assert_eq!(
+            text_line(&session, "section \"Verse\""),
+            "section \"Verse\"  key C major  meter 4/4"
+        );
+        assert_eq!(
+            text_line(&session, "line \"Melody\""),
+            "line \"Melody\"  | C5:q E5:q G5:q E5:q | D5:h B4:h |"
+        );
+        assert_eq!(
+            text_line(&session, "line \"Bass\""),
+            "line \"Bass\"  | C3:w | G2:w |"
+        );
+    }
+
+    #[test]
+    fn f2_alt_moves_the_selected_bars_an_octave() {
+        // Alt+↑ on the Melody's first bar: that bar's notes an octave up,
+        // the second bar and the other lines as they were.
+        let mut session: Session = compose_key_session(0);
+        session.handle(Command::Move(Step::Octave(1)));
+        expect_done(&session);
+        assert_eq!(
+            text_line(&session, "line \"Melody\""),
+            "line \"Melody\"  | C6:q E6:q G6:q E6:q | D5:h B4:h |"
+        );
+        assert_eq!(
+            text_line(&session, "line \"Bass\""),
+            "line \"Bass\"  | C3:w | G2:w |"
+        );
+        session.handle(Command::Move(Step::Octave(-1)));
+        expect_done(&session);
+        assert_eq!(session.document().text(), COMPOSE_KEY_TARGET);
+    }
+
+    #[test]
+    fn f2_moves_only_the_selected_block() {
+        // The Melody's first bar, widened over lines to the Bass: Shift+↑
+        // moves both lines' first bar a semitone, and nothing else.
+        let mut session: Session = compose_key_session(0);
+        session.handle(Command::ExtendLines(1));
+        assert_eq!(session.selection.tracks(), 1..=2);
+        session.handle(Command::Move(Step::Chromatic(1)));
+        expect_done(&session);
+        assert_eq!(
+            text_line(&session, "line \"Melody\""),
+            "line \"Melody\"  | C#5:q F5:q G#5:q F5:q | D5:h B4:h |"
+        );
+        assert_eq!(
+            text_line(&session, "line \"Bass\""),
+            "line \"Bass\"  | C#3:w | G2:w |"
+        );
+        assert_eq!(
+            text_line(&session, "line \"Keys\""),
+            "line \"Keys\"  | I:w | V:w |"
+        );
+        assert_eq!(
+            text_line(&session, "section \"Verse\""),
+            "section \"Verse\"  key C major  meter 4/4"
+        );
+        // Narrowed back to the Melody alone, then widened up to the Keys
+        // above it.
+        session.handle(Command::ExtendLines(-1));
+        assert_eq!(session.selection.tracks(), 1..=1);
+        session.handle(Command::ExtendLines(-1));
+        assert_eq!(session.selection.tracks(), 0..=1);
+        // At the top it stays.
+        session.handle(Command::ExtendLines(-1));
+        assert_eq!(session.selection.tracks(), 0..=1);
+    }
+
+    #[test]
+    fn f2_ctrl_r_restores_the_song_as_it_was_when_f2_opened() {
+        // Two edits in F2, then Ctrl+R: the song as F2 found it.
+        let mut session: Session = compose_key_session(0);
+        session.handle(Command::Move(Step::Octave(1)));
+        session.handle(Command::KeyBySemitones(1));
+        assert_ne!(session.document().text(), COMPOSE_KEY_TARGET);
+        session.handle(Command::RestoreCompose);
+        expect_done(&session);
+        assert_eq!(session.document().text(), COMPOSE_KEY_TARGET);
+        // The restore is one edit: Ctrl+Z takes it back.
+        session.handle(Command::Undo);
+        assert_ne!(session.document().text(), COMPOSE_KEY_TARGET);
+        // Leaving F2 keeps the edits; opening it again keeps the song as it
+        // is then, so Ctrl+R now brings back that song, not the first one.
+        let reopened: String = session.document().text().to_string();
+        session.handle(Command::SetMode(Mode::SectionEditor));
+        session.handle(Command::SetMode(Mode::ComposeSections));
+        session.handle(Command::Move(Step::Octave(-1)));
+        session.handle(Command::RestoreCompose);
+        assert_eq!(session.document().text(), reopened);
+    }
+
+    #[test]
+    fn f2_selects_a_row_and_a_column() {
+        // Alt+Home: the Melody across both bars; Ctrl+↑ moves the whole
+        // line a scale step.
+        let mut session: Session = compose_key_session(0);
+        session.handle(Command::SelectRow);
+        assert_eq!(
+            (session.selection.first_bar, session.selection.last_bar),
+            (0, 1)
+        );
+        session.handle(Command::Move(Step::Diatonic(1)));
+        expect_done(&session);
+        assert_eq!(
+            text_line(&session, "line \"Melody\""),
+            "line \"Melody\"  | D5:q F5:q A5:q F5:q | E5:h C5:h |"
+        );
+        // Alt+End: the selected bars (both, still) on every line; Esc goes
+        // back to one bar of one line.
+        session.handle(Command::SelectColumn);
+        assert_eq!(session.selection.tracks(), 0..=2);
+        session.handle(Command::Cancel);
+        assert_eq!(session.selection.tracks(), 0..=0);
+        assert_eq!(session.selection.bar_count(), 1);
+        // The block keys belong to F2.
+        session.handle(Command::SetMode(Mode::SongHarmony));
+        session.handle(Command::SelectRow);
+        assert_eq!(session.message().unwrap().kind, MessageKind::Problem);
+    }
+
+    #[test]
+    fn f2_bars_widen_either_way_and_the_bar_keys_go_round_the_section() {
+        // From the second bar, Shift+← widens left; Shift+→ narrows back.
+        let mut session: Session = compose_key_session(0);
+        session.handle(Command::Right);
+        assert_eq!(session.selection.first_bar, 1);
+        session.handle(Command::ExtendLeft);
+        assert_eq!(
+            (session.selection.first_bar, session.selection.last_bar),
+            (0, 1)
+        );
+        session.handle(Command::ExtendRight);
+        assert_eq!(
+            (session.selection.first_bar, session.selection.last_bar),
+            (1, 1)
+        );
+        // → from the last bar comes round to the first, in the same entry;
+        // ← from the first goes round to the last.
+        session.handle(Command::Right);
+        assert_eq!(
+            (session.selection.entry, session.selection.first_bar),
+            (0, 0)
+        );
+        session.handle(Command::Left);
+        assert_eq!(
+            (session.selection.entry, session.selection.first_bar),
+            (0, 1)
+        );
+    }
+
+    #[test]
+    fn f2_m_mutes_and_unmutes_the_blocks_tracks() {
+        // M on the Melody alone, then on a block of the Melody and the Bass:
+        // the Bass is not muted yet, so M mutes both; M again unmutes both.
+        let mut session: Session = compose_key_session(0);
+        session.handle(Command::ToggleLineMute);
+        expect_done(&session);
+        assert!(session.is_track_muted("Melody"));
+        session.handle(Command::ExtendLines(1));
+        session.handle(Command::ToggleLineMute);
+        assert!(session.is_track_muted("Melody") && session.is_track_muted("Bass"));
+        session.handle(Command::ToggleLineMute);
+        assert!(!session.is_track_muted("Melody") && !session.is_track_muted("Bass"));
+        assert!(!session.is_track_muted("Keys"));
+        // Never written to the song.
+        assert_eq!(session.document().text(), COMPOSE_KEY_TARGET);
+    }
+
+    #[test]
+    fn a_range_of_entries_is_selected_with_shift_and_dropped_by_a_plain_step() {
+        // Entry 1 selected; Shift+click on entry 3: entries 1 to 3, and the
+        // editors show entry 3, the one clicked last.
+        let mut session: Session = compose_key_session(0);
+        session.handle(Command::ExtendEntriesTo(2));
+        assert_eq!(session.entry_range(), 0..=2);
+        assert_eq!(session.selection.entry, 2);
+        // Shift+PageUp narrows from the end clicked last; F2's bar keys
+        // keep the range.
+        session.handle(Command::ExtendEntries(-1));
+        assert_eq!(session.entry_range(), 0..=1);
+        session.handle(Command::Right);
+        assert_eq!(session.entry_range(), 0..=1);
+        // A range can run backwards from where it started too.
+        session.handle(Command::ExtendEntries(-1));
+        session.handle(Command::ExtendEntries(-1));
+        assert_eq!(session.entry_range(), 0..=0);
+        // PageDown (a plain step) and Esc go back to one entry.
+        session.handle(Command::ExtendEntriesTo(3));
+        session.handle(Command::StepSection(-1));
+        assert_eq!(session.entry_range(), 2..=2);
+        session.handle(Command::ExtendEntriesTo(0));
+        assert_eq!(session.entry_range(), 0..=2);
+        session.handle(Command::Cancel);
+        assert_eq!(session.entry_range(), 0..=0);
+    }
+
+    #[test]
+    fn l_adds_entries_to_the_loop_and_removes_them_apart_from_the_selection() {
+        // Entries 1 to 3 selected, L: they are the loop.
+        let mut session: Session = compose_key_session(0);
+        session.handle(Command::ExtendEntriesTo(2));
+        session.handle(Command::ToggleLoopEntries);
+        expect_done(&session);
+        assert_eq!(session.loop_entries(), Some(0..=2));
+        // Entry 2 clicked alone, to edit it: the loop stays.
+        session.handle(Command::SelectCompositionEntry(1));
+        assert_eq!(session.selection.entry, 1);
+        assert_eq!(session.loop_entries(), Some(0..=2));
+        // L on entry 2, in the loop's middle: refused, the loop stays one run.
+        session.handle(Command::ToggleLoopEntries);
+        assert_eq!(session.message().unwrap().kind, MessageKind::Problem);
+        assert_eq!(session.loop_entries(), Some(0..=2));
+        // L on entry 3, its last: removed.
+        session.handle(Command::SelectCompositionEntry(2));
+        session.handle(Command::ToggleLoopEntries);
+        assert_eq!(session.loop_entries(), Some(0..=1));
+        // L on entry 4, past a gap: the loop grows over the gap.
+        session.handle(Command::SelectCompositionEntry(3));
+        session.handle(Command::ToggleLoopEntries);
+        assert_eq!(session.loop_entries(), Some(0..=3));
+        // Every entry selected, all in the loop: L removes the loop.
+        session.handle(Command::SelectCompositionEntry(0));
+        session.handle(Command::ExtendEntriesTo(3));
+        session.handle(Command::ToggleLoopEntries);
+        assert_eq!(session.loop_entries(), None);
+        // Shift+L removes a whole loop, whichever entry is selected.
+        session.handle(Command::ToggleLoopEntries);
+        session.handle(Command::SelectCompositionEntry(1));
+        session.handle(Command::ClearLoop);
+        expect_done(&session);
+        assert_eq!(session.loop_entries(), None);
+    }
+
+    #[test]
+    fn follow_moves_the_selection_with_the_entry_playing_only_when_on() {
+        // Follow off: entry 3 playing leaves the selection on entry 1.
+        let mut session: Session = compose_key_session(0);
+        assert!(!session.follow());
+        session.follow_playing_entry(2);
+        assert_eq!(session.selection.entry, 0);
+        // Follow on: the selection moves to the entry playing.
+        session.toggle_follow();
+        assert!(session.follow());
+        session.follow_playing_entry(2);
+        assert_eq!(session.selection.entry, 2);
+        // A section shown as composed is left as it is.
+        session.handle(Command::ShowSectionAsComposed);
+        session.follow_playing_entry(1);
+        assert!(session.composed_section().is_some());
+        // F again: off.
+        session.toggle_follow();
+        assert!(!session.follow());
+    }
+
+    #[test]
+    fn f2_has_no_library() {
+        let mut session: Session = compose_key_session(0);
+        session.handle(Command::SwitchPane);
+        assert_eq!(session.pane, Pane::Main);
+        assert_eq!(session.message().unwrap().kind, MessageKind::Problem);
     }
 
     #[test]

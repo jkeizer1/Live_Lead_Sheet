@@ -11,6 +11,7 @@
 //! fit are not drawn; the view keeps the selected bar's row in view and
 //! names the bars it leaves out.
 
+use composer::arrangement::{ArrangeRow, EntryRow, Origin};
 use composer::session::{Mode, Session};
 use composer::timeline::{BarView, ElementView, Timeline, TimelinePlace, TrackBarView, TrackView};
 use vocabulary::rhythm_pattern::AccentLevel;
@@ -50,20 +51,26 @@ pub fn draw(
     place: Option<TimelinePlace>,
 ) -> Result<(), RenderError> {
     let timeline: &Timeline = session.timeline();
-    // The entry playing, else the selected entry: during play the view
-    // follows the music from section to section.
-    let shown_entry: usize = place.map_or(session.selection.entry, |place| place.entry_index);
+    // The selected entry, also while the song plays: the entry clicked is
+    // the one shown and edited, whichever entry the loop or the song is
+    // playing. The playhead shows in it when it plays.
+    let shown_entry: usize = session.selection.entry;
     let Some(entry) = timeline.entries.get(shown_entry) else {
         return Ok(());
     };
     let left: f32 = area.left_x_pixels;
+    let (heading, key_from): (String, &str) = heading(session, shown_entry);
     let title: String = format!(
-        "{}   {}   {}   {} beats/min   {} bars",
-        entry.section_name,
+        "{heading}   in {}{key_from}   {}   {} beats/min   {} bars{}",
         key_label(entry),
         meter_label(entry),
         tempo_label(entry),
-        entry.bar_count()
+        entry.bar_count(),
+        if entry.repeat_count > 1 {
+            format!("   plays ×{}", entry.repeat_count)
+        } else {
+            String::new()
+        }
     );
     canvas.text(
         &title,
@@ -191,7 +198,7 @@ pub fn draw(
                 LABEL_UNITS * unit - 0.5 * unit,
                 height - 0.3 * unit,
             );
-            let selected: bool = track_index == session.selection.track
+            let selected: bool = session.selection.tracks().contains(&track_index)
                 && session.mode != Mode::SongHarmony
                 || track.lead && session.mode == Mode::SongHarmony;
             canvas.fill(
@@ -202,18 +209,15 @@ pub fn draw(
                     colors::panel_raised()
                 },
             );
-            draw_track_label(canvas, label_area, unit, track, uncoupled[track_index])?;
+            draw_track_label(
+                canvas,
+                label_area,
+                unit,
+                track,
+                uncoupled[track_index],
+                session.is_track_muted(&track.name),
+            )?;
             canvas.hit(label_area, HitTarget::Track(track_index));
-            // The form line of the label is the control that changes it.
-            canvas.hit(
-                rect(
-                    label_area.left_x_pixels,
-                    label_area.top_y_pixels + 2.0 * unit,
-                    label_area.right_x_pixels - label_area.left_x_pixels,
-                    1.2 * unit,
-                ),
-                HitTarget::LineForm(track_index),
-            );
             lane_top += height;
         }
         for column in 0..bars_per_row {
@@ -241,14 +245,65 @@ pub fn draw(
     Ok(())
 }
 
+/// What the view shows, for its title: `Entry 5 of 8: "Major IV+8va"` or
+/// `Section "Major IV" as composed`, and where the key it plays in comes
+/// from: ` (entry key)`, ` (section key)` or ` (song key)`.
+fn heading(session: &Session, shown_entry: usize) -> (String, &'static str) {
+    if let Some(name) = session.composed_section() {
+        return (format!("Section \"{name}\" as composed"), " (section key)");
+    }
+    let rows: Vec<ArrangeRow> = session.arrange_rows();
+    let entry_row: Option<&EntryRow> = rows.iter().find_map(|row: &ArrangeRow| match row {
+        ArrangeRow::Entry(entry) if entry.entry_index == shown_entry => Some(entry),
+        _ => None,
+    });
+    let key_from: &'static str = match entry_row.map(|entry: &EntryRow| entry.key_origin) {
+        Some(Origin::Entry) => " (entry key)",
+        Some(Origin::Section) => " (section key)",
+        Some(Origin::Composition) => " (song key)",
+        // Not in the composition's rows: nothing to say about the key.
+        None => "",
+    };
+    let timeline: &Timeline = session.timeline();
+    let section_name: &str = timeline
+        .entries
+        .get(shown_entry)
+        .map_or("?", |entry| entry.section_name.as_str());
+    (
+        format!(
+            "Entry {} of {}: \"{section_name}\"",
+            shown_entry + 1,
+            timeline.entries.len()
+        ),
+        key_from,
+    )
+}
+
 fn draw_track_label(
     canvas: &mut Canvas<'_>,
     area: ScreenRect,
     unit: f32,
     track: &TrackView,
     uncoupled: bool,
+    muted: bool,
 ) -> Result<(), RenderError> {
     let width: f32 = area.right_x_pixels - area.left_x_pixels - unit;
+    // Muted for playback (M): said at the right of the detail line, in the
+    // colour F3 uses under a muted line's name; the detail fits beside it.
+    let muted_width: f32 = if muted {
+        let em: f32 = 0.9 * unit;
+        canvas.text(
+            "muted",
+            area.right_x_pixels - 0.4 * unit,
+            area.top_y_pixels + 2.8 * unit,
+            em,
+            Align::Right,
+            colors::muted_line(),
+        )?;
+        canvas.text_width("muted", em) + 0.6 * unit
+    } else {
+        0.0
+    };
     canvas.text_fitted(
         &track.name,
         area.left_x_pixels + 0.5 * unit,
@@ -272,7 +327,7 @@ fn draw_track_label(
         area.left_x_pixels + 0.5 * unit,
         area.top_y_pixels + 2.8 * unit,
         0.9 * unit,
-        width,
+        width - muted_width,
         colors::text_soft(),
     )?;
     Ok(())
@@ -293,13 +348,12 @@ fn draw_bar(
     uncoupled: &[bool],
     shown: &[bool],
 ) -> Result<(), RenderError> {
-    // The entry shown: the one playing, else the selected one.
-    let entry_index: usize = place.map_or(session.selection.entry, |place| place.entry_index);
+    // The entry shown: the selected one, also while playing.
+    let entry_index: usize = session.selection.entry;
     let total_height: f32 = CHORD_ROW_UNITS * unit + lane_heights.iter().sum::<f32>();
-    let bar_area: ScreenRect = rect(bar_left, row_top, bar_width - 0.2 * unit, total_height);
-    if session.selection.contains_bar(entry_index, bar_index) {
-        canvas.fill(bar_area, colors::selection_fill());
-    }
+    // The selected block is shaded on its own lanes only, so the screen
+    // shows exactly what the interval keys move.
+    let bar_selected: bool = session.selection.contains_bar(entry_index, bar_index);
     canvas.line(
         (bar_left, row_top),
         (bar_left, row_top + total_height),
@@ -346,6 +400,12 @@ fn draw_bar(
             .get(track_index)
             .copied()
             .unwrap_or(LANE_UNITS * unit);
+        if bar_selected && session.selection.tracks().contains(&track_index) {
+            canvas.fill(
+                rect(bar_left, lane_top, bar_width - 0.2 * unit, height),
+                colors::selection_fill(),
+            );
+        }
         let split: bool = uncoupled.get(track_index).copied().unwrap_or(false);
         let mut gate_top: f32 = lane_top;
         if split {
@@ -365,7 +425,10 @@ fn draw_bar(
         )?;
         lane_top += height;
     }
+    // The playhead, when the entry shown is the one playing. A section
+    // shown as composed is no entry of the composition, so it has none.
     if let Some(place) = place
+        && session.composed_section().is_none()
         && place.entry_index == entry_index
         && place.bar_index == bar_index
     {
@@ -494,7 +557,20 @@ fn draw_element(
         AccentLevel::Marcato => ">>",
         AccentLevel::Normal | AccentLevel::Softer | AccentLevel::StillSofter => "",
     };
-    let label: String = format!("{accent}{}", element.label);
+    // The octave offsets: a chord's own shift, which goes at most one
+    // octave either way (so Alt+↑ or ↓ stops there), and the octave sign
+    // in force over notes.
+    let chord_shift: &str = match element.chord_shift_octaves {
+        1 => "  +P8",
+        -1 => "  -P8",
+        _ => "",
+    };
+    let octave_sign: &str = match element.octave_shift_octaves {
+        1 => "  8va",
+        -1 => "  8vb",
+        _ => "",
+    };
+    let label: String = format!("{accent}{}{chord_shift}{octave_sign}", element.label);
     let color: [f32; 4] = if element.from_source {
         colors::done()
     } else {

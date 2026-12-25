@@ -60,9 +60,12 @@ pub fn draw(
             count_as_f32(rows) * cell_height + ENTRY_GAP_UNITS * unit
         })
         .collect();
-    // Scroll so the entry playing, else the selected entry, sits in the
-    // upper part of the view: during play the view follows the music.
-    let shown_entry: usize = place.map_or(session.selection.entry, |place| place.entry_index);
+    // Scroll so the selected entry sits in the upper part of the view; with
+    // Follow on, the entry playing, so the view follows the music.
+    let shown_entry: usize = match place {
+        Some(place) if session.follow() => place.entry_index,
+        _ => session.selection.entry,
+    };
     let selected_top: f32 = heights[..shown_entry.min(heights.len())].iter().sum();
     let view_height: f32 = area.bottom_y_pixels - area.top_y_pixels;
     let total_height: f32 = heights.iter().sum();

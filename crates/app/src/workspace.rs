@@ -52,6 +52,9 @@ pub struct Workspace {
     /// Ticks from the song's start to where the last play started; `None`
     /// before the first play.
     play_start_ticks: Option<u64>,
+    /// The play now going is the loop marked with L, so a change to the
+    /// loop starts it again.
+    playing_loop: bool,
     /// When each position of the song now playing falls: an edit that
     /// keeps it is handed to the player at once (`play_edit_live`).
     playing_time_map: Option<TimeMap>,
@@ -113,6 +116,7 @@ impl Workspace {
             studio_dirty: false,
             player,
             play_start_ticks: None,
+            playing_loop: false,
             playing_time_map: None,
             output_status,
             last_file_check: Instant::now(),
@@ -409,7 +413,7 @@ impl Workspace {
         if self.playing_song_text() != song_before {
             self.play_edit_live();
         }
-        // M in F3 while the song plays mutes or unmutes the track at once.
+        // M in F2 or F3 while the song plays mutes or unmutes at once.
         if command == Command::ToggleLineMute
             && let Some(player) = &self.player
             && player.playing()
@@ -475,6 +479,15 @@ impl Workspace {
 
     /// Between frames: the sending thread's problems, and the song file.
     pub fn housekeeping(&mut self) {
+        // Follow on: the selected entry moves with the entry playing.
+        if self.session.follow()
+            && let Some(player) = &self.player
+            && player.playing()
+            && let Some(position_ticks) = player.position_ticks()
+            && let Some(place) = self.session.composition().place_at(position_ticks)
+        {
+            self.session.follow_playing_entry(place.entry_index);
+        }
         if let Some(player) = &self.player
             && let Some(problem) = player.next_problem()
         {
@@ -513,10 +526,44 @@ impl Workspace {
         }
     }
 
-    // One play's steps, read in order: refuse or stop, choose the stretch,
-    // plan, send, and keep where the play started.
-    #[allow(clippy::too_many_lines)]
-    pub fn play_or_stop(&mut self, from_start: bool, looping: bool) {
+    /// L: the selected entries added to the loop or removed from it. A loop
+    /// that plays starts again on the loop as changed; once the loop is
+    /// gone, it stops.
+    pub fn toggle_loop(&mut self) {
+        let before: Option<std::ops::RangeInclusive<usize>> = self.session.loop_entries();
+        self.session.handle(Command::ToggleLoopEntries);
+        let after: Option<std::ops::RangeInclusive<usize>> = self.session.loop_entries();
+        let loop_playing: bool =
+            self.playing_loop && self.player.as_ref().is_some_and(Player::playing);
+        if after == before || !loop_playing {
+            return;
+        }
+        if after.is_some() {
+            // A new play request replaces the one going.
+            self.start_play(false);
+        } else if let Some(player) = &self.player
+            && let Err(problem) = player.stop()
+        {
+            self.session.say(MessageKind::Problem, problem);
+        }
+    }
+
+    /// Shift+L: the whole loop removed; a loop that plays stops.
+    pub fn clear_loop(&mut self) {
+        let loop_playing: bool =
+            self.playing_loop && self.player.as_ref().is_some_and(Player::playing);
+        self.session.handle(Command::ClearLoop);
+        if loop_playing
+            && let Some(player) = &self.player
+            && let Err(problem) = player.stop()
+        {
+            self.session.say(MessageKind::Problem, problem);
+        }
+    }
+
+    /// Space (or Shift+Space, `from_start`): stops a play that goes on,
+    /// else starts one.
+    pub fn play_or_stop(&mut self, from_start: bool) {
         let Some(player) = &self.player else {
             self.session.say(
                 MessageKind::Problem,
@@ -532,6 +579,17 @@ impl Workspace {
             }
             return;
         }
+        self.start_play(from_start);
+    }
+
+    // One play's steps, read in order: refuse, choose the stretch, plan,
+    // send, and keep where the play started. A play that goes on is
+    // replaced by this one.
+    #[allow(clippy::too_many_lines)]
+    fn start_play(&mut self, from_start: bool) {
+        let Some(player) = &self.player else {
+            return;
+        };
         // A section whose lines' repeat signs differ is settled in F3
         // before the song plays.
         if let Some(refusal) = self.session.play_refusal() {
@@ -541,21 +599,38 @@ impl Workspace {
         let Some(studio) = &self.studio else {
             return;
         };
-        // A section shown as composed plays from the first entry that plays
-        // it; with none, the musician is told to add one.
-        let entry_index: usize = match self.session.entry_to_play(from_start) {
-            Ok(entry_index) => entry_index,
-            Err(problem) => {
-                self.session
-                    .say(MessageKind::Problem, format!("{problem}."));
-                return;
-            }
+        // A loop marked with L plays round and round, whichever entry the
+        // editors show; else the selected entry plays on.
+        let loop_entries: Option<std::ops::RangeInclusive<usize>> = if from_start {
+            None
+        } else {
+            self.session.loop_entries()
+        };
+        let looping: bool = loop_entries.is_some();
+        let (first_index, last_index): (usize, usize) = match loop_entries {
+            Some(entries) => (*entries.start(), *entries.end()),
+            // A section shown as composed plays from the first entry that
+            // plays it; with none, the musician is told to add one.
+            None => match self.session.entry_to_play(from_start) {
+                Ok(entry_index) => (entry_index, entry_index),
+                Err(problem) => {
+                    self.session
+                        .say(MessageKind::Problem, format!("{problem}."));
+                    return;
+                }
+            },
         };
         let timeline = self.session.composition();
-        let Some(entry) = timeline.entries.get(entry_index) else {
+        let (Some(entry), Some(last)) = (
+            timeline.entries.get(first_index),
+            timeline.entries.get(last_index),
+        ) else {
             return;
         };
-        if entry.muted && !from_start {
+        let all_muted: bool = timeline.entries[first_index..=last_index]
+            .iter()
+            .all(|entry: &EntryView| entry.muted);
+        if all_muted && !from_start {
             self.session.say(
                 MessageKind::Problem,
                 String::from(
@@ -569,13 +644,18 @@ impl Workspace {
         } else if looping {
             (
                 entry.start_ticks,
-                Some(entry.start_ticks + entry.length_ticks()),
+                Some(last.start_ticks + last.length_ticks()),
             )
         } else {
             (entry.start_ticks, None)
         };
-        let what: String =
-            describe_play(entry, from_start, looping, self.session.preview().is_some());
+        let what: String = describe_play(
+            entry,
+            (last_index > first_index).then_some(last),
+            from_start,
+            looping,
+            self.session.preview().is_some(),
+        );
         // What this window asked the sender to play, in the terminal, so a
         // play that sounds wrong can be told from one asked for wrongly.
         println!(
@@ -616,6 +696,7 @@ impl Workspace {
         match request.and_then(|request| player.play(request).map_err(CannotPlay::said)) {
             Ok(()) => {
                 self.play_start_ticks = Some(start_ticks);
+                self.playing_loop = looping;
                 self.playing_time_map = time_map;
                 self.session.say(MessageKind::Done, what);
             }
@@ -751,10 +832,21 @@ fn scheduled_song(song: &Song, studio: &StudioConfiguration) -> Result<Scheduled
 }
 
 /// What the message line says when playing starts.
-fn describe_play(entry: &EntryView, from_start: bool, looping: bool, preview: bool) -> String {
+fn describe_play(
+    entry: &EntryView,
+    range_last: Option<&EntryView>,
+    from_start: bool,
+    looping: bool,
+    preview: bool,
+) -> String {
     let what: &str = if preview { "the preview" } else { "the song" };
     if from_start {
         format!("Playing {what} from the start. Space stops.")
+    } else if looping && let Some(last) = range_last {
+        format!(
+            "Looping \"{}\" to \"{}\" in {what}. Space stops.",
+            entry.section_name, last.section_name
+        )
     } else if looping {
         format!("Looping \"{}\" in {what}. Space stops.", entry.section_name)
     } else {

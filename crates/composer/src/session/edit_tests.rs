@@ -1070,3 +1070,26 @@ fn k_chooses_the_sections_key_in_the_grid_and_moves_its_notes() {
     let text: &str = session.document().text();
     assert!(!text.contains("| C2:q G2:q E2:q G2:q | C2:w |"), "{text}");
 }
+
+#[test]
+fn a_note_after_loco_at_a_barline_keeps_its_octave_annotation() {
+    // The Melody line is | +8va C5:h E5:q r:q loco | +8va A3:q ... |: the
+    // loco ends bar 1, so the +8va that starts bar 2 is what puts its first
+    // note an octave up. Moving that note keeps the +8va.
+    const MELODY: usize = 1;
+    let text: &str = include_str!("../../../../songs_canonical/composer/octave_after_loco.song");
+    let document: SongDocument =
+        SongDocument::new("octave_after_loco.song", text.to_string()).unwrap();
+    let libraries: Libraries =
+        Libraries::read("p.library", PROGRESSIONS, "r.library", RHYTHMS).unwrap();
+    let mut session: Session = Session::new(document, libraries);
+    session.handle(Command::SetMode(Mode::SectionEditor));
+    // The A3 is the line's fourth element (index 3).
+    select(&mut session, 0, 1, MELODY, 3);
+    session.handle(Command::Move(Step::Diatonic(1)));
+    expect_done(&session);
+    expect_text(&session, "| +8va B3:q C4:q C3:q r:q loco |");
+    session.handle(Command::Move(Step::Octave(1)));
+    expect_done(&session);
+    expect_text(&session, "| +8va B4:q C4:q C3:q r:q loco |");
+}

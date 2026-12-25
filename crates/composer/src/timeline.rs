@@ -71,6 +71,10 @@ pub struct ElementView {
     /// An octave sign (`+8va`, `-8va`, `loco`) is composed just before the
     /// element, so the staff draws it there, even where it changes nothing.
     pub octave_sign_written: bool,
+    /// A chord's own octave shift, written in its brackets: 1 for `[+P8]`,
+    /// -1 for `[-P8]`, at most one octave either way. 0 for notes, and for
+    /// a chord where the clef places it.
+    pub chord_shift_octaves: i8,
     /// What it plays in words: a chord symbol or the note names.
     pub label: String,
     /// The written value, when it has one; inside a triplet, the value
@@ -1036,6 +1040,9 @@ fn element_view(
         pitches,
         octave_shift_octaves: shift,
         octave_sign_written: line_element.octave_sign_written(),
+        chord_shift_octaves: chord_shift_octaves(
+            contents.map(|(contents, _): (&ElementContents, &Speller)| contents),
+        ),
         label,
         value: plain.or(triplet_value),
         triplet: triplet_value.is_some(),
@@ -1044,6 +1051,14 @@ fn element_view(
         line_element_index,
         over: false,
         non_diatonic: Vec::new(),
+    }
+}
+
+/// A chord's own octave shift (`[+P8]` 1, `[-P8]` -1); 0 for anything else.
+fn chord_shift_octaves(contents: Option<&ElementContents>) -> i8 {
+    match contents {
+        Some(ElementContents::Chord(voiced)) => voiced.octave_shift_octaves(),
+        _ => 0,
     }
 }
 
@@ -1125,6 +1140,10 @@ pub fn work_views(
                         // A work copy keeps only the octave in force; its
                         // signs are drawn where the octave changes.
                         octave_sign_written: false,
+                        chord_shift_octaves: match &written.sound {
+                            WrittenSound::Plays(contents) => chord_shift_octaves(Some(contents)),
+                            WrittenSound::Rest | WrittenSound::FromSource => 0,
+                        },
                         label,
                         value: NoteValue::from_ticks(written.length_ticks),
                         triplet: false,
@@ -1179,6 +1198,36 @@ mod tests {
     const DEMO: &str = include_str!("../../../songs_canonical/composer/composer_demo.song");
     const TEMPO_MARKS: &str =
         include_str!("../../../songs_canonical/timeline/tempo_mark_views.song");
+
+    #[test]
+    fn a_chords_own_octave_shift_is_in_its_view() {
+        const SHIFTS: &str =
+            include_str!("../../../songs_canonical/timeline/chord_shift_views.song");
+        let song: Song = read_song("chord_shift_views.song", SHIFTS).unwrap();
+        let timeline: Timeline = Timeline::build(&song, &SongSource::read(SHIFTS), SHIFTS);
+        let entry: &EntryView = &timeline.entries[0];
+        let first = |bar: usize, track: usize| -> &ElementView {
+            &entry.bars[bar].tracks[track].elements[0]
+        };
+        // Keys: I, V[+P8], IV[-P8].
+        assert_eq!(
+            (0..3)
+                .map(|bar| first(bar, 0).chord_shift_octaves)
+                .collect::<Vec<i8>>(),
+            vec![0, 1, -1]
+        );
+        // Melody: +8va in bars 1 and 2, loco in bar 3; notes have no chord
+        // shift.
+        assert_eq!(
+            (0..3)
+                .map(|bar| (
+                    first(bar, 1).octave_shift_octaves,
+                    first(bar, 1).chord_shift_octaves
+                ))
+                .collect::<Vec<(i8, i8)>>(),
+            vec![(1, 0), (1, 0), (0, 0)]
+        );
+    }
 
     #[test]
     fn each_tracks_cue_lines_are_in_its_bars_with_their_symbols() {

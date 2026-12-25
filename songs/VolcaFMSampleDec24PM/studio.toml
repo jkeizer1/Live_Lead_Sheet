@@ -1,0 +1,97 @@
+# A configuration to start from: the ports present when it was made, no clock, no routes.
+# Edit each id to a short name of your own; delete the entries you don't need.
+# Message types for routes: python3 -m midi_router --list-messages
+# Check the file:           python3 -m midi_router --check <this file>
+
+[configuration]
+name = "new configuration"
+
+# --- Ports ---------------------------------------------------------------------
+# direction: "send" = the device sends to the router; "receive" = the router sends to it.
+
+[[port]]   # currently 28:1, USB location 3-4.4.1 on a hub
+id = "midi-8x8-midi-2-rcv"
+client = "MIDI 8x8"
+port = "MIDI 8x8 MIDI 2"
+direction = "receive"
+
+[[port]]
+id = "midi-8x8-midi-1-rcv"
+client = "MIDI 8x8"
+port = "MIDI 8x8 MIDI 1"
+direction = "receive"
+
+[[port]]
+id = "fh-2-rcv"
+client = "FH-2"
+port = "FH-2 MIDI 1"
+direction = "receive"
+
+[[port]]
+id = "lcxl3-1-midi-in-rcv"
+client = "LCXL3 1"
+port = "LCXL3 1 MIDI In"
+direction = "receive"
+
+[[port]]   # currently 128:0
+id = "lead-sheet-volcafm-voice"
+client = "Lead Sheet"
+port = "VolcaFM_Voice1"
+direction = "send"
+
+[[port]]
+id = "lead-sheet-volcasample"
+client = "Lead Sheet"
+port = "VolcaSample"
+direction = "send"
+
+[[port]]
+id = "midi-8x8-midi-1"
+client = "MIDI 8x8"
+port = "MIDI 8x8 MIDI 1"
+direction = "send"
+
+[[port]]
+id = "fh-2"
+client = "FH-2"
+port = "FH-2 MIDI 1"
+direction = "send"
+
+[[port]]
+id = "lcxl3-1-midi-in-out"
+client = "LCXL3 1"
+port = "LCXL3 1 MIDI In"
+direction = "send"
+
+# --- Clock ---------------------------------------------------------------------
+# One clock master: master = "<sender id>". Only routes from it may pass clock and transport.
+
+[clock]
+master = "none"
+
+# --- Routes --------------------------------------------------------------------
+# None yet. A route looks like this:
+#
+# [[route]]
+# from = "midi-through"
+# to = "midi-8x8-midi-1-rcv"
+# channels = "all"
+# messages = ["note"]
+
+[[route]]
+from = "lead-sheet-volcafm-voice"
+to = "midi-8x8-midi-2-rcv"
+channels = [1]
+messages = ["note", "control-change"]
+
+[[route]]
+from = "lead-sheet-volcasample"
+to = "midi-8x8-midi-1-rcv"
+channels = [1]
+messages = ["note", "control-change"]
+
+[[route]]
+from = "lcxl3-1-midi-in-out"
+to = "fh-2-rcv"
+channels = [1]
+messages = ["control-change"]

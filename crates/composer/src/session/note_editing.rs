@@ -21,7 +21,7 @@ use crate::session::MessageKind;
 use crate::session_music::{Target, spelling_for};
 use crate::timeline::{EntryView, cue_work_views, work_views};
 use crate::work_music::{move_notes, move_to_chord_tones, toggle_rests, work_line_of, write_work};
-use vocabulary::song::{LineRole, Section, Track};
+use vocabulary::song::{LineRole, Section, Song, Track};
 
 pub(super) use super::bar_editing::Clip;
 pub(super) use super::text_entry::TextEntry;
@@ -617,15 +617,26 @@ impl Session {
     /// The section as entry `entry` of the shown timeline plays it; the
     /// section as composed, while one is shown.
     pub(super) fn section_of_entry(&self, entry: usize) -> Option<&Section> {
+        self.section_of_entry_in(self.document.song(), entry)
+    }
+
+    /// The same section in `song`, a song read from an edited text whose
+    /// composition is still the shown timeline's (F2 moves several lines
+    /// one after another, reading the text again between them).
+    pub(super) fn section_of_entry_in<'song>(
+        &self,
+        song: &'song Song,
+        entry: usize,
+    ) -> Option<&'song Section> {
         if let Some(name) = self.composed_section() {
-            return self.document.song().composed_section(name);
+            return song.composed_section(name);
         }
         let view: &EntryView = self.timeline.entries.get(entry)?;
         let playing_before: usize = self.timeline.entries[..entry]
             .iter()
             .filter(|entry: &&EntryView| !entry.muted)
             .count();
-        let sections: &[Section] = self.document.song().sections();
+        let sections: &'song [Section] = song.sections();
         if view.muted {
             sections
                 .iter()

@@ -1,4 +1,30 @@
 # Live Lead Sheet — Editor Keys
+Revision 83 — 25 Dec 2026 (F turns Follow on or off; the key a fifth moves from F to G in F2 to F5)
+
+Revision 82 — 25 Dec 2026 (Shift+L removes the whole loop)
+
+Revision 81 — 25 Dec 2026 (L adds the selected entries to the loop or removes them; the loop outlined on the form strip; Space plays it)
+
+Revision 80 — 25 Dec 2026 (several entries selected with Shift+click on the form strip, or Shift+PageUp or Shift+PageDown; L loops them all)
+
+Revision 79 — 25 Dec 2026 (F2: M mutes or unmutes the selected lines' tracks)
+
+Revision 78 — 25 Dec 2026 (F4, F5: Ctrl+← or → no longer steps the entries; F2: a chord's octave shift shown in its cell)
+
+Revision 77 — 25 Dec 2026 (F2: Ctrl+← or → no longer steps the entries; PageUp or PageDown only)
+
+Revision 76 — 25 Dec 2026 (PageUp or PageDown: the previous or next entry, in every mode; F2: Ctrl+Shift with any arrow widens or narrows the block)
+
+Revision 75 — 25 Dec 2026 (F2, F4, F5: Shift+← widens the bars to the left too; F2: ← → go round the section)
+
+Revision 74 — 25 Dec 2026 (F2: Ctrl+R restores the song as it was when F2 was opened; Ctrl+Shift+↑ widens the block upward)
+
+Revision 73 — 25 Dec 2026 (F2: a block of lines and bars selected, and the interval keys move it; K and F the key; `[ ]`, T, C, N, `"`, Enter, Shift+Delete and the library removed)
+
+Revision 72 — 25 Dec 2026 (F2: O turns Section Only on or off; `"` copies the selected entry, listed)
+
+Revision 71 — 25 Dec 2026 (F2: the key keys move the key the entry plays; Alt+↑ or Alt+↓ moves the selected bars of the line an octave)
+
 Revision 70 — 24 Dec 2026 (F3: ~ is refused when the next note plays another chord or note)
 
 Revision 69 — 23 Dec 2026 (F3: notes copied onto a cue line give it their rhythm, as cues)
@@ -113,14 +139,17 @@ Revision 22 — 7 Dec 2026 (a new key in the section settings form (S) moves the
 | Song and studio settings | F6 | Opens the settings dialog |
 | Menu | F10 | Opens the menu |
 | The program's messages | Ctrl+? (Ctrl and the / key, Shift or not) | Opens the message list from anywhere, over any screen or dialog: the last 10 messages the program said, newest first, each with its time (UTC), where the program was when it was said (screen, song, section, bars and track selected) and any hints of the cause. ↑ or ↓ choose; the chosen one is shown in full under the list. Enter, C or a click on a row copies that message with its context; A copies them all; Esc or Ctrl+? closes |
-| Previous or next section | Ctrl+← or Ctrl+→; in F3, S then ← or → | Between the composition's entries. In the composed view: the previous or next section of F1's sections list, still as composed. In F3, Ctrl+← or → step bars |
-| Play from the selected entry; stop | Space | From the composed view: goes to the first entry that plays the section and plays it; with none, says "Add the section to an entry to play." Refused while a section's lines' repeat signs differ (Esc in F3 settles it). |
+| Previous or next section | PageUp or PageDown, in every mode; also Ctrl+← or Ctrl+→ in F1, and S then ← or → in F3 | Between the composition's entries. In the composed view: the previous or next section of F1's sections list, still as composed. In F3, Ctrl+← or → step bars |
+| Play from the selected entry; stop | Space | With a loop marked (L), plays the loop round and round instead. From the composed view: goes to the first entry that plays the section and plays it; with none, says "Add the section to an entry to play." Refused while a section's lines' repeat signs differ (Esc in F3 settles it). |
 | Play from the start | Shift+Space | |
-| Loop the selected entry | L | |
+| Follow on or off | F | On: a FOLLOW badge; while playing, the editors move with the entry playing, and the staff turns its pages. Off: they stay on the selected entry. Off when the song opens |
+| Remove the whole loop | Shift+L | Whatever is selected; a loop that plays stops |
+| Add the selected entries to the loop, or remove them | L | The loop is outlined on the form strip and labelled LOOP. Removes when every selected entry is in it, from its first or last entry only. With a loop, Space plays it round and round |
+| Select several entries | Click an entry on the form strip, then Shift+click another; or Shift+PageUp or Shift+PageDown | The entries between are shaded; the editors show the entry clicked. A plain click, PageUp or PageDown, or Esc goes back to one entry; the loop stays |
 | Switch between the music and the library | Tab | |
 | Drop a preview, or go back to one selected bar or note | Esc | |
 | More or fewer bars across the staff | Ctrl+− or Ctrl+= | |
-| Delete the selected object | Shift+Delete | F1: the entry, the change line, or the section on a sections list row, with every entry that plays it. F2, F4, F5: the entry's section, in F1. F3: the line. F6: the track or studio row. Repair view: the line. A section, track, studio row or F3 line is asked about first |
+| Delete the selected object | Shift+Delete | F1: the entry, the change line, or the section on a sections list row, with every entry that plays it. F4, F5: the entry's section, in F1. F3: the line. F6: the track or studio row. Repair view: the line. A section, track, studio row or F3 line is asked about first |
 | Undo or redo | Ctrl+Z; Ctrl+Y or Ctrl+Shift+Z | |
 | Save or save as | Ctrl+S or Ctrl+Shift+S | Save as: the song takes the new file's name as its title |
 | Open a song or new song | Ctrl+O or Ctrl+N | |
@@ -299,16 +328,21 @@ Either may be left empty, not both. Nothing is written until Accept.
 
 | Task | Keys | Result |
 |---|---|---|
-| Select a line | ↑ ↓ | |
-| Select a bar | ← → | |
-| Widen or narrow the selected bars | Shift+← or Shift+→ | |
-| Section key a semitone up or down, notes with it | Shift+↑ or Shift+↓, or K or Shift+K | |
-| Section key a fifth up or down, notes with it | Ctrl+↑ or Ctrl+↓, or F or Shift+F | |
-| Tempo up or down 5 beats/min | T or Shift+T | |
-| A line coupled or sampled | C, then C again | The first press asks |
-| Apply the library row to the selected bars | Enter | See "Library" |
-| New section from the progression under the library cursor | N | |
-| One play fewer or more of the selected entry | [ or ] | In the composed view no entry is selected: it says so, and that B + or B − change the repeat signs' plays |
+| Select a line or a bar | ↑ ↓ or ← → | One bar of one line. ← → go round the section |
+| Widen or narrow over bars | Ctrl+Shift+← or Ctrl+Shift+→, or Shift+← or Shift+→ | Either side of the bar it started from |
+| Widen or narrow over lines | Ctrl+Shift+↑ or Ctrl+Shift+↓ | Either side of the line it started from |
+| Select the whole row | Alt+Home | The line across every bar |
+| Select the whole column | Alt+End | The selected bars on every line |
+| Back to one bar of one line | Esc | |
+| Up or down a semitone | Shift+↑ or Shift+↓ | The notes and chords in the selection |
+| Up or down a scale step | Ctrl+↑ or Ctrl+↓ | The same |
+| Up or down an octave | Alt+↑ or Alt+↓ | The same; a chord writes its octave shift, at most +P8 or -P8, shown in its cell |
+| Key a semitone up or down | K or Shift+K | Moves the key the entry plays: its own key or a key line's becomes the entry's own key; its section's key, or a section as composed, moves the section's key and notes. In Section Only, always the section's key and notes |
+| Key a fifth up or down | G or Shift+G | As above |
+| Section Only on or off | O | On: a bright SECTION ONLY badge; the key keys move only the section. Off when the song opens |
+| Restore | Ctrl+R | The song as it was when F2 was opened; Ctrl+Z takes the restore back |
+| Mute the selected lines' tracks, or unmute them | M | As in F3. Unmutes only when every one is muted. `muted` shows on the lane's label |
+| Library | Tab | Says the libraries are in F3, F4 and F5 |
 
 ## F3 Section Editor
 
@@ -372,7 +406,7 @@ Either may be left empty, not both. Nothing is written until Accept.
 | Mute the selected line, or unmute it | M | For playback only, the whole song; at once, also while playing. `muted` shows under its name |
 | The selected bars of a mono voice play the lead's chord roots | B R | |
 | Section key | K | F1's key grid, on the section's key: ← → a fifth, ↑ ↓ major or minor; Enter or a click writes it, the notes and chord numerals moving with it; Esc drops it. F3 comes back when it closes |
-| Section key a fifth up | F | Shift: down |
+| Section key a fifth up | G | Shift: down |
 | Section tempo | T | The section tempo dialog, below |
 | Section settings form | S E | Opens F1's form; F3 comes back when it closes |
 | Previous or next section | S ← or S → | As Ctrl+← or → in the other modes; may be pressed again (S → →) |
@@ -575,7 +609,7 @@ Accept replaces it.
 |---|---|---|
 | Select an entry | ↑ ↓ | |
 | Select a bar | ← → | |
-| Widen or narrow the selected bars | Shift+← or Shift+→ | |
+| Widen or narrow the selected bars | Shift+← or Shift+→ | Either side of the bar it started from |
 | The lead's chords a semitone up or down | Shift+↑ or Shift+↓ | |
 | The lead's chords a degree up or down | Ctrl+↑ or Ctrl+↓ | |
 | The lead's chords an octave up or down | Alt+↑ or Alt+↓ | |
@@ -587,7 +621,7 @@ Accept replaces it.
 |---|---|---|
 | Select a track | ↑ ↓ | |
 | Select a bar | ← → | |
-| Widen or narrow the selected bars | Shift+← or Shift+→ | |
+| Widen or narrow the selected bars | Shift+← or Shift+→ | Either side of the bar it started from |
 | The track's harmony a semitone up or down | Shift+↑ or Shift+↓ | |
 | The track's harmony a scale step or degree up or down | Ctrl+↑ or Ctrl+↓ | |
 | The track's harmony an octave up or down | Alt+↑ or Alt+↓ | |

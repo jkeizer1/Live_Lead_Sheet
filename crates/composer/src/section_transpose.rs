@@ -16,7 +16,9 @@ use vocabulary::mode_change::chord_in_mode;
 use vocabulary::numeral_standard::NumeralStandard;
 use vocabulary::pitch::Pitch;
 use vocabulary::roman_chord::VoicedChord;
-use vocabulary::song::{Clef, ElementContents, Song, Track, TrackKind, TrackNotes, VoiceKind};
+use vocabulary::song::{
+    Clef, ElementContents, LineRole, Song, Track, TrackKind, TrackNotes, VoiceKind,
+};
 use vocabulary::transposition::Transposition;
 
 use crate::arrange_editor::key_from_words;
@@ -40,9 +42,9 @@ struct KeyMove {
 }
 
 /// `text` with section `section_name`'s own key set to `new_key`, its
-/// written notes moved with it by the nearest interval up or down. Every
-/// editor that changes a section's key changes it this way, so the melody
-/// and the numerals never part.
+/// written notes moved with it, up or down as `register_keeping_semitones`
+/// chooses. Every editor that changes a section's key changes it this way,
+/// so the melody and the numerals never part.
 ///
 /// # Errors
 ///
@@ -63,11 +65,90 @@ pub fn set_section_key_moving_notes(
         .as_deref()
         .and_then(key_from_words)
         .ok_or_else(|| format!("section \"{section_name}\" has no key of its own"))?;
-    let semitones: i16 = semitones_between(key, new_key);
+    let semitones: i16 = register_keeping_semitones(song, section_name, key, new_key);
     let retuned: String =
         transpose_section_notes(text, source, song, section_name, key, new_key, semitones)?;
     let retuned_source: SongSource = SongSource::read(&retuned);
     set_section_key(&retuned, &retuned_source, section_name, &key_text(new_key))
+}
+
+/// The interval a section's notes move by when its key moves from `key` to
+/// `new_key`: of the two ways to the new tonic, up or down, the one that
+/// leaves the section's notes and chords nearest the middle of their clefs'
+/// staves, summed over every note. A key moved again and again, as round
+/// the circle of fifths, so keeps the section on its staves, where always
+/// the nearer way would move it a fourth down at every fifth up. When both
+/// ways are as near, or the section has no notes, the nearer way.
+fn register_keeping_semitones(song: &Song, section_name: &str, key: Key, new_key: Key) -> i16 {
+    let nearest_semitones: i16 = semitones_between(key, new_key);
+    let up_semitones: i16 = nearest_semitones.rem_euclid(SEMITONES_PER_OCTAVE);
+    if up_semitones == 0 {
+        return 0;
+    }
+    let down_semitones: i16 = up_semitones - SEMITONES_PER_OCTAVE;
+    let Some(section) = song.composed_section(section_name) else {
+        return nearest_semitones;
+    };
+    let standard: NumeralStandard = song.numeral_standard();
+    // Each pitch the section writes, and the middle of its staff, both in
+    // semitones above C-1.
+    let mut placed: Vec<(i16, i16)> = Vec::new();
+    for line in section.lines() {
+        // A dynamics line holds levels and a cue line cues: no pitches.
+        if !matches!(
+            line.role(),
+            LineRole::VoiceLayer(_) | LineRole::SampleSource(_)
+        ) {
+            continue;
+        }
+        let Some(track) = song
+            .tracks()
+            .iter()
+            .find(|track: &&Track| track.name() == line.track_name())
+        else {
+            continue;
+        };
+        // A MIDI note track's notes do not move with the key.
+        let TrackKind::Voice {
+            notes: TrackNotes::Pitched,
+            clef,
+            ..
+        } = track.kind()
+        else {
+            continue;
+        };
+        let middle_semitones: i16 = clef.middle_of_staff().semitones_above_c_minus_1();
+        for element in line.elements() {
+            let pitches: Vec<Pitch> = match element.contents() {
+                Some(
+                    ElementContents::Notes(notes) | ElementContents::ChordWithNotes { notes, .. },
+                ) => notes.clone(),
+                Some(ElementContents::Chord(voiced)) => placed_chord(*voiced, key, standard, *clef),
+                _ => continue,
+            };
+            placed.extend(
+                pitches
+                    .iter()
+                    .map(|pitch: &Pitch| (pitch.semitones_above_c_minus_1(), middle_semitones)),
+            );
+        }
+    }
+    // Semitones from the middle of the staff, summed over every pitch.
+    let distance_semitones = |moved_semitones: i16| -> i64 {
+        placed
+            .iter()
+            .map(|(pitch_semitones, middle_semitones): &(i16, i16)| {
+                i64::from((pitch_semitones + moved_semitones - middle_semitones).abs())
+            })
+            .sum()
+    };
+    let up_distance_semitones: i64 = distance_semitones(up_semitones);
+    let down_distance_semitones: i64 = distance_semitones(down_semitones);
+    match up_distance_semitones.cmp(&down_distance_semitones) {
+        std::cmp::Ordering::Less => up_semitones,
+        std::cmp::Ordering::Greater => down_semitones,
+        std::cmp::Ordering::Equal => nearest_semitones,
+    }
 }
 
 /// `text` with the written notes of section `section_name` moved from
@@ -331,15 +412,19 @@ mod tests {
         let text: String =
             set_section_key_moving_notes(SONG, &source, &song, "Verse", a_minor).unwrap();
         assert!(text.contains("section \"Verse\"  key A minor"), "{text}");
-        // Down a minor third to A, each note on its step of A natural minor.
+        // The bass and the chords sit below the middles of their staves, so
+        // the notes go up a major sixth to A, not down a minor third: that
+        // way leaves them nearer the middles. Each note is on its step of A
+        // natural minor.
         assert!(
-            text.contains("line \"Bass\"  | A1:h E2:h | B1:w |"),
+            text.contains("line \"Bass\"  | A2:h E3:h | B2:w |"),
             "{text}"
         );
         // Each chord is A minor's chord on its degree. i moves from C4 to
-        // A3: the clef would put A at A4, so it takes -P8.
+        // A4, where the clef puts it. v moves from G4 to E5: the clef would
+        // put E at E4, so it takes +P8; so does iiø7.
         assert!(
-            text.contains("line \"Keys\"  | i[-P8]:h v:h | iiø7[1stInversion]:w |"),
+            text.contains("line \"Keys\"  | i:h v[+P8]:h | iiø7[1stInversion +P8]:w |"),
             "{text}"
         );
         assert!(

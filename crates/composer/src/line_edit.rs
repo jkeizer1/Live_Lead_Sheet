@@ -404,6 +404,58 @@ fn annotations_after(bars: &str, token: &Range<usize>) -> usize {
     }
 }
 
+/// The octave in force at byte `position` of part `part_index`, where
+/// element `index` is written: the element before's octave, changed by any
+/// octave annotation written between that element and `position`. A `loco`
+/// that ends the bar before is such an annotation: it sits after the
+/// element before, on the other side of the barline from `position`. With
+/// no element before, the clef's octave.
+fn octave_in_force_before(
+    original: &Original<'_>,
+    index: usize,
+    part_index: usize,
+    position: usize,
+) -> i8 {
+    let Some(previous) = index.checked_sub(1) else {
+        return 0;
+    };
+    let mut octaves: i8 = original.elements[previous].octave_shift_octaves;
+    let previous_place: &ElementPlace = original.place(previous);
+    let parts: &[PartInText] = &original.in_text.parts;
+    let from: usize = previous_place.span.token.end;
+    // The text between the element before and `position`, which may run
+    // over the end of one text line of the line and into the next.
+    let between: Vec<&str> = if previous_place.part_index == part_index {
+        vec![parts[part_index].bars.get(from..position).unwrap_or("")]
+    } else {
+        let mut texts: Vec<&str> = vec![
+            parts[previous_place.part_index]
+                .bars
+                .get(from..)
+                .unwrap_or(""),
+        ];
+        for part in parts
+            .get(previous_place.part_index + 1..part_index)
+            .unwrap_or(&[])
+        {
+            texts.push(&part.bars);
+        }
+        texts.push(parts[part_index].bars.get(..position).unwrap_or(""));
+        texts
+    };
+    for word in between.iter().flat_map(|text: &&str| {
+        text.split(|character: char| character.is_whitespace() || character == '|')
+    }) {
+        octaves = match word {
+            "+8va" => 1,
+            "-8va" => -1,
+            "loco" => 0,
+            _ => octaves,
+        };
+    }
+    octaves
+}
+
 /// Whether an octave annotation is written right after `token` in `bars`.
 fn annotation_after(bars: &str, token: &Range<usize>) -> bool {
     annotations_after(bars, token) > token.end
@@ -862,12 +914,8 @@ fn single_element_edit(
         token.range.end
     };
     let range: Range<usize> = annotations_before(bars, &token.range)..range_end;
-    // The octave in force before the annotations taken in: the element
-    // before's, or the clef's at the line's start.
-    let before_octaves: i8 = index
-        .checked_sub(1)
-        .and_then(|previous| original.elements.get(previous))
-        .map_or(0, |previous| previous.octave_shift_octaves);
+    // The octave in force before the annotations taken in.
+    let before_octaves: i8 = octave_in_force_before(original, index, token.part_index, range.start);
     let next_octaves: Option<i8> = original
         .elements
         .get(index + 1)
@@ -1015,14 +1063,13 @@ fn whole_bar_edit(
     let end: usize = original.bar_starts[bar_index + 1];
     let places: &LinePlaces = &original.in_text.places;
     let bar_place: &BarPlace = &places.bars[original.text_bar(bar_index)];
-    // The octave in force before the bar: the element before's, or the
-    // clef's at the line's start.
-    let before_octaves: i8 = first
-        .checked_sub(1)
-        .and_then(|previous: usize| original.elements.get(previous))
-        .map_or(0, |previous: &&WrittenElement| {
-            previous.octave_shift_octaves
-        });
+    // The octave in force where the bar's content starts.
+    let before_octaves: i8 = octave_in_force_before(
+        original,
+        first,
+        bar_place.part_index,
+        bar_place.content.start,
+    );
     let new_bar: WrittenBar = WrittenBar {
         elements: work.bars[bar_index]
             .iter()
@@ -1087,14 +1134,15 @@ fn insertion_edits(
             None => (
                 bar_part,
                 content.start,
-                // At a bar's start the octave in force is the first kept
-                // element's, or, with none kept, the new elements' own.
-                new_bar
-                    .iter()
-                    .find(|element| element.origin.is_some())
-                    .map_or(pending[0].written.octave_shift_octaves, |element| {
-                        element.written.octave_shift_octaves
-                    }),
+                // The new elements go before any annotation that starts the
+                // bar, so the octave in force is the one where the bar's
+                // content starts.
+                octave_in_force_before(
+                    original,
+                    original.bar_starts[bar_index],
+                    bar_part,
+                    content.start,
+                ),
             ),
         };
         let words: Vec<String> = new_elements_text(pending, carried, bar_index + 1, spelling)?;

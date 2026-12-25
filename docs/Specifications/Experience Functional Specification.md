@@ -1,5 +1,29 @@
 # Live Lead Sheet — Experience Functional Specification
 
+Revision 66 — 25 Dec 2026 (EFS-5.12: Follow, on or off; EFS-1.7: reading ahead while playing with Follow on)
+
+Revision 65 — 25 Dec 2026 (EFS-5.12: F2 shows the selected entry while playing)
+
+Revision 64 — 25 Dec 2026 (EFS-2.8: one key removes the whole loop)
+
+Revision 63 — 25 Dec 2026 (EFS-2.8: the loop is marked apart from the selection; L adds or removes the selected entries; Play plays the loop)
+
+Revision 62 — 25 Dec 2026 (EFS-2.8: several neighbouring entries selected on the form strip and looped together)
+
+Revision 61 — 25 Dec 2026 (EFS-5.16: F2 mutes the selected block's tracks)
+
+Revision 60 — 25 Dec 2026 (EFS-5.12: F2's cells show a chord's octave shift and the octave sign over notes)
+
+Revision 59 — 25 Dec 2026 (EFS-5.12: F2's title names the entry and where its key comes from; its bars widen to either side and its bar steps go round the section)
+
+Revision 58 — 25 Dec 2026 (EFS-5.12: F2 restores the song as it was when it was opened)
+
+Revision 57 — 25 Dec 2026 (EFS-5.12: F2 selects a block of lines and bars, and the interval keys move what it holds; F2's other keys removed)
+
+Revision 56 — 25 Dec 2026 (EFS-5.12: F2's Section Only mode)
+
+Revision 55 — 25 Dec 2026 (EFS-5.12: F2's key keys move the key the selected entry plays; a section's own key moves its notes the way that keeps them on their staves; Alt+↑ or Alt+↓ moves the selected bars an octave)
+
 Revision 54 — 24 Dec 2026 (EFS-5.15: a tie joins only the same note or chord; ~ is refused otherwise, and an edit that breaks a tie takes it off)
 
 Revision 53 — 23 Dec 2026 (EFS-5.15: a shorter note keeps its place, a rest after it; EFS-2.6: a track's notes change between pitched and MIDI notes keeping what its lines play)
@@ -163,8 +187,8 @@ order they will actually be played — repeats are written out, not shown
 as repeat signs. Section starts have a double barline and the section
 name.
 
-**EFS-1.7 Reading ahead.** While playing, the bar where the play started
-stands at the left edge. The playhead runs through every bar in view,
+**EFS-1.7 Reading ahead.** While playing with Follow on (EFS-5.12), the
+bar where the play started stands at the left edge. The playhead runs through every bar in view,
 across section starts; when it passes the last bar, the strip turns a
 whole page and the next page starts with the next bar.
 
@@ -296,7 +320,24 @@ the music's first bar starts the external sequencers, so they do not
 play the count-in and all start together on that downbeat.
 
 **EFS-2.8 Loop for practice.** Loop the current section until released,
-regardless of its written repeats. A *count-in first* control on the
+regardless of its written repeats. The loop is marked apart from the
+selection, so the musician can edit one entry while the loop plays
+others too, and hear the changes from one entry to the next. The musician
+selects one entry, or several neighbouring entries on the form strip (one,
+then the last with Shift, or widened entry by entry with a key); the
+editors show the entry clicked. One key adds the selected entries to the
+loop, or, when every one of them is in it already, removes them. The loop
+is always one run of neighbouring entries: adding an entry past a gap
+takes in the entries between, and entries are removed from the loop's
+start or end only. The loop's entries are outlined on the form strip and
+labelled as the loop, and the outline stays while other entries are
+selected. With a loop marked, Play plays it round and round, from the
+start of its first entry to the end of its last; an entry that plays 0
+times takes no time. When the loop changes while it plays, it starts
+again from its new first entry; when its last entry is removed, it stops,
+and Play plays from the selected entry again. Another key removes the
+whole loop at once, whatever is selected. Edits made while the loop plays
+are heard as any edit is (EFS-5.17). A *count-in first* control on the
 play screen (on or off, kept until changed) plays the song's count-in
 section once before the first pass; the section then loops without a
 count-in until stopped. Each Play honours the setting. If the song has
@@ -656,6 +697,48 @@ what is composed:
   exactly (in a C minor view of a C major section, B and B♭ both show as
   B♭), so there the editor refuses the edit and says to edit the section
   as composed.
+- Follow, turned on or off with one key in every view, off when the song
+  opens and never written to the song. Off, every view shows the selected
+  entry, also while the song or a loop plays, so the musician keeps the
+  edit focus while hearing the music; the playhead shows where the entry
+  shown is playing. On, while playing, the selected entry moves with the
+  entry playing, so the views follow the music (a loop included) and the
+  staff turns its pages (EFS-1.7). A badge on the view says Follow is on.
+- The section view (F2) shows the section's lines as lanes across its
+  bars, for the selected entry. Its title names the entry shown (its number among the entries,
+  and the section it plays), the key it plays in and where that key comes
+  from (the entry's, the section's or the song's), its meter, tempo and
+  bars; for a section shown as composed, the section. The musician selects
+  a block of the lanes: one bar of one line, widened bar by bar to either
+  side and line by line up or down, or a whole row (one line across every
+  bar), or a whole column (the selected bars on every line). The selected
+  block is shaded. Stepping bar by bar goes round the section, from its
+  last bar to its first and back. Each cell shows its octave offsets: a
+  chord's own shift (+P8 or -P8, the most a chord moves from where its
+  clef places it), and 8va or 8vb over notes under an octave sign.
+- In the section view, the interval keys (a semitone, a scale step, an
+  octave) move the notes and chords in the selected block, as they do in
+  the other views, and nothing outside it. On a sampled line the move goes
+  to its source.
+- The key keys of the section view move the key the selected entry
+  plays, a semitone or a fifth at a time. An entry that plays a key of its
+  own, or a key line's, gets its own key one step on from the key it plays;
+  the section's notes as composed stay, and the entry plays them
+  transposed. An entry that plays its section's own key, and a section
+  shown as composed, move the section's own key, its notes and chords
+  with it. They move the way, up or down, that leaves them nearer the
+  middles of their staves, so a key moved again and again (round the circle
+  of fifths) keeps the section on its staves.
+- The section view has a Section Only mode, off when the song opens and
+  turned on or off with one key. While it is on, the key keys always move
+  the section's own key and its notes, whatever key the selected entry
+  plays, and no entry is changed. A bright badge on the view says Section
+  Only is on.
+- Each time the section view is opened from another view, it keeps the
+  song as it is then. One key restores that song, undoing every change
+  made since the view was opened, as one edit that undo takes back. The
+  changes made in the section view stay when the musician leaves it; the
+  next opening keeps the song as it is then.
 
 **EFS-5.13 Zoom.** The musician zooms the authoring view's staff in and
 out. Zoom scales both directions together (EFS-1.12) and stops at the
@@ -812,7 +895,10 @@ song always opens with nothing muted. A muted line shows `muted` under its
 name in a colour seen at once; an unmuted line shows nothing. A mute takes
 effect at once, also while the song plays: a newly muted line's sounding
 notes end, and an unmuted line sounds again from its next note or cue.
-Leaving an entry out of the
+The section view (F2) mutes the same way: the same key mutes the tracks
+of the selected block's lines, or unmutes them when every one is muted
+already, and a muted track shows `muted` on its lane's label. Leaving an
+entry out of the
 composition is a separate thing, done with its repeat count (EFS-5.2b).
 
 **EFS-5.17 Edits heard while playing.** An edit made while the song plays

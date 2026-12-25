@@ -1,0 +1,91 @@
+# VolcaFMSampleDec24PM: a new song. Song settings (F6) manages its tracks and its studio.
+song "VolcaFMSampleDec24PM"
+chord_numeral_standard key_dependent
+
+track "Clock"
+  type clock_and_transport
+
+track "VolcaFM_Lead_Chords"
+  type poly_voice
+  notes pitched
+  clef treble
+  lead
+
+track "VolcaFM_Voice1"
+  type mono_voice
+  notes pitched
+  clef treble
+
+track "VolcaFM_Voice2"
+  type mono_voice
+  notes pitched
+  clef treble
+
+track "VolcaFM_Voice3"
+  type mono_voice
+  notes pitched
+  clef treble
+
+track "BassVoice"
+  type mono_voice
+  notes pitched
+  clef bass
+
+track "BassDrum"
+  type mono_voice
+  notes midi_note
+  clef percussion
+
+song_composition
+  key C major  meter 4/4  tempo 100 beats/min
+  "Count-In"
+  "Maj I"  repeat 2
+  "Maj I"  repeat 2  key Gb major
+  "Major IV"  repeat 2  key Eb major
+  "Major IV+8va"  key A major
+  "Major IV"  repeat 2  use_section_key_default
+  "Maj I"  key Gb major
+  "Maj I"
+song_composition_close
+
+section "Count-In"
+  meter 4/4  key C major
+  line "VolcaFM_Lead_Chords"  | r:w |
+  line "VolcaFM_Voice1"  | r:w |
+  line "VolcaFM_Voice2"  | r:w |
+  line "VolcaFM_Voice3"  | r:w |
+  line "BassVoice"  | r:w |
+  line "BassDrum"  | B4:q> B4:q B4:q B4:q |
+
+section "Maj I"
+  key G major  meter 4/4
+  line "VolcaFM_Lead_Chords"  | I:q r:q r:q r:q | r:w | r:w | r:w | r:w |
+  line "VolcaFM_Voice1"  | G5:w | r:w | r:w | r:w | r:w |
+  line "VolcaFM_Voice2"  | r:w | G5:q D5:q C5:q C4:q | D6:q G5:q A5:q G4:q | r:w | r:w |
+  line "VolcaFM_Voice3"  | r:w | r:w | B4:q D5:q D5:q G5:q | B4:q D5:q D5:e G4:e r:e G5:e | B4:q D5:e G4:e r:e F#5:e G5:q |
+  line "BassVoice"  | r:h G3:h | G3:h G3:h | G3:h G3:h | G3:h G3:h | G3:h G3:h |
+  line "BassDrum"  | B4:q B4:q B4:q B4:q | B4:q B4:q B4:q B4:q | B4:q B4:q B4:q B4:q | B4:q B4:q B4:q B4:q | B4:q B4:q B4:q B4:q |
+
+section "Major IV"
+  meter 4/4  key C major
+  line "VolcaFM_Lead_Chords"  | IV[-P8]:q r:q r:h | r:w | r:w | r:w |
+                              | IV[-P8]:w |
+  line "VolcaFM_Voice1"  | r:h F3:h | r:w | r:w | r:w |
+                         | r:w |
+  line "VolcaFM_Voice2"  | +8va r:w | F3:q A3:h F3:q | F4:q A4:h F3:q | loco F4:e F4:e A4:sx A4:sx A4:sx C4:sx F3:q F3:q |
+                         | F3:w |
+  line "VolcaFM_Voice3"  | +8va r:w | r:q F3:q C4:q r:q | A3:q C4:q C3:q r:q | F4:q C4:q A3:h |
+                         | r:w |
+  line "BassVoice"  | r:h F1:h | F1:h F1:h | F1:h F1:h | F1:h F1:h |
+                         | +8va F2:q A2:q fitH(F3:e A3:e E3:q F3:q G3:q F3:e) |
+  line "BassDrum"  | C5:q C5:q C5:q C5:q | C5:q C5:q C5:q C5:q | C5:q C5:q C5:q C5:q | C5:q C5:q C5:q C5:q |
+                   | C5:q C5:q C5:q C5:q |
+
+section "Major IV+8va"
+  meter 4/4  key C major
+  line "VolcaFM_Lead_Chords"  | IV[+P8]:q r:q r:h | r:w | r:w | r:w | IV[-P8]:w |
+  line "VolcaFM_Voice1"  | r:h A5:h | r:w | r:w | r:w | r:w |
+  line "VolcaFM_Voice2"  | +8va r:w | F4:q A4:h F4:q | +8va F4:q A4:h F3:q loco | F4:e F4:e A4:sx A4:sx A4:sx C4:sx F3:q F3:q | F3:w |
+  line "VolcaFM_Voice3"  | +8va r:w | +8va r:q F5:q C6:q r:q loco | +8va A4:q C5:q C4:q r:q loco | +8va F4:q C4:q A3:h loco | +8va r:w |
+  line "BassVoice"  | r:h +8va F1:h | F1:h F1:h | F1:h F1:h | F1:h F1:h | F2:q A2:q fitH(F3:e A3:e E3:q F3:q G3:q F3:e) |
+  line "BassDrum"  | C5:q C5:q C5:q C5:q | C5:q C5:q C5:q C5:q | C5:q C5:q C5:q C5:q | C5:q C5:q C5:q C5:q | C5:q C5:q C5:q C5:q |

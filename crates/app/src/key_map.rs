@@ -22,8 +22,13 @@ pub enum Action {
     /// Play from the selected entry, or stop.
     PlayOrStop,
     PlayFromStart,
-    /// Loop the selected entry, or stop.
+    /// L: the selected entries added to the loop, or removed from it.
     LoopEntry,
+    /// Shift+L: the whole loop removed.
+    ClearLoop,
+    /// F: Follow on or off; while playing, the editors move with the entry
+    /// playing.
+    ToggleFollow,
     Save,
     Quit,
     /// Choose a song to open (Ctrl+O).
@@ -86,12 +91,10 @@ pub fn action_for(code: KeyCode, modifiers: ModifiersState, session: &Session) -
     if let Some(operator) = session.operator() {
         return operator_key(operator, code, shift).map(Action::Session);
     }
-    let in_section_editor: bool = session.mode == Mode::SectionEditor && session.pane == Pane::Main;
-    if in_section_editor && let Some(found) = section_editor_key(code, shift, control, alt) {
-        return command(found);
-    }
-    if in_section_editor && unused_in_section_editor(code, shift, control, alt) {
-        return None;
+    match mode_key(code, (shift, control, alt), session) {
+        ModeKey::Own(found) => return command(found),
+        ModeKey::Unused => return None,
+        ModeKey::Shared => {}
     }
     if control {
         return match code {
@@ -137,6 +140,7 @@ pub fn action_for(code: KeyCode, modifiers: ModifiersState, session: &Session) -
         KeyCode::F10 => Some(Action::OpenMenu),
         KeyCode::F6 => Some(Action::OpenSongSettings),
         KeyCode::Tab => command(Command::SwitchPane),
+        KeyCode::PageUp | KeyCode::PageDown => command(entry_step(code, shift)),
         KeyCode::Enter | KeyCode::NumpadEnter => command(Command::Commit),
         KeyCode::Escape => command(Command::Cancel),
         KeyCode::Space if shift => Some(Action::PlayFromStart),
@@ -163,14 +167,107 @@ pub fn action_for(code: KeyCode, modifiers: ModifiersState, session: &Session) -
         // in F1, whether to delete the selected entry's section.
         KeyCode::Delete if shift => command(Command::AskDeleteSection),
         KeyCode::KeyK => command(Command::KeyBySemitones(if shift { -1 } else { 1 })),
-        KeyCode::KeyF => command(Command::KeyByFifths(if shift { -1 } else { 1 })),
+        KeyCode::KeyG => command(Command::KeyByFifths(if shift { -1 } else { 1 })),
+        KeyCode::KeyF => Some(Action::ToggleFollow),
         KeyCode::KeyT => command(Command::Tempo(if shift { -5 } else { 5 })),
         KeyCode::KeyA => command(Command::CycleAccent),
         KeyCode::KeyR => command(Command::ToggleRest),
         KeyCode::KeyC => command(Command::ConvertLineForm),
         KeyCode::KeyN => command(Command::NewSectionFromProgression),
+        // L adds to the loop or removes from it; Shift+L removes it all.
+        KeyCode::KeyL if shift => Some(Action::ClearLoop),
         KeyCode::KeyL => Some(Action::LoopEntry),
         _ => None,
+    }
+}
+
+/// Page Up or Page Down: the previous or next entry (or section, in the
+/// composed view), in every mode, with no modifier, so the desktop takes
+/// none of them. With Shift, the range of selected entries widens or
+/// narrows one entry.
+fn entry_step(code: KeyCode, shift: bool) -> Command {
+    match (shift, code == KeyCode::PageUp) {
+        (true, true) => Command::ExtendEntries(-1),
+        (true, false) => Command::ExtendEntries(1),
+        (false, true) => Command::StepSection(-1),
+        (false, false) => Command::StepSection(1),
+    }
+}
+
+/// What a mode with keys of its own (F3, F2) does with a key, in the main
+/// pane.
+enum ModeKey {
+    /// A key of the mode.
+    Own(Command),
+    /// A key the mode leaves unused: it does nothing there.
+    Unused,
+    /// A key shared with the other modes.
+    Shared,
+}
+
+/// The keys of F3 and F2 that differ from the other modes. `modifiers` is
+/// (Shift, Ctrl, Alt).
+fn mode_key(code: KeyCode, modifiers: (bool, bool, bool), session: &Session) -> ModeKey {
+    let (shift, control, alt): (bool, bool, bool) = modifiers;
+    if session.pane != Pane::Main {
+        return ModeKey::Shared;
+    }
+    match session.mode {
+        Mode::SectionEditor => match section_editor_key(code, shift, control, alt) {
+            Some(found) => ModeKey::Own(found),
+            None if unused_in_section_editor(code, shift, control, alt) => ModeKey::Unused,
+            None => ModeKey::Shared,
+        },
+        Mode::ComposeSections => compose_key(code, shift, control, alt),
+        // PageUp and PageDown step the entries in F4 and F5; Ctrl+← or →
+        // there do nothing, so Ctrl stays the key of the moves.
+        Mode::SongHarmony | Mode::TrackHarmony
+            if control && matches!(code, KeyCode::ArrowLeft | KeyCode::ArrowRight) =>
+        {
+            ModeKey::Unused
+        }
+        Mode::ArrangeSongSections | Mode::SongHarmony | Mode::TrackHarmony => ModeKey::Shared,
+    }
+}
+
+/// F2's own keys: Ctrl+Shift+← or → widen or narrow the block over bars
+/// (as Shift+← or → do), Ctrl+Shift+↓ or ↑ over lines,
+/// Alt+Home selects the row, Alt+End the column, O turns Section Only on or
+/// off, Ctrl+R restores the song as it was when F2 opened, M mutes or
+/// unmutes the block's tracks. F2 works on a block of lines and bars only, so the keys of the
+/// other modes' work ([ ], T, C, N, `"`, Enter, Shift+Delete, A, R) do
+/// nothing there.
+fn compose_key(code: KeyCode, shift: bool, control: bool, alt: bool) -> ModeKey {
+    match code {
+        KeyCode::KeyR if control && !shift && !alt => ModeKey::Own(Command::RestoreCompose),
+        // Ctrl+Shift with any arrow widens or narrows the block, as Ctrl+Shift
+        // with ← or → widens the bars in F3.
+        KeyCode::ArrowLeft if control && shift => ModeKey::Own(Command::ExtendLeft),
+        KeyCode::ArrowRight if control && shift => ModeKey::Own(Command::ExtendRight),
+        // In F2 only PageUp and PageDown step the entries; Ctrl+← or →
+        // alone does nothing, so Ctrl stays the block's and the moves' key.
+        KeyCode::ArrowLeft | KeyCode::ArrowRight if control => ModeKey::Unused,
+        KeyCode::ArrowDown if control && shift => ModeKey::Own(Command::ExtendLines(1)),
+        KeyCode::ArrowUp if control && shift => ModeKey::Own(Command::ExtendLines(-1)),
+        KeyCode::Home if alt => ModeKey::Own(Command::SelectRow),
+        KeyCode::End if alt => ModeKey::Own(Command::SelectColumn),
+        KeyCode::KeyO if !control && !alt => ModeKey::Own(Command::ToggleSectionOnly),
+        KeyCode::KeyM if !control && !alt && !shift => ModeKey::Own(Command::ToggleLineMute),
+        KeyCode::BracketLeft
+        | KeyCode::BracketRight
+        | KeyCode::KeyT
+        | KeyCode::KeyC
+        | KeyCode::KeyN
+        | KeyCode::KeyA
+        | KeyCode::KeyR
+        | KeyCode::Enter
+        | KeyCode::NumpadEnter
+            if !control =>
+        {
+            ModeKey::Unused
+        }
+        KeyCode::Quote | KeyCode::Delete if shift && !control => ModeKey::Unused,
+        _ => ModeKey::Shared,
     }
 }
 
@@ -687,27 +784,100 @@ mod tests {
             command_for(&f1, KeyCode::Delete, NONE),
             Some(Command::Arrange(ArrangeKey::Delete))
         );
-        let f2: Session = session_in(Mode::ComposeSections);
+        let f4: Session = session_in(Mode::SongHarmony);
         assert_eq!(
-            command_for(&f2, KeyCode::Delete, SHIFT),
+            command_for(&f4, KeyCode::Delete, SHIFT),
             Some(Command::AskDeleteSection)
         );
     }
 
     #[test]
-    fn quote_copies_an_entry_outside_f3() {
+    fn quote_copies_an_entry_in_f1_f4_and_f5() {
         let f1: Session = session_in(Mode::ArrangeSongSections);
         assert_eq!(
             command_for(&f1, KeyCode::Quote, SHIFT),
             Some(Command::Arrange(ArrangeKey::Duplicate))
         );
         assert_eq!(command_for(&f1, KeyCode::KeyD, NONE), None);
-        let f2: Session = session_in(Mode::ComposeSections);
+        let f4: Session = session_in(Mode::SongHarmony);
         assert_eq!(
-            command_for(&f2, KeyCode::Quote, SHIFT),
+            command_for(&f4, KeyCode::Quote, SHIFT),
             Some(Command::DuplicateEntry)
         );
-        assert_eq!(command_for(&f2, KeyCode::KeyD, NONE), None);
+        assert_eq!(command_for(&f4, KeyCode::KeyD, NONE), None);
+    }
+
+    #[test]
+    fn page_up_and_page_down_step_the_entries_in_every_mode() {
+        for mode in [
+            Mode::ArrangeSongSections,
+            Mode::ComposeSections,
+            Mode::SectionEditor,
+            Mode::SongHarmony,
+            Mode::TrackHarmony,
+        ] {
+            let session: Session = session_in(mode);
+            assert_eq!(
+                command_for(&session, KeyCode::PageUp, NONE),
+                Some(Command::StepSection(-1)),
+                "{mode:?}"
+            );
+            assert_eq!(
+                command_for(&session, KeyCode::PageDown, NONE),
+                Some(Command::StepSection(1)),
+                "{mode:?}"
+            );
+            assert_eq!(
+                command_for(&session, KeyCode::PageUp, SHIFT),
+                Some(Command::ExtendEntries(-1)),
+                "{mode:?}"
+            );
+            assert_eq!(
+                command_for(&session, KeyCode::PageDown, SHIFT),
+                Some(Command::ExtendEntries(1)),
+                "{mode:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn f2_selects_blocks_and_leaves_the_other_modes_keys_alone() {
+        let f2: Session = session_in(Mode::ComposeSections);
+        for (code, modifiers, wanted) in [
+            (KeyCode::ArrowDown, CONTROL | SHIFT, Command::ExtendLines(1)),
+            (KeyCode::ArrowUp, CONTROL | SHIFT, Command::ExtendLines(-1)),
+            (KeyCode::Home, ALT, Command::SelectRow),
+            (KeyCode::End, ALT, Command::SelectColumn),
+            (KeyCode::KeyO, NONE, Command::ToggleSectionOnly),
+            (KeyCode::KeyR, CONTROL, Command::RestoreCompose),
+            (KeyCode::KeyM, NONE, Command::ToggleLineMute),
+            (KeyCode::ArrowLeft, CONTROL | SHIFT, Command::ExtendLeft),
+            (KeyCode::ArrowRight, CONTROL | SHIFT, Command::ExtendRight),
+            (KeyCode::ArrowLeft, SHIFT, Command::ExtendLeft),
+            (KeyCode::ArrowUp, SHIFT, Command::Move(Step::Chromatic(1))),
+            (KeyCode::ArrowUp, CONTROL, Command::Move(Step::Diatonic(1))),
+            (KeyCode::ArrowUp, ALT, Command::Move(Step::Octave(1))),
+            (KeyCode::KeyK, NONE, Command::KeyBySemitones(1)),
+            (KeyCode::KeyG, SHIFT, Command::KeyByFifths(-1)),
+            (KeyCode::KeyG, NONE, Command::KeyByFifths(1)),
+        ] {
+            assert_eq!(command_for(&f2, code, modifiers), Some(wanted), "{code:?}");
+        }
+        for (code, modifiers) in [
+            (KeyCode::BracketLeft, NONE),
+            (KeyCode::BracketRight, NONE),
+            (KeyCode::KeyT, NONE),
+            (KeyCode::KeyT, SHIFT),
+            (KeyCode::KeyC, NONE),
+            (KeyCode::KeyN, NONE),
+            (KeyCode::Quote, SHIFT),
+            (KeyCode::Enter, NONE),
+            (KeyCode::Delete, SHIFT),
+            (KeyCode::ArrowLeft, CONTROL),
+            (KeyCode::ArrowRight, CONTROL),
+        ] {
+            assert_eq!(command_for(&f2, code, modifiers), None, "{code:?}");
+        }
     }
 
     #[test]
@@ -757,7 +927,7 @@ mod tests {
     }
 
     #[test]
-    fn ctrl_steps_bars_in_f3_and_sections_elsewhere() {
+    fn ctrl_steps_bars_in_f3_sections_in_f1_and_nothing_in_f4_and_f5() {
         let f3: Session = session_in(Mode::SectionEditor);
         assert_eq!(
             command_for(&f3, KeyCode::ArrowLeft, CONTROL),
@@ -767,11 +937,24 @@ mod tests {
             command_for(&f3, KeyCode::ArrowRight, CONTROL | SHIFT),
             Some(Command::ExtendBars(1))
         );
-        let f4: Session = session_in(Mode::SongHarmony);
+        let f1: Session = session_in(Mode::ArrangeSongSections);
         assert_eq!(
-            command_for(&f4, KeyCode::ArrowRight, CONTROL),
+            command_for(&f1, KeyCode::ArrowRight, CONTROL),
             Some(Command::StepSection(1))
         );
+        for mode in [Mode::SongHarmony, Mode::TrackHarmony] {
+            let session: Session = session_in(mode);
+            assert_eq!(
+                command_for(&session, KeyCode::ArrowRight, CONTROL),
+                None,
+                "{mode:?}"
+            );
+            assert_eq!(
+                command_for(&session, KeyCode::ArrowLeft, CONTROL),
+                None,
+                "{mode:?}"
+            );
+        }
     }
 
     #[test]
@@ -836,9 +1019,9 @@ mod tests {
             command_for(&f3, KeyCode::KeyT, SHIFT),
             Some(Command::OpenSectionTempo)
         );
-        let f2: Session = session_in(Mode::ComposeSections);
+        let f4: Session = session_in(Mode::SongHarmony);
         assert_eq!(
-            command_for(&f2, KeyCode::KeyT, NONE),
+            command_for(&f4, KeyCode::KeyT, NONE),
             Some(Command::Tempo(5))
         );
     }

@@ -1,0 +1,27 @@
+# Read by crates/composer (timeline.rs, test a_chords_own_octave_shift_is_in_its_view).
+# Three chords: one where the clef places it, one written [+P8], one written [-P8]; and a melody under +8va.
+song "Chord shift views"
+chord_numeral_standard key_dependent
+
+track "Clock"
+  type clock_and_transport
+
+track "Keys"
+  type poly_voice
+  notes pitched
+  clef treble
+  lead
+
+track "Melody"
+  type mono_voice
+  notes pitched
+  clef treble
+
+section "Shifts"  key C major  meter 4/4
+  line "Keys"  | I:w | V[+P8]:w | IV[-P8]:w |
+  line "Melody"  | +8va C5:w | C5:w | loco C5:w |
+
+song_composition
+  key C major  meter 4/4  tempo 100 beats/min
+  "Shifts"
+song_composition_close

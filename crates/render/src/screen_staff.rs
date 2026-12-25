@@ -534,7 +534,9 @@ pub fn draw(
     } else {
         session.selection.pass_number
     };
-    let current: usize = match (play.playing, place) {
+    // With Follow on, the view moves with the playhead while playing; off,
+    // it stays on the selection, the musician's edit focus.
+    let current: usize = match (play.playing && session.follow(), place) {
         (true, Some(place)) => order
             .iter()
             .position(|bar| {
@@ -560,7 +562,7 @@ pub fn draw(
     // view; a section longer than the strip turns a whole page from its
     // start when the selection, or in the Section Editor the playhead,
     // passes the last bar in view.
-    let first: usize = if play.playing && !as_composed {
+    let first: usize = if play.playing && session.follow() && !as_composed {
         let start: usize = play
             .start_ticks
             .and_then(|start_ticks: u64| timeline.place_at(start_ticks))

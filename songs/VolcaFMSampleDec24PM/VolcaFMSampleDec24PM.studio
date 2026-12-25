@@ -1,0 +1,33 @@
+# Studio of VolcaFMSampleDec24PM.song: where its tracks go. Add ports and an output for each track in Song settings (F6, then Tab).
+studio "VolcaFMSampleDec24PM studio"
+
+port "VolcaFM_Voice1"
+port "Clock"
+port "VolcaSample"
+
+track "VolcaFM_Lead_Chords"
+  port "VolcaFM_Voice1"  channel 1
+  delay_trigger 20 ms
+
+track "VolcaFM_Voice1"
+  port "VolcaFM_Voice1"  channel 1
+  delay_trigger 20 ms
+
+track "Clock"
+  port "Clock"
+
+track "VolcaFM_Voice2"
+  port "VolcaFM_Voice1"  channel 1
+  delay_trigger 20 ms
+
+track "VolcaFM_Voice3"
+  port "VolcaFM_Voice1"  channel 1
+  delay_trigger 20 ms
+
+track "BassVoice"
+  port "VolcaFM_Voice1"  channel 1
+  delay_trigger 20 ms
+
+track "BassDrum"
+  port "VolcaSample"  channel 1
+  delay_trigger 20 ms

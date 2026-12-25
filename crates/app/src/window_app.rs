@@ -443,15 +443,23 @@ impl OpenWindow {
                 false
             }
             Action::PlayOrStop => {
-                self.with_workspace(|workspace| workspace.play_or_stop(false, false));
+                self.with_workspace(|workspace| workspace.play_or_stop(false));
                 false
             }
             Action::PlayFromStart => {
-                self.with_workspace(|workspace| workspace.play_or_stop(true, false));
+                self.with_workspace(|workspace| workspace.play_or_stop(true));
                 false
             }
             Action::LoopEntry => {
-                self.with_workspace(|workspace| workspace.play_or_stop(false, true));
+                self.with_workspace(Workspace::toggle_loop);
+                false
+            }
+            Action::ClearLoop => {
+                self.with_workspace(Workspace::clear_loop);
+                false
+            }
+            Action::ToggleFollow => {
+                self.with_workspace(|workspace| workspace.session.toggle_follow());
                 false
             }
             Action::Save => {
@@ -1061,6 +1069,7 @@ impl OpenWindow {
             self.repair_click(repair_target, double);
             return false;
         }
+        let shift: bool = self.modifiers.shift_key();
         let Some(workspace) = self.workspace.as_mut() else {
             return false;
         };
@@ -1082,6 +1091,8 @@ impl OpenWindow {
             HitTarget::Mode(mode) => Command::SetMode(mode),
             HitTarget::LibraryTab(tab) => Command::SetTab(tab),
             HitTarget::Entry(entry) => Command::SelectEntry(entry),
+            // Shift+click: the entries from the selected one to this one.
+            HitTarget::CompositionEntry(entry) if shift => Command::ExtendEntriesTo(entry),
             HitTarget::CompositionEntry(entry) => Command::SelectCompositionEntry(entry),
             HitTarget::SectionAsComposed => Command::ShowSectionAsComposed,
             HitTarget::Dynamics(target) => Command::DynamicsClick(target),

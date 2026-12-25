@@ -40,8 +40,29 @@ pub fn draw(
     session: &Session,
 ) -> Result<(), RenderError> {
     canvas.fill(area, colors::panel());
-    let browsing: bool = session.pane == Pane::Library;
     let width: f32 = area.right_x_pixels - area.left_x_pixels;
+    // F2 takes nothing from the libraries: the panel says where they are.
+    if session.mode == composer::session::Mode::ComposeSections {
+        for (line, words) in [
+            "No library in F2.",
+            "Rhythms: F3.",
+            "Progressions: F4 and F5.",
+        ]
+        .iter()
+        .enumerate()
+        {
+            canvas.text_fitted(
+                words,
+                area.left_x_pixels + unit,
+                area.top_y_pixels + (2.0 + 1.6 * count_as_f32(line)) * unit,
+                1.1 * unit,
+                width - 2.0 * unit,
+                colors::text_faint(),
+            )?;
+        }
+        return Ok(());
+    }
+    let browsing: bool = session.pane == Pane::Library;
     // The two tabs.
     for (index, (tab, title)) in [
         (LibraryTab::Progressions, "Progressions"),

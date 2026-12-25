@@ -1,5 +1,7 @@
 # Inventory — F3 marks to-do list
 
+**Revision 23 — 24 Dec 2026** (Open question Q1: key help across F1 to F5, added)
+
 **Revision 22 — 23 Dec 2026** (Item 22: the other F3 dialogs follow EFS-5.18, added)
 
 **Revision 21 — 23 Dec 2026** (Item 21: a hidden line takes no edits, added)
@@ -15,6 +17,17 @@
 - [ ] Step 8 — *none yet*: grand staff — bass staff not editable on its own: one line, notes split by pitch at middle C, one rhythm for both hands; needs a voice layer per hand (open question in Editor Draft)
 - [ ] `Alt+↑ or Alt+↓, O`: octave shifts on lead chords — some lead chords start too low, and the 8va sign adds only one octave; Alt+↑ or Alt+↓ writes the chord's shift in its brackets (vi[+P8]) and refuses more than one octave from the clef's place. Where it goes in the order: ask Jim; check how standard notation and lead sheets place such chords before proposing
 - [ ] Step 12 — `Ins, Delete`: insert and delete voice layers — waits on the voice layer design (step 8)
+- [ ] **OPEN_QUESTION Q1 (2026-12-24, after 18:04):** How does the musician find the keys available at the moment, across F1 to F5?
+    - Context: Jim used the program on 24 Dec 2026 and found the key bindings hard to use across the F screens. F3 has the most keys. The Editor Keys Cheat Sheet has grown very long, with F3 in its middle.
+    - Options raised by Jim:
+        - a new tab on the right showing the keys available in the current operation;
+        - F12 raising a panel over the libraries.
+    - Points to settle:
+        - What chooses the list: the F screen, or the current operation (a note selected, a cue line selected, a dialog open, B or S waiting for its next key). A list for each F screen is still long for F3.
+        - Where the panel sits: a tab stays in view but takes room from the libraries; an F12 panel comes and goes but covers them.
+        - Where the rows come from: the table the key handling uses, so the panel cannot drift from the keys.
+    - Jim: needs careful design. Existing issues come first.
+    - Raised in chat, 24 Dec 2026.
 
 ## Built, to Try
 

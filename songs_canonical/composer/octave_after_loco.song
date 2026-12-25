@@ -1,0 +1,28 @@
+# Read by crates/composer (session/edit_tests.rs, a_note_after_loco_at_a_barline_keeps_its_octave_annotation).
+# Bar 1 ends with loco after its last rest; bar 2 starts again with +8va. Moving the first note of bar 2 keeps that +8va.
+song "Octave after loco"
+chord_numeral_standard key_dependent
+
+track "Clock"
+  type clock_and_transport
+
+track "Keys"
+  type poly_voice
+  notes pitched
+  clef treble
+  lead
+
+track "Melody"
+  type mono_voice
+  notes pitched
+  clef treble
+
+song_composition
+  key C major  meter 4/4  tempo 120 beats/min
+  "Loco"
+song_composition_close
+
+section "Loco"  key C major
+  meter 4/4
+  line "Keys"  | I:w | IV:w |
+  line "Melody"  | +8va C5:h E5:q r:q loco | +8va A3:q C4:q C3:q r:q loco |

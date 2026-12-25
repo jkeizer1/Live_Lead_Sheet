@@ -1,4 +1,10 @@
 # Live Lead Sheet — Editor, first draft
+Revision 30 — 25 Dec 2026 (the key a fifth is G, as F turns Follow on or off)
+
+Revision 29 — 25 Dec 2026 (F2: Ctrl+R restores the song as it was when F2 was opened)
+
+Revision 28 — 25 Dec 2026 (F2: the section as a block of lines and bars; a new Section Key moves its notes the way that keeps them on their staves)
+
 Revision 27 — 20 Dec 2026 (the sender takes muted tracks and edited events while playing)
 
 Revision 26 — 20 Dec 2026 (F3: Shift+Delete removes a line, cue lines included)
@@ -60,7 +66,7 @@ and carries its key; the header always says what an edit changes now
 | Key | Mode | Works on | View | Library |
 |---|---|---|---|---|
 | F1 | Arrange Song Sections | the song_composition block, and nothing else edits it: the song's starting key, meter and tempo, key and tempo change lines, the entries (section, plays, the entry's own key and tempo); new sections are made and named here, not composed, and a section's own settings are changed (S) or the section deleted (Shift+Delete) | one row per line of the block; each entry's bars and harmony to the right, in green, as derived values | Progressions |
-| F2 | Compose Sections | one section: its key and tempo, its lines' forms (coupled or sampled) | the section's lines as lanes | Progressions, onto the selected line as in F5 (to revisit) |
+| F2 | Compose Sections | one section as a block of lines and bars: its key, and the notes and chords of a selected block moved by interval | the section's lines as lanes, the selected block shaded | none |
 | F3 | Section Editor | the music on a section's lines, note by note, and its bars | the staff | Rhythms |
 | F4 | Song Harmony | the lead line's chords | every entry's bars with chord symbols and numerals | Progressions |
 | F5 | Track Harmony | one track's own harmony: a sampled line's source, or a chord track's chords | the staff, the selected bars shaded | Progressions |
@@ -172,7 +178,7 @@ plays a coupled line's own notes or chords, or goes to a sampled line's
 rhythm line; a progression goes onto a coupled line or into a sampled line's
 source. Only a track whose line holds nothing but rests takes the lead's
 harmony. The form is
-changed on purpose only, with C (F2) or a click on the track's form label,
+changed on purpose only, with C (F3) or a click on the track's form label,
 asking first. Coupled to sampled keeps every note: each bar's source is shared into
 as many even parts as it takes for every note to start on a part of its own.
 Sampled to coupled composes the derived notes into the line; a source that
@@ -234,18 +240,36 @@ own chord (`I` to `ii`, `IM7` to `ii7`), so the composer thinks in degrees and
 the letters follow. On a chord, Alt+arrow writes the chord's octave shift
 (`vi[+P8]`), so the staff shows the chord moved. A scale step on a section
 drawn in a transposition moves in that key's scale, and is written back in
-the section's own key. Changing a section's own key (F2, or K and F)
-transposes the notes of its pitched lines with it, the nearest way, and its
-chord numerals follow the key. Notes of a `notes midi_note` track never move
-with a key; they are moved only by the semitone and octave keys.
+the section's own key. Changing a section's own key (K and G in F2, the key
+dialog, or the section settings form) transposes the notes of its pitched
+lines with it, up or down, whichever leaves them nearer the middles of their
+staves, and its chord numerals follow the key. Notes of a `notes midi_note`
+track never move with a key; they are moved only by the semitone and octave
+keys.
+
+**F2, the section as a block.** F2 shows the section's lines as lanes
+across its bars. The musician selects a block of them and changes its
+harmony there. The selection is one bar of one line, widened over bars and
+over lines. It can also be a whole row (one line across every bar) or a
+whole column (the selected bars on every line). The interval keys move the
+notes and chords in the block, and nothing outside it. A sampled line's move
+goes to its source. K and G move the key the selected entry plays. In
+Section Only they move the section's own key. Each opening of F2 keeps the
+song as it is then, and Ctrl+R brings it back, so the musician can try
+changes freely and still return. F2 changes nothing else: an
+entry's plays and tempo belong to F1; a line's form, the section's tempo and
+the library's rhythms belong to F3; progressions belong to F4 and F5; new
+and deleted sections belong to F1.
 
 **A key override in F1.** A song composition entry's key override may be
 major or minor, whatever the section's own mode, and so may a Section Key
 changed in the key dialog (K) or the section settings form (S). No copy of
 the section is made. An entry's key plays the one section in that key; a
 new Section Key rewrites the section's notes and chord numerals in the
-file. Either way the section moves first to the new tonic, the nearest way,
-then between major and minor at that tonic: each note goes to its scale
+file. The section moves first to the new tonic: for an entry's key, the
+nearest way; for a new Section Key, the way that leaves its notes nearer
+the middles of their staves. It then moves between major and minor at that
+tonic: each note goes to its scale
 step in the new scale, and each chord of the old scale becomes the new
 scale's chord on the same degree. The rules, with the notes and chords that
 keep their pitch or kind, are in Song Notation, section 5. MIDI note tracks

@@ -1,0 +1,37 @@
+# Read by crates/composer (session.rs, tests f2_key_keys_move_what_the_entry_plays, f2_section_only_moves_the_section_and_leaves_the_entries, f2_fifths_round_the_circle_keep_the_notes_on_their_staves, f2_alt_moves_the_selected_bars_an_octave, f2_moves_only_the_selected_block, f2_selects_a_row_and_a_column, f2_has_no_library, a_range_of_entries_is_selected_with_shift_and_dropped_by_a_plain_step, l_adds_entries_to_the_loop_and_removes_them_apart_from_the_selection, follow_moves_the_selection_with_the_entry_playing_only_when_on,f2_m_mutes_and_unmutes_the_blocks_tracks, f2_bars_widen_either_way_and_the_bar_keys_go_round_the_section, f2_ctrl_r_restores_the_song_as_it_was_when_f2_opened).
+# One section played four ways: in its own key, in an entry key, under a key line, and with use_section_key_default under that key line; three lines for selecting blocks of lines and bars.
+song "Compose key target"
+chord_numeral_standard key_dependent
+
+track "Clock"
+  type clock_and_transport
+
+track "Keys"
+  type poly_voice
+  notes pitched
+  clef treble
+  lead
+
+track "Melody"
+  type mono_voice
+  notes pitched
+  clef treble
+
+track "Bass"
+  type mono_voice
+  notes pitched
+  clef bass
+
+section "Verse"  key C major  meter 4/4
+  line "Keys"  | I:w | V:w |
+  line "Melody"  | C5:q E5:q G5:q E5:q | D5:h B4:h |
+  line "Bass"  | C3:w | G2:w |
+
+song_composition
+  key C major  meter 4/4  tempo 100 beats/min
+  "Verse"
+  "Verse"  key D major
+  key E minor
+  "Verse"
+  "Verse"  use_section_key_default
+song_composition_close
