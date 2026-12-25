@@ -1422,8 +1422,10 @@ fn dialog_words(dialog: &ArrangeDialog) -> (String, &'static str, f32) {
             } else {
                 "Up/Down or Tab move   Enter accepts (on Key: opens the keys)   Esc cancels   The meter changes only while the section holds rests"
             },
-            // The fields, the key grid, and a clear line above the hint.
-            34.2,
+            // The fields with the key grid (28.0 units, `draw_new_section`),
+            // and 9.4 units for the title, a clear line, the hint and the
+            // buttons.
+            37.4,
         ),
         ArrangeDialog::NewSection(form) => (
             String::from("New section"),
@@ -1432,8 +1434,7 @@ fn dialog_words(dialog: &ArrangeDialog) -> (String, &'static str, f32) {
             } else {
                 "Up/Down or Tab move   Enter accepts (on Key: opens the keys)   Esc cancels   Its bars are composed in F3"
             },
-            // The settings form's height, the Bars line, and the line of
-            // meters in turn.
+            // The settings dialog's height and the Bars line (3.2 units).
             40.6,
         ),
     }

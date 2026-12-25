@@ -233,7 +233,8 @@ parameter named.
 | `<Rhythm`, `>Rhythm` | `start`, `end`, `line` | A ramp from `start` to `end`, rising (`<`) or falling (`>`): one value on each note of the named line from the cue to the `_stop`; the first note sends `start`, the last `end` |
 
 - **`step`** is how often a message is sent: a note value (`q`, `sx`, …),
-  or `clock` for every clock pulse (24 clock pulses/q).
+  or `clock` for every clock pulse (24 clock pulses/q) or divisions of
+  the clock (every n clock pulses) or issued each note on the control line.
 - **`line`** names a line of the section that holds a rhythm. Its notes
   from the cue to the `_stop` are counted, and each note sends the next
   value of the ramp.

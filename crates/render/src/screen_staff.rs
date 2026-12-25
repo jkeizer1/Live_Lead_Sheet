@@ -1144,6 +1144,9 @@ pub fn draw(
                     row_place(row_top),
                     &format!("{track_name} cue line {number}"),
                     (selected, selected && line_itself),
+                    // `muted` is said once, with the track's notes line.
+                    false,
+                    &line_in_bars(timeline, &shown, track_index, TrackLine::Cue(*number)),
                 )?;
             } else {
                 let selection: Option<CueSelection> =
@@ -1211,6 +1214,9 @@ pub fn draw(
                 row_place(row_top),
                 &format!("{} dynamics", timeline.tracks[track_index].name),
                 (selected, selected && line_itself),
+                // `muted` is said once, with the track's notes line.
+                false,
+                &line_in_bars(timeline, &shown, track_index, TrackLine::Dynamics),
             )?;
         } else {
             draw_dynamics_alone(
@@ -1251,6 +1257,8 @@ pub fn draw(
                 row_place(track_top),
                 &track.name,
                 (selected, selected && line_itself),
+                session.is_track_muted(&track.name),
+                &line_in_bars(timeline, &shown, track_index, TrackLine::Notes),
             )?;
             canvas.hit(
                 rect(
@@ -2884,24 +2892,75 @@ fn frame_name(canvas: &mut Canvas<'_>, (x, baseline): (f32, f32), name: &str, em
     );
 }
 
+/// For each bar in view, whether its section has line `line` of track
+/// `track_index`: a hidden line's dashes are drawn only in those bars.
+fn line_in_bars(
+    timeline: &Timeline,
+    shown: &[StripBar],
+    track_index: usize,
+    line: TrackLine,
+) -> Vec<bool> {
+    shown
+        .iter()
+        .map(|strip_bar: &StripBar| {
+            timeline
+                .entries
+                .get(strip_bar.entry)
+                .and_then(|entry: &EntryView| entry.bars.get(strip_bar.bar))
+                .and_then(|bar: &BarView| bar.tracks.get(track_index))
+                .is_some_and(|track_bar: &TrackBarView| match line {
+                    TrackLine::Notes => track_bar.has_line,
+                    TrackLine::Dynamics => track_bar.has_dynamics,
+                    TrackLine::Cue(number) => track_bar
+                        .cue_lines
+                        .iter()
+                        .any(|cue_line: &CueLineBarView| cue_line.number == number),
+                })
+        })
+        .collect()
+}
+
 /// A line hidden with H (EFS-1.5): one short row, its name at the start
-/// and a dashed line across the music. The caller raises the selected row;
-/// `itself` frames the name.
+/// and a dashed line across the bars whose section has the line
+/// (`in_bars`, one flag per bar in view). The caller raises the selected
+/// row; `itself` frames the name. A muted line (EFS-5.16) still says
+/// `muted`, beside the name at the header's end: the short row has no room
+/// under it.
 fn draw_hidden_row(
     canvas: &mut Canvas<'_>,
     place: CueRowPlace,
     name: &str,
     (selected, itself): (bool, bool),
+    muted: bool,
+    in_bars: &[bool],
 ) -> Result<(), RenderError> {
     let unit: f32 = place.unit;
     let baseline: f32 = place.top_y + 1.35 * unit;
     let name_x: f32 = place.left_x + 0.5 * unit;
+    let muted_em: f32 = 0.95 * unit;
+    let muted_right_x: f32 = place.music_left - 0.5 * unit;
+    // The name gives up the room `muted` takes, with a gap of 0.5 unit.
+    let muted_room: f32 = if muted {
+        canvas.text_width("muted", muted_em) + 0.5 * unit
+    } else {
+        0.0
+    };
+    if muted {
+        canvas.text(
+            "muted",
+            muted_right_x,
+            baseline,
+            muted_em,
+            Align::Right,
+            colors::muted_line(),
+        )?;
+    }
     canvas.text_fitted(
         name,
         name_x,
         baseline,
         0.95 * unit,
-        place.music_left - name_x - 0.5 * unit,
+        muted_right_x - name_x - muted_room,
         if selected {
             colors::text()
         } else {
@@ -2912,11 +2971,23 @@ fn draw_hidden_row(
         frame_name(canvas, (name_x, baseline), name, 0.95 * unit);
     }
     let line_y: f32 = baseline - 0.35 * unit;
-    let mut x: f32 = place.music_left;
-    while x < place.right_x - unit {
-        let dash_end_x: f32 = (x + 0.6 * unit).min(place.right_x - unit);
-        canvas.line((x, line_y), (dash_end_x, line_y), 1.0, colors::text_faint());
-        x += 1.2 * unit;
+    let last_x: f32 = place.right_x - unit;
+    // Neighbouring bars that have the line are one run, so the dashes keep
+    // their spacing across the barlines between them.
+    let mut first_column: usize = 0;
+    for run in in_bars.chunk_by(|left: &bool, right: &bool| left == right) {
+        if run.first() == Some(&true) {
+            let run_end_x: f32 = (place.music_left
+                + count_as_f32(first_column + run.len()) * place.bar_width)
+                .min(last_x);
+            let mut x: f32 = place.music_left + count_as_f32(first_column) * place.bar_width;
+            while x < run_end_x {
+                let dash_end_x: f32 = (x + 0.6 * unit).min(run_end_x);
+                canvas.line((x, line_y), (dash_end_x, line_y), 1.0, colors::text_faint());
+                x += 1.2 * unit;
+            }
+        }
+        first_column += run.len();
     }
     Ok(())
 }

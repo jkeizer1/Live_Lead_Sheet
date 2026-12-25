@@ -27,6 +27,7 @@
 //! | `leave` | Ctrl+Right: with a bar held, asks before leaving it |
 //! | `convert` | changes the selected line between coupled and sampled (twice: ask, then do) |
 //! | `hide` | hides the selected line, or shows it again (H in F3) |
+//! | `mute` | mutes the selected line's track, or unmutes it (M in F3) |
 //! | `itself` | selects the selected line itself, not a note (Alt+Home in F3) |
 //! | `barwidth=N` | the staff's bars N steps wider (negative: narrower, more across) |
 //! | `playing=TICKS` | draws the playhead at TICKS from the song's start |
@@ -467,6 +468,7 @@ fn run() -> Result<(), String> {
             "convert" => Some(Command::ConvertLineForm),
             // H in F3: the selected line hidden or shown again.
             "hide" => Some(Command::ToggleLineHidden),
+            "mute" => Some(Command::ToggleLineMute),
             // Alt+Home in F3: the selected line itself selected.
             "itself" => Some(Command::SelectLineItself),
             other if other.starts_with("extend=") => {

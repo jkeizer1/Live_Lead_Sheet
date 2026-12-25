@@ -1,0 +1,288 @@
+# VolcasDec19: a new song. Song settings (F6) manages its tracks and its studio.
+# Tossed 24 Dec 2026 (line 6): cue "LVL"  cc 41 value 32
+# Tossed 24 Dec 2026 (line 7): cue "SPD"  cc 43
+# Tossed 24 Dec 2026 (line 8): cue "Vel"  cc 41 value 32
+# Tossed 24 Dec 2026 (line 9): cue "ArpType"  cc 49 value 15
+# Tossed 24 Dec 2026 (line 10): cue "AroDiv"  cc 50 value 82
+song "VolcasDec24"
+chord_numeral_standard key_dependent
+
+cue_definitions
+  cue "ArpDiv 4:1"  cc 50 value 117  symbol "fad-digital4"  hint "Arp Division 4:1"
+  cue "ArpType Rise1"  cc 49 value 14  symbol "fad-arpup"  hint "ArpType Rise1"
+  cue "VS Level"  cc 7 value 40  symbol "fad-redo"  hint "Volca Sample Level"
+  cue "ArpType Off"  cc 49 value 0  symbol "fad-mono"  hint "FM ArpTpe Off"
+  cue "ArpType Fall1"  cc 49 value 52  symbol "fad-arpdown"  hint "FM ArpType Fall1"
+  cue "Arp Division 2:1"  cc 50 value 94  symbol "fad-digital2"  hint "FM Arp Division 2:1"
+  cue "ArpType Random1"  cc 50 value 90  symbol "fad-arpchord"  hint "FM ArpType Random1"
+  cue "ArpDiv 1:2"  cc 50 value 47  symbol "fad-preset-b"  hint "FM ArpDiv 1:2"
+  cue "ArpDiv 1:1"  cc 50 value 70  symbol "fad-digital1"  hint "FM ArpDiv 1:1"
+  cue "ArpType Fall3"  cc 49 value 74  symbol "fad-arpplayorder"  hint "FM ArpType Fall3"
+
+cue_notes "ArpType Rise1"
+  According to the official Korg Volca FM MIDI Implementation, MIDI CC 49 (0x31) divides the 0–127 range into 10 discrete zones—with values 0–12 turning the arpeggiator Off and 13–127 selecting the 9 Rise, Fall, and Random patterns.
+
+  Arp Type    Decimal Range    Hex Range
+  Off             0 – 12    0x00 – 0x0C
+  Rise 1       13 – 25    0x0D – 0x19
+  Rise 2       26 – 38    0x1A – 0x26
+  Rise 3       39 – 51    0x27 – 0x33
+  Fall 1       52 – 57    0x34 – 0x39
+  Fall 2       58 – 73    0x40 – 0x49
+  Fall 3       74 – 89    0x50 – 0x59
+  Random 1    90 – 102    0x60 – 0x66
+  Random 2    103 – 115    0x67 – 0x73
+  Random 3    116 – 127    0x74 – 0x7F
+cue_notes_close
+
+cue_notes "ArpDiv 4:1"
+  On the Korg Volca FM, Arpeggiator Division is controlled by MIDI CC 50.
+  The 11 division settings map to the following 0–127 CC value ranges:
+  Division    Decimal Range    Hex Range
+  1/12         0 – 11                    00 – 0B
+  1/8         12 – 23                    0C – 17
+  1/4         24 – 35                    18 – 22
+  1/3        36 – 46                     23 – 2E
+  1/2        47 – 58                     2F – 3A
+  2/3        59 – 69                     3B – 45
+  1/1        70 – 81                     46 – 51
+  3/2        82 – 93                     52 – 5D
+  2/1        94 – 104                   5E – 68
+  3/1    105 – 116    69 – 74
+  4/1    117 – 127    75 – 7F
+cue_notes_close
+
+track "Clock"
+  type clock_and_transport
+
+
+track "VolcaFM"
+  type poly_voice
+  notes pitched
+  clef treble
+  lead
+
+
+track "NT-Bass"
+  type mono_voice
+  notes pitched
+  clef bass
+
+track "VSample_Track1"
+  type mono_voice
+  notes midi_note
+  clef treble
+
+track "VSample_Track2"
+  type mono_voice
+  notes midi_note
+  clef treble
+
+track "VSample_Track3"
+  type mono_voice
+  notes midi_note
+  clef treble
+
+track "VSample_Track4"
+  type mono_voice
+  notes midi_note
+  clef treble
+
+track "VSample_Track5"
+  type mono_voice
+  notes midi_note
+  clef treble
+
+track "VSample_Track6"
+  type mono_voice
+  notes midi_note
+  clef treble
+
+track "VS_T7_ComeOut"
+  type mono_voice
+  notes midi_note
+  clef treble
+
+track "VSample_Track8"
+  type mono_voice
+  notes midi_note
+  clef treble
+
+track "VSample_Track9"
+  type mono_voice
+  notes midi_note
+  clef treble
+
+track "VSample_Track10"
+  type mono_voice
+  notes midi_note
+  clef percussion
+
+song_composition
+  key C minor  meter 4/4  tempo 220 beats/min
+  "Intro"
+  "S1"
+  "S1Arp"  key C minor  use_section_tempo_default
+  "Minor blues"
+  "test"
+  "12-bar blues"
+song_composition_close
+
+section "Intro"
+  meter 4/4  key C minor
+  line "VolcaFM"  | ii°[+P8]:w |
+  line "VolcaFM"  cue_line 1  | "ArpDiv 4:1":w |
+  line "VolcaFM"  cue_line 2  | "ArpType Rise1":w |
+  line "VSample_Track1"  | B4:q E5:q B4:q G4:q |
+  line "VSample_Track1"  dynamics  | pp:w |
+  line "VSample_Track2"  | B4:trp(q q q) B4:trp(q q q)|
+  line "VSample_Track2"  cue_line 1  | "VS Level" 60:w |
+  line "VSample_Track3"  | r:q r:q r:q r:q |
+  line "VSample_Track4"  | r:w |
+  line "VSample_Track5"  | r:w |
+  line "VSample_Track6"  | r:w |
+  line "VS_T7_ComeOut"  | r:w |
+  line "VSample_Track8"  | r:w |
+  line "VSample_Track9"  | r:w |
+  line "VSample_Track10"  | r:w |
+  line "NT-Bass"  | r:w |
+
+section "S1"
+  meter 4/4  key C minor  tempo 150 beats/min
+  line "VolcaFM"  | iv[-P8]:h III[+P8]:q III:q | i7:h VIM7[-P8]:h | i[+P8]:h. ii°[+P8]:q | i7:q. VII7:sx r:sx r:e iiø7[+P8]:q. |
+  line "VolcaFM"  cue_line 1  | "ArpDiv 4:1"(delay_cue:25ms) 94:w | r:w | r:w | r:w |
+  line "VolcaFM"  cue_line 2  | "ArpType Rise1" 13:w | r:w | r:w | r:w |
+  line "VSample_Track1"  | B4:q B4:q B4:q B4:q | B4:q B4:q B4:q B4:q | B4:q B4:q B4:q B4:q | B4:q B4:q B4:q B4:q |
+  line "VSample_Track1"  dynamics  | pp:w | r:w | r:w | r:w |
+  line "VSample_Track1"  cue_line 1  | "VS Level" 80:q r:q r:q r:q | r:w | r:w | r:w |
+  line "VSample_Track2"  | B4:trp(q r:q q) B4:trp(q r:q q)| B4:q B4:q B4:q B4:q | r:q r:q r:q r:q | r:w |
+  line "VSample_Track3"  | r:w | r:w | r:w | r:w |
+  line "VSample_Track4"  | r:w | r:w | r:w | r:w |
+  line "VSample_Track5"  | r:w | r:w | r:w | r:w |
+  line "VSample_Track6"  | r:w | r:w | r:w | r:w |
+  line "VS_T7_ComeOut"  | r:w | r:w | r:w | r:w |
+  line "VSample_Track8"  | r:w | r:w | r:w | r:w |
+  line "VSample_Track9"  | B4:w | r:w | r:w | r:w |
+  line "VSample_Track10"  | r:w | r:w | r:w | r:w |
+  line "NT-Bass"  | r:w | r:w | r:w | r:w |
+
+section "S1Arp"
+  meter 4/4  key C minor  tempo 150 beats/min
+  line "VolcaFM"  | iv[-P8]:h III[+P8]:q III:q | i7:h VIM7[-P8]:h | i[+P8]:h. ii°[+P8]:q | i7:q. VII7:sx r:sx r:e VIIM7:q. |
+  line "VolcaFM"  dynamics  | r:w | r:w | r:w | r:w |
+  line "VolcaFM"  cue_line 2  | "Arp Division 2:1"(delay_cue:10ms):h "ArpDiv 4:1":q "ArpDiv 1:2":q | "ArpDiv 4:1":w | "Arp Division 2:1"(delay_cue:10ms):w | "ArpDiv 1:2"(delay_cue:10ms):h r:h |
+  line "VolcaFM"  cue_line 1  | "ArpType Rise1":h "ArpType Fall1":q "ArpType Random1":q | "ArpType Rise1":h "ArpType Off":q. r:e | "ArpType Fall3"(delay_cue:5ms) 95:w | "ArpType Rise1" 95:q. r:sx r:sx "ArpType Off":h |
+  line "VSample_Track1"  | B4:q B4:q B4:q B4:q | B4:q B4:q B4:q B4:q | B4:q B4:q B4:q B4:q | B4:q B4:q B4:q B4:q |
+  line "VSample_Track1"  cue_line 1  | "VS Level" 75:q r:q r:h | r:w | r:w | r:w |
+  line "VSample_Track2"  | B4:trp(q r:q q) B4:trp(q r:q q)| trp(r:q B4:q r:q) r:q B4:q | r:w | r:w |
+  line "VSample_Track2"  cue_line 1  | "VS Level" 50:w | r:w | r:w | r:w |
+  line "VSample_Track3"  | r:w | r:w | r:w | r:w |
+  line "VSample_Track4"  | r:w | r:w | r:w | r:w |
+  line "VSample_Track5"  |  r:w | r:w | r:w | r:w |
+  line "VSample_Track6"  | r:w | r:w | r:w | r:w |
+  line "VS_T7_ComeOut"   | r:w | r:w | r:w | r:w |
+  line "VSample_Track8"  | r:w | r:w | r:w | r:w |
+  line "VSample_Track9"  | r:w | r:w | r:w | r:w |
+  line "VSample_Track10" | G4:euclid(5,8)| trp(A4:sx A4:sx A4:sx) A4:sx A4:sx r:e A4:sx r:sx A4:e r:e r:q | G4:euclid(5,8) | G4:e G4:e G4:q r:q G4:q> |
+  line "VSample_Track10"  cue_line 1  | "VS Level" 65:w | r:q r:q r:q "VS Level" 90:q | "VS Level" 50:h "VS Level" 80:h | r:q r:q r:q "VS Level" 90:q |
+  line "NT-Bass"  | r:w | r:w | r:w | r:w |
+  
+
+
+
+section "Minor blues"
+  meter 4/4
+  key C minor
+  line "VolcaFM"  | I7[+P8]:q I7[+P8]:q I7[+P8]:h | i7[+P8]:q i7[+P8]:q i7[+P8]:q i7[+P8]:q | /:w | /:w |
+                  | iv7:w | /:w | i7[+P8]:w | /:w |
+                  | #VI7:w | v7:w | i7[+P8]:w | v7:w |
+  line "VolcaFM"  cue_line 1  | "ArpType Off":w | r:w | r:w | r:w | r:w | r:w | r:w | r:w | r:w | r:w | r:w | r:w |
+  line "VSample_Track1"  | r:w | r:w | r:w | r:w |
+                         | r:w | r:w | r:w | r:w |
+                         | r:w | r:w | r:w | r:w |
+  line "VSample_Track2"  | r:w | r:w | r:w | r:w |
+                         | r:w | r:w | r:w | r:w |
+                         | r:w | r:w | r:w | r:w |
+  line "VSample_Track3"  | r:w | r:w | r:w | r:w |
+                         | r:w | r:w | r:w | r:w |
+                         | r:w | r:w | r:w | r:w |
+  line "VSample_Track4"  | r:w | r:w | r:w | r:w |
+                         | r:w | r:w | r:w | r:w |
+                         | r:w | r:w | r:w | r:w |
+  line "VSample_Track5"  | r:w | r:w | r:w | r:w |
+                         | r:w | r:w | r:w | r:w |
+                         | r:w | r:w | r:w | r:w |
+  line "VSample_Track6"  | r:w | r:w | r:w | r:w |
+                         | r:w | r:w | r:w | r:w |
+                         | r:w | r:w | r:w | r:w |
+  line "VS_T7_ComeOut"  | r:w | r:w | r:w | r:w |
+                        | r:w | r:w | r:w | r:w |
+                        | r:w | r:w | r:w | r:w |
+  line "VSample_Track8"  | r:w | r:w | r:w | r:w |
+                         | r:w | r:w | r:w | r:w |
+                         | r:w | r:w | r:w | r:w |
+  line "VSample_Track9"  | r:w | r:w | r:w | r:w |
+                         | r:w | r:w | r:w | r:w |
+                         | r:w | r:w | r:w | r:w |
+  line "VSample_Track10"  | r:w | r:w | r:w | r:w |
+                          | r:w | r:w | r:w | r:w |
+                          | r:w | r:w | r:w | r:w |
+  line "NT-Bass"  | r:w | r:w | r:w | r:w |
+                  | r:w | r:w | r:w | r:w |
+                  | r:w | r:w | r:w | r:w |
+
+section "test"
+  meter 4/4  key C minor
+  line "VolcaFM"  | I7:w |
+  line "VSample_Track1"  | C4:q C4:q C4:q C4:q |
+  line "VSample_Track2"  | r:w |
+  line "VSample_Track3"  | r:w |
+  line "VSample_Track4"  | r:w |
+  line "VSample_Track5"  | r:w |
+  line "VSample_Track6"  | r:w |
+  line "VS_T7_ComeOut"  | r:w |
+  line "VSample_Track8"  | r:w |
+  line "VSample_Track9"  | r:w |
+  line "VSample_Track10"  | r:w |
+  line "NT-Bass"  | fitQ(D2:sx r:sx C2:sx C2:sx r:sx C2:sx) trp(C2:q C2:q C2:q) C2:q |
+
+section "12-bar blues"
+  meter 4/4  tempo 300 beats/min
+  key F minor
+  line "VolcaFM"  | I7:w | I7:h I7:h | /:w | I7:h I7:h |
+                  | IV7:h IV7:h | v7[+P8]:h iv7:h | I7:h I7:h | I7:q I7:q I7:h |
+                  | V7[+P8]:h V7[+P8]:h | IV7:h i7:h | I7:w | V7[+P8]:w |
+  line "VSample_Track1"  | C4:q.> C4:e r:h | C4:q.> C4:e r:q C4:q | C4:q C4:q C4:q C4:q | C4:q.> C4:e r:q C4:q |
+                         | C4:q.> C4:e F4:q F4:q | C4:q C4:q C4:q C4:q | C4:q.> C4:e r:q C4:q | C4:q.> C4:e r:h |
+                         | C4:q.> C4:e r:h | C4:q.> C4:e C4:q C4:q | C4:q.> C4:e C4:q C4:q | C4:q C4:q C4:q C4:q |
+  line "VSample_Track1"  cue_line 1  | "VS Level"(delay_cue:10ms) 30:w | r:w | r:w | r:w | r:w | r:w | r:w | r:w | r:w | r:w | r:w | r:w |
+  line "VSample_Track2"  | r:w | r:w | r:w | r:w |
+                         | r:w | r:w | r:w | r:w |
+                         | r:w | r:w | r:w | r:w |
+  line "VSample_Track3"  | r:w | r:w | r:w | r:w |
+                         | r:w | r:w | r:w | r:w |
+                         | r:w | r:w | r:w | r:w |
+  line "VSample_Track4"  | r:w | r:w | r:w | r:w |
+                         | r:w | r:w | r:w | r:w |
+                         | r:w | r:w | r:w | r:w |
+  line "VSample_Track5"  | r:w | r:w | r:w | r:w |
+                         | r:w | r:w | r:w | r:w |
+                         | r:w | r:w | r:w | r:w |
+  line "VSample_Track6"  | r:w | r:w | r:w | r:w |
+                         | r:w | r:w | r:w | r:w |
+                         | r:w | r:w | r:w | r:w |
+  line "VS_T7_ComeOut"  | r:w | r:w | r:w | r:w |
+                        | r:w | r:w | r:w | r:w |
+                        | r:w | r:w | r:w | r:w |
+  line "VSample_Track8"  | r:w | r:w | r:w | r:w |
+                         | r:w | r:w | r:w | r:w |
+                         | r:w | r:w | r:w | r:w |
+  line "VSample_Track9"  | C4:e C4:e C4:e C4:e C4:e C4:e C4:e C4:e | % | % | C4:e r:e r:e C4:e C4:e r:e C4:e r:e |
+                         |F4:e r:e F4:e r:e F4:e r:e F4:e r:e | % | % | % | % | % | % | r:w |
+  line "VSample_Track9"  cue_line 1  | "VS Level" 20:w | r:w | r:w | r:w | r:w | "VS Level" 25:w | "VS Level" 20:w | r:w | r:w | r:w | r:w | r:w |
+  line "VSample_Track10"  | r:w | r:w | r:w | r:w |
+                          | r:w | r:w | r:w | r:w |
+                          | r:w | r:w | r:w | r:w |
+  line "NT-Bass"  | F2:q_ A3:q C3:q Eb3:q | F4:q A3:q C3:q Eb3:q | F2:q A3:q C3:q Eb3:q | F4:q A3:q C3:q Eb3:q |
+                  | fitQ(Bb2:sx r:sx Bb2:sx Bb2:sx r:sx Bb2:sx) trp(Bb2:q Bb2:q Bb2:q) Bb2:q | fitQ(C3:sx r:sx C3:sx C3:sx r:sx C3:sx) trp(C3:q C3:q Bb2:q) Bb2:q | Ab2:q A3:q C3:q Eb3:q | fitQ(F2:sx r:sx F2:sx F2:sx r:sx F2:sx) trp(F2:q F2:q F2:q) F2:q |
+                  | C3:w | Bb2:w | F4:q A3:q C3:q Eb3:q | C3:w |

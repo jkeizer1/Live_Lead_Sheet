@@ -119,9 +119,18 @@ impl Session {
                 .find(|(_, index)| *index == element)
                 .map(|(bar, _)| *bar)
         };
-        let count: usize = elements.len();
-        let first: usize = range.first.min(count.saturating_sub(1));
-        let last: usize = range.last.clamp(first, count.saturating_sub(1));
+        // The highest element index in the line, not the number of places:
+        // a bar written `%` is one place here, but the notes it plays keep
+        // their own indices in the line, so after a `%` bar the indices run
+        // past the count. With no elements nothing can be selected, and 0
+        // keeps the selection at the line's start.
+        let last_index: usize = elements
+            .iter()
+            .map(|(_, element)| *element)
+            .max()
+            .unwrap_or(0);
+        let first: usize = range.first.min(last_index);
+        let last: usize = range.last.clamp(first, last_index);
         self.selection.element = first;
         self.selection.last_element = last;
         if let Some(bar) = bar_of(first) {

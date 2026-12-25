@@ -3524,6 +3524,33 @@ mod tests {
     }
 
     #[test]
+    fn step_bar_passes_bars_again() {
+        let text: &str = include_str!("../../../songs_canonical/composer/bar_again_step.song");
+        let document: SongDocument =
+            SongDocument::new("bar_again_step.song", text.to_string()).unwrap();
+        let libraries: Libraries =
+            Libraries::read("p.library", PROGRESSIONS, "r.library", RHYTHMS).unwrap();
+        let mut session: Session = Session::new(document, libraries);
+        session.handle(Command::SetMode(Mode::SectionEditor));
+        session.handle(Command::SelectElement {
+            entry: 0,
+            bar: 0,
+            track: 1,
+            element: 0,
+            pass_number: 1,
+        });
+        // Bars 2 and 3 are `%`; bar 4's F2 is element 12 of the line, while
+        // the bass has 7 places. Each step reaches the next bar, and the
+        // last steps round to bar 1.
+        let mut reached: Vec<usize> = Vec::new();
+        for _ in 0..4 {
+            session.handle(Command::StepBar(1));
+            reached.push(session.selection.first_bar);
+        }
+        assert_eq!(reached, vec![1, 2, 3, 0]);
+    }
+
+    #[test]
     fn library_and_conversion_keep_the_repeat_signs() {
         let new_session = || -> Session {
             let text: &str =

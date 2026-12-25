@@ -1,25 +1,54 @@
 # VolcasDec19: a new song. Song settings (F6) manages its tracks and its studio.
+# Tossed 24 Dec 2026 (line 6): cue "LVL"  cc 41 value 32
+# Tossed 24 Dec 2026 (line 7): cue "SPD"  cc 43
+# Tossed 24 Dec 2026 (line 8): cue "Vel"  cc 41 value 32
+# Tossed 24 Dec 2026 (line 9): cue "ArpType"  cc 49 value 15
+# Tossed 24 Dec 2026 (line 10): cue "AroDiv"  cc 50 value 82
 song "VolcasDec22"
 chord_numeral_standard key_dependent
 
 cue_definitions
-  cue "LVL"  cc 41 value 32
-  cue "SPD"  cc 43
-  cue "Vel"  cc 41 value 32
-  cue "ArpType"  cc 49 value 15
-  cue "AroDiv"  cc 50 value 82
+  cue "ArpDiv"  cc 50 value 0  symbol "fad-arpupdown"  hint "Arp Division"
+  cue "ArpType"  cc 49 value 0  symbol "fad-logo-rewire"  hint "ArpType"
+  cue "VS Level"  cc 7 value 40  symbol "fad-redo"  hint "Volca Sample Level"
+
+cue_notes "ArpType"
+  According to the official Korg Volca FM MIDI Implementation, MIDI CC 49 (0x31) divides the 0–127 range into 10 discrete zones—with values 0–12 turning the arpeggiator Off and 13–127 selecting the 9 Rise, Fall, and Random patterns.
+
+  Arp Type    Decimal Range    Hex Range
+  Off             0 – 12    0x00 – 0x0C
+  Rise 1       13 – 25    0x0D – 0x19
+  Rise 2       26 – 38    0x1A – 0x26
+  Rise 3       39 – 51    0x27 – 0x33
+  Fall 1       52 – 57    0x34 – 0x39
+  Fall 2       58 – 73    0x40 – 0x49
+  Fall 3       74 – 89    0x50 – 0x59
+  Random 1    90 – 102    0x60 – 0x66
+  Random 2    103 – 115    0x67 – 0x73
+  Random 3    116 – 127    0x74 – 0x7F
+
+cue_notes_close
+
+cue_notes "ArpDiv"
+  On the Korg Volca FM, Arpeggiator Division is controlled by MIDI CC 50.
+  The 11 division settings map to the following 0–127 CC value ranges:
+  Division    Decimal Range    Hex Range
+  1/12         0 – 11                    00 – 0B
+  1/8         12 – 23                    0C – 17
+  1/4         24 – 35                    18 – 22
+  1/3        36 – 46                     23 – 2E
+  1/2        47 – 58                     2F – 3A
+  2/3        59 – 69                     3B – 45
+  1/1        70 – 81                     46 – 51
+  3/2        82 – 93                     52 – 5D
+  2/1        94 – 104                   5E – 68
+  3/1    105 – 116    69 – 74
+  4/1    117 – 127    75 – 7F
+cue_notes_close
 
 track "Clock"
   type clock_and_transport
 
-track "VS_CC_Track_1"
-  type cue_control
-
-track "VS_CC_Track_2"
-  type cue_control
-
-track "VS_CC_Track_7"
-  type cue_control
 
 track "VolcaFM"
   type poly_voice
@@ -27,8 +56,6 @@ track "VolcaFM"
   clef treble
   lead
 
-track "VolcaFM_CC"
-  type cue_control
 
 track "VSample_Track1"
   type mono_voice
@@ -84,15 +111,21 @@ song_composition
   key G major  meter 4/4  tempo 100 beats/min
   "Intro"
   "S1"  repeat 2
-  "S1Arp"  repeat 4  key G major
+  "S1Arp"  key G major  tempo 80 beats/min
+  "S1Arp"  tempo 120 beats/min
+  "S1Arp"  tempo 70 beats/min
+  "S1Arp"  tempo 40 beats/min
 song_composition_close
 
 section "Intro"
   meter 4/4  key G major
   line "VolcaFM"  | ii:w |
+  line "VolcaFM"  cue_line 1  | "ArpDiv":w |
+  line "VolcaFM"  cue_line 2  | "ArpType":w |
   line "VSample_Track1"  | B4:q E5:q B4:q G4:q |
   line "VSample_Track1"  dynamics  | pp:w |
   line "VSample_Track2"  | B4:trp(q q q) B4:trp(q q q)|
+  line "VSample_Track2"  cue_line 1  | "VS Level" 60:w |
   line "VSample_Track3"  | r:q r:q r:q r:q |
   line "VSample_Track4"  | r:w |
   line "VSample_Track5"  | r:w |
@@ -101,13 +134,12 @@ section "Intro"
   line "VSample_Track8"  | r:w |
   line "VSample_Track9"  | r:w |
   line "VSample_Track10"  | r:w |
-  line "VolcaFM_CC"  | "ArpType" 0:q "AroDiv" 0:q r:q r:q | 
-  line "VS_CC_Track_2"  | "LVL" 15:q r:q r:h |
-  line "VS_CC_Track_1"  | "LVL" 50:q r:q r:h |
 
 section "S1"
   meter 4/4  key G major
-  line "VolcaFM"  | I:h vii°:h |
+  line "VolcaFM"  | I:w |
+  line "VolcaFM"  cue_line 1  | "ArpDiv"(delay_cue:25ms) 94:w |
+  line "VolcaFM"  cue_line 2  | "ArpType" 13:w |
   line "VSample_Track1"  | B4:q r:q B4:q r:q |
   line "VSample_Track1"  dynamics  | pp:w |
   line "VSample_Track2"  | B4:trp(q q q) B4:trp(q q q)|
@@ -119,16 +151,17 @@ section "S1"
   line "VSample_Track8"  | r:w |
   line "VSample_Track9"  | B4:w |
   line "VSample_Track10"  | r:w |
-  line "VolcaFM_CC"      | "ArpType" 0:q "AroDiv" 0:q r:q r:q |
-  line "VS_CC_Track_7"   | "LVL" 120:q r:q r:q r:q |
-  line "VS_CC_Track_1"  | "LVL" 40:q r:q r:h |
 
 section "S1Arp"
-  meter 4/4  key G major  tempo 140 beats/min
+  meter 4/4  key G major  tempo 100 beats/min
   line "VolcaFM"  | I:h -8va iii:q loco vi:q | ii7:q.> V7:e r:h |
   line "VolcaFM"  dynamics  | r:w | r:w |
+  line "VolcaFM"  cue_line 1  | "ArpDiv"(delay_cue:10ms) 117:w | "ArpDiv":w |
+  line "VolcaFM"  cue_line 2  | "ArpType" 13:w | "ArpType":w |
   line "VSample_Track1"  | B4:q r:q B4:q r:q | B4:q r:q B4:q r:q |
-  line "VSample_Track2"  | B4:trp(q q q) B4:trp(q q q)| r:q B4:q r:q B4:q |
+  line "VSample_Track1"  cue_line 1  | "VS Level" 55:q r:q r:h | r:w |
+  line "VSample_Track2"  | B4:trp(q r:q q) B4:trp(q r:q q)| trp(r:q B4:q r:q) r:q B4:q |
+  line "VSample_Track2"  cue_line 1  | "VS Level" 50:w | r:w |
   line "VSample_Track3"  | r:w | r:w |
   line "VSample_Track4"  | r:w | r:w |
   line "VSample_Track5"  |  r:w | r:w |
@@ -136,11 +169,7 @@ section "S1Arp"
   line "VS_T7_ComeOut"   | r:w | r:w |
   line "VSample_Track8"  | r:w | r:w |
   line "VSample_Track9"  | r:w | r:w |
-  line "VSample_Track10" | r:w | r:w |
-  line "VS_CC_Track_1"   | "LVL" 40:q r:q r:h | r:w |
-  line "VolcaFM_CC"  | "ArpType" 40:q "AroDiv" 82:q "ArpType" 0:q r:q | "ArpType" 15:q r:q "ArpType" 0:q "ArpType" 0:q | 
-  line "VS_CC_Track_7"   | "LVL" 120:q r:q r:q r:q | r:w |
-  line "VS_CC_Track_2"  | r:w | "LVL" 25:q r:q r:h |
-
+  line "VSample_Track10" | G4:euclid(5,8)| fitE(A4:sx A4:sx A4:sx A4:sx) A4:sx fitE(A4:sx A4:sx A4:sx) trp(A4:sx D4:sx D4:sx) A4:sx D4:sx r:e A4:sx r:sx D4:e r:sx |
+  
 
 

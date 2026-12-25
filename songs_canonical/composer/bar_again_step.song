@@ -1,0 +1,28 @@
+# Read by crates/composer (session.rs, test step_bar_passes_bars_again).
+# Bass bars 2 and 3 are written %, after a bar of four notes, so bar 4's first note has a higher index in the line than the bass has places to select; Ctrl+Right steps through all four bars.
+song "Bar again step"
+chord_numeral_standard key_dependent
+
+track "Clock"
+  type clock_and_transport
+
+track "Keys"
+  type poly_voice
+  notes pitched
+  clef treble
+  lead
+
+track "Bass"
+  type mono_voice
+  notes pitched
+  clef bass
+
+song_composition
+  key C major  meter 4/4  tempo 120 beats/min
+  "Verse"
+song_composition_close
+
+section "Verse"  key C major
+  meter 4/4
+  line "Keys"  | I:w | V:w | IV:w | I:w |
+  line "Bass"  | C2:q E2:q G2:q C3:q | % | % | F2:w |
