@@ -13,7 +13,7 @@ use std::thread::{self, JoinHandle};
 use alsa_output::sequencer_output::{OutputPort, SequencerOutput};
 
 use crate::play_report::PlayReport;
-use crate::play_request::{ChangedEvents, PlayRequest, Request};
+use crate::play_request::{ChangedEvents, LoopChange, PlayRequest, Request};
 use crate::send_loop::{NO_POSITION, Shared, serve};
 
 /// The ports the thread opened, described for the musician, or why it
@@ -136,6 +136,30 @@ impl Player {
     pub fn replace_events(&self, changed: ChangedEvents) -> Result<(), String> {
         self.requests
             .send(Request::ReplaceEvents(Box::new(changed)))
+            .map_err(|_| String::from("The sending thread has stopped; restart the program."))
+    }
+
+    /// A loop that plays stops looping and plays on, without a break, to
+    /// the end of the song.
+    ///
+    /// # Errors
+    ///
+    /// When the sending thread has stopped.
+    pub fn end_loop(&self) -> Result<(), String> {
+        self.requests
+            .send(Request::EndLoop)
+            .map_err(|_| String::from("The sending thread has stopped; restart the program."))
+    }
+
+    /// The loop that plays changed: the play goes on from where it is,
+    /// without a break, and comes round to `change`'s start at its end.
+    ///
+    /// # Errors
+    ///
+    /// When the sending thread has stopped.
+    pub fn change_loop(&self, change: LoopChange) -> Result<(), String> {
+        self.requests
+            .send(Request::ChangeLoop(change))
             .map_err(|_| String::from("The sending thread has stopped; restart the program."))
     }
 

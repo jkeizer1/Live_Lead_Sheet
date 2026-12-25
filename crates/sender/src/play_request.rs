@@ -35,6 +35,24 @@ pub struct ChangedEvents {
     pub note_outputs: Vec<(OutputPortName, MidiChannel)>,
 }
 
+/// A loop that plays, changed while it plays (entries added or removed):
+/// the play goes on from where it is, and comes round at the new end to
+/// the new start.
+pub struct LoopChange {
+    /// The start of the loop's first entry, in ticks from the start of the
+    /// song.
+    pub start_ticks: u64,
+    /// The end of the loop's last entry, in ticks from the start of the
+    /// song.
+    pub end_ticks: u64,
+    /// The end of each entry of the song, in ticks from the start of the
+    /// song, in order. When the play is already past the new end (the
+    /// entry playing was taken out of the loop), this time round ends at
+    /// the first of these the play has not passed, so the entry playing is
+    /// played to its end before the loop comes round.
+    pub entry_ends_ticks: Vec<u64>,
+}
+
 /// A command to the sending thread.
 pub(crate) enum Request {
     Play(Box<PlayRequest>),
@@ -44,6 +62,13 @@ pub(crate) enum Request {
     /// started with. A track newly muted has its sounding notes ended at
     /// once. Ignored while nothing plays: the next Play brings its own set.
     SetMuted(BTreeSet<String>),
+    /// A loop that plays stops looping: the play goes on from where it is,
+    /// past the loop's end, to the end of the song. Ignored while nothing
+    /// plays, and by a play that does not loop.
+    EndLoop,
+    /// The loop that plays changed; ignored while nothing plays, and by a
+    /// play that does not loop.
+    ChangeLoop(LoopChange),
     Stop,
     Quit,
 }

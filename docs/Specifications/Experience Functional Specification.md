@@ -1,5 +1,7 @@
 # Live Lead Sheet — Experience Functional Specification
 
+Revision 67 — 25 Dec 2026 (EFS-2.8: a loop changed or removed while it plays goes on without a break)
+
 Revision 66 — 25 Dec 2026 (EFS-5.12: Follow, on or off; EFS-1.7: reading ahead while playing with Follow on)
 
 Revision 65 — 25 Dec 2026 (EFS-5.12: F2 shows the selected entry while playing)
@@ -333,10 +335,12 @@ start or end only. The loop's entries are outlined on the form strip and
 labelled as the loop, and the outline stays while other entries are
 selected. With a loop marked, Play plays it round and round, from the
 start of its first entry to the end of its last; an entry that plays 0
-times takes no time. When the loop changes while it plays, it starts
-again from its new first entry; when its last entry is removed, it stops,
-and Play plays from the selected entry again. Another key removes the
-whole loop at once, whatever is selected. Edits made while the loop plays
+times takes no time. When the loop changes while it plays, the music
+goes on without a break and comes round at the loop's new end to its new
+first entry; an entry that is playing when it is taken out of the loop
+plays to its end first. Another key removes the whole loop at once,
+whatever is selected. When the loop is removed while it plays, the song
+plays on to its end, and Play plays from the selected entry again. Edits made while the loop plays
 are heard as any edit is (EFS-5.17). A *count-in first* control on the
 play screen (on or off, kept until changed) plays the song's count-in
 section once before the first pass; the section then loops without a

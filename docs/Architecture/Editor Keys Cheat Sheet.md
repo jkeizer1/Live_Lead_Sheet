@@ -1,4 +1,6 @@
 # Live Lead Sheet — Editor Keys
+Revision 84 — 25 Dec 2026 (L changes a loop that plays without a break; L or Shift+L removing it lets the song play on)
+
 Revision 83 — 25 Dec 2026 (F turns Follow on or off; the key a fifth moves from F to G in F2 to F5)
 
 Revision 82 — 25 Dec 2026 (Shift+L removes the whole loop)
@@ -143,8 +145,8 @@ Revision 22 — 7 Dec 2026 (a new key in the section settings form (S) moves the
 | Play from the selected entry; stop | Space | With a loop marked (L), plays the loop round and round instead. From the composed view: goes to the first entry that plays the section and plays it; with none, says "Add the section to an entry to play." Refused while a section's lines' repeat signs differ (Esc in F3 settles it). |
 | Play from the start | Shift+Space | |
 | Follow on or off | F | On: a FOLLOW badge; while playing, the editors move with the entry playing, and the staff turns its pages. Off: they stay on the selected entry. Off when the song opens |
-| Remove the whole loop | Shift+L | Whatever is selected; a loop that plays stops |
-| Add the selected entries to the loop, or remove them | L | The loop is outlined on the form strip and labelled LOOP. Removes when every selected entry is in it, from its first or last entry only. With a loop, Space plays it round and round |
+| Remove the whole loop | Shift+L | Whatever is selected; a loop that plays goes on to the end of the song |
+| Add the selected entries to the loop, or remove them | L | The loop is outlined on the form strip and labelled LOOP. Removes when every selected entry is in it, from its first or last entry only. With a loop, Space plays it round and round. While it plays, the loop changes without a break. Removing its last entries lets the song play on to its end |
 | Select several entries | Click an entry on the form strip, then Shift+click another; or Shift+PageUp or Shift+PageDown | The entries between are shaded; the editors show the entry clicked. A plain click, PageUp or PageDown, or Esc goes back to one entry; the loop stays |
 | Switch between the music and the library | Tab | |
 | Drop a preview, or go back to one selected bar or note | Esc | |

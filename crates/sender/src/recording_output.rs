@@ -12,7 +12,7 @@ use vocabulary::duration::Duration;
 use vocabulary::instant::Instant;
 
 use crate::event_output::EventOutput;
-use crate::play_request::{ChangedEvents, PlayRequest, Request};
+use crate::play_request::{ChangedEvents, LoopChange, PlayRequest, Request};
 
 /// How far the simulated clock moves each time the loop waits (the real
 /// output sleeps 5 ms).
@@ -92,6 +92,8 @@ pub(crate) enum ScriptedCommand {
     Play(Box<PlayRequest>),
     SetMuted(BTreeSet<String>),
     ReplaceEvents(Box<ChangedEvents>),
+    EndLoop,
+    ChangeLoop(LoopChange),
 }
 
 pub(crate) struct RecordingOutput {
@@ -215,6 +217,8 @@ impl EventOutput for RecordingOutput {
                     ScriptedCommand::Play(play) => Request::Play(play),
                     ScriptedCommand::SetMuted(track_names) => Request::SetMuted(track_names),
                     ScriptedCommand::ReplaceEvents(changed) => Request::ReplaceEvents(changed),
+                    ScriptedCommand::EndLoop => Request::EndLoop,
+                    ScriptedCommand::ChangeLoop(change) => Request::ChangeLoop(change),
                 };
                 // The loop's own receiver is alive while it waits.
                 let _ = self.commands.send(request);

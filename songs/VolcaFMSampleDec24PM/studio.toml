@@ -63,6 +63,12 @@ client = "LCXL3 1"
 port = "LCXL3 1 MIDI In"
 direction = "send"
 
+[[port]]
+id = "cre8audioniftykeyz"
+client = "Cre8audioNiftyKEYZ"
+port = "Cre8audioNiftyKEYZ MIDI 1"
+direction = "send"
+
 # --- Clock ---------------------------------------------------------------------
 # One clock master: master = "<sender id>". Only routes from it may pass clock and transport.
 
@@ -95,3 +101,9 @@ from = "lcxl3-1-midi-in-out"
 to = "fh-2-rcv"
 channels = [1]
 messages = ["control-change"]
+
+[[route]]
+from = "cre8audioniftykeyz"
+to = "midi-8x8-midi-2-rcv"
+channels = "all"
+messages = ["note"]

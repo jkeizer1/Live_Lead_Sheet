@@ -20,7 +20,7 @@ use vocabulary::phrase_cue::TransportMessage;
 use vocabulary::ticks::TICKS_PER_QUARTER_NOTE;
 
 use crate::play_report::PlayReport;
-use crate::play_request::{ChangedEvents, PlayRequest, Request};
+use crate::play_request::{ChangedEvents, LoopChange, PlayRequest, Request};
 use crate::recording_output::{RecordingOutput, ScriptedCommand, Sent, SentEvent, SentNow};
 use crate::send_loop::{NO_POSITION, Shared, serve};
 
@@ -509,6 +509,172 @@ fn a_looped_stretch_comes_round_on_the_same_beat_each_time() {
         ));
     }
     assert_eq!(pairs(&output.delivered()), due_by(expected, stopped_at_ns));
+}
+
+#[test]
+fn a_loop_ended_while_playing_plays_on_past_its_end_to_the_end_of_the_song_without_a_break() {
+    let song: TestSong = load(STUDIO);
+    // The verse's two bars, played in a loop; End Loop halfway through the
+    // second pass.
+    let start_ticks: u64 = TICKS_PER_BAR;
+    let end_ticks: u64 = 3 * TICKS_PER_BAR;
+    let loop_ns: u64 = duration_ns(end_ticks - start_ticks);
+    let first_ns: u64 = START_NS + START_DELAY_NS;
+    let end_loop_ns: u64 = first_ns + loop_ns * 3 / 2;
+    let (output, problems) = run(
+        request(&song, start_ticks, Some(end_ticks), true),
+        1,
+        |output| output.at(end_loop_ns, ScriptedCommand::EndLoop),
+    );
+    assert_eq!(problems, Vec::<String>::new());
+    let mut expected: Vec<(SentEvent, u64)> = vec![(
+        SentEvent::Start {
+            port: String::from("Clock"),
+        },
+        first_ns,
+    )];
+    expected.extend(expected_stretch(
+        &song,
+        start_ticks,
+        Some(end_ticks),
+        first_ns,
+    ));
+    // The second pass does not stop at the loop's end: it runs on to the
+    // song's last event, on the same anchor.
+    expected.extend(expected_stretch(
+        &song,
+        start_ticks,
+        None,
+        first_ns + loop_ns,
+    ));
+    assert!(
+        song.events
+            .iter()
+            .any(|event| event.position.ticks() > end_ticks),
+        "the song goes on past the loop"
+    );
+    assert_eq!(pairs(&output.delivered()), expected);
+    // Played to its end: silenced once, at the end, never at End Loop.
+    assert!(
+        output
+            .silenced_at_ns()
+            .iter()
+            .all(|silenced_ns| *silenced_ns > end_loop_ns + loop_ns),
+        "silenced at {:?}",
+        output.silenced_at_ns()
+    );
+}
+
+/// A loop change from `start_ticks` to `end_ticks`, each bar of the song
+/// taken as an entry: the test song's 6 bars end at bars 1 to 6.
+fn loop_change(start_ticks: u64, end_ticks: u64) -> LoopChange {
+    LoopChange {
+        start_ticks,
+        end_ticks,
+        entry_ends_ticks: (1..=6_u64).map(|bar: u64| bar * TICKS_PER_BAR).collect(),
+    }
+}
+
+#[test]
+fn a_loop_lengthened_while_playing_plays_on_and_comes_round_at_its_new_end() {
+    let song: TestSong = load(STUDIO);
+    // Bars 2 and 3 in a loop; halfway through the second pass, bar 4 is
+    // added to it.
+    let start_ticks: u64 = TICKS_PER_BAR;
+    let end_ticks: u64 = 3 * TICKS_PER_BAR;
+    let new_end_ticks: u64 = 4 * TICKS_PER_BAR;
+    let loop_ns: u64 = duration_ns(end_ticks - start_ticks);
+    let new_loop_ns: u64 = duration_ns(new_end_ticks - start_ticks);
+    let first_ns: u64 = START_NS + START_DELAY_NS;
+    let change_ns: u64 = first_ns + loop_ns * 3 / 2;
+    let third_pass_ns: u64 = first_ns + loop_ns + new_loop_ns;
+    let stop_ns: u64 = third_pass_ns + duration_ns(TICKS_PER_BAR);
+    let (output, problems) = run(
+        request(&song, start_ticks, Some(end_ticks), true),
+        1,
+        |output| {
+            output.at(
+                change_ns,
+                ScriptedCommand::ChangeLoop(loop_change(start_ticks, new_end_ticks)),
+            );
+            output.at(stop_ns, ScriptedCommand::Stop);
+        },
+    );
+    assert_eq!(problems, Vec::<String>::new());
+    let silenced: Vec<u64> = output.silenced_at_ns();
+    assert_eq!(silenced.len(), 1, "silenced once, at Stop: {silenced:?}");
+    let mut expected: Vec<(SentEvent, u64)> = vec![(
+        SentEvent::Start {
+            port: String::from("Clock"),
+        },
+        first_ns,
+    )];
+    expected.extend(expected_stretch(
+        &song,
+        start_ticks,
+        Some(end_ticks),
+        first_ns,
+    ));
+    for pass_ns in [first_ns + loop_ns, third_pass_ns] {
+        expected.extend(expected_stretch(
+            &song,
+            start_ticks,
+            Some(new_end_ticks),
+            pass_ns,
+        ));
+    }
+    assert_eq!(pairs(&output.delivered()), due_by(expected, silenced[0]));
+}
+
+#[test]
+fn a_loop_shortened_behind_the_play_plays_the_entry_playing_to_its_end_then_comes_round() {
+    let song: TestSong = load(STUDIO);
+    // Bars 2 to 4 in a loop; halfway through bar 4, bar 4 is taken out of
+    // it. Bar 4 plays to its end, then bars 2 and 3 loop.
+    let start_ticks: u64 = TICKS_PER_BAR;
+    let end_ticks: u64 = 4 * TICKS_PER_BAR;
+    let new_end_ticks: u64 = 3 * TICKS_PER_BAR;
+    let loop_ns: u64 = duration_ns(end_ticks - start_ticks);
+    let new_loop_ns: u64 = duration_ns(new_end_ticks - start_ticks);
+    let first_ns: u64 = START_NS + START_DELAY_NS;
+    let change_ns: u64 = first_ns + duration_ns(5 * TICKS_PER_BAR / 2);
+    let third_pass_ns: u64 = first_ns + loop_ns + new_loop_ns;
+    let stop_ns: u64 = third_pass_ns + duration_ns(TICKS_PER_BAR);
+    let (output, problems) = run(
+        request(&song, start_ticks, Some(end_ticks), true),
+        1,
+        |output| {
+            output.at(
+                change_ns,
+                ScriptedCommand::ChangeLoop(loop_change(start_ticks, new_end_ticks)),
+            );
+            output.at(stop_ns, ScriptedCommand::Stop);
+        },
+    );
+    assert_eq!(problems, Vec::<String>::new());
+    let silenced: Vec<u64> = output.silenced_at_ns();
+    assert_eq!(silenced.len(), 1, "silenced once, at Stop: {silenced:?}");
+    let mut expected: Vec<(SentEvent, u64)> = vec![(
+        SentEvent::Start {
+            port: String::from("Clock"),
+        },
+        first_ns,
+    )];
+    expected.extend(expected_stretch(
+        &song,
+        start_ticks,
+        Some(end_ticks),
+        first_ns,
+    ));
+    for pass_ns in [first_ns + loop_ns, third_pass_ns] {
+        expected.extend(expected_stretch(
+            &song,
+            start_ticks,
+            Some(new_end_ticks),
+            pass_ns,
+        ));
+    }
+    assert_eq!(pairs(&output.delivered()), due_by(expected, silenced[0]));
 }
 
 #[test]

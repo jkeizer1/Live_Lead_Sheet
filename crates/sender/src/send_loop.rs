@@ -22,7 +22,7 @@ use vocabulary::tempo::Tempo;
 
 use crate::event_output::EventOutput;
 use crate::play_report::PlayReport;
-use crate::play_request::{ChangedEvents, PlayRequest, Request};
+use crate::play_request::{ChangedEvents, LoopChange, PlayRequest, Request};
 use crate::sounding_notes::{SoundingNote, SoundingNotes};
 
 /// The player's lead window (D-8).
@@ -64,7 +64,11 @@ pub(crate) fn serve<O: EventOutput>(
             Request::Quit => return,
             // Nothing plays: the next Play brings its own muted tracks and
             // events.
-            Request::Stop | Request::SetMuted(_) | Request::ReplaceEvents(_) => {}
+            Request::Stop
+            | Request::SetMuted(_)
+            | Request::ReplaceEvents(_)
+            | Request::EndLoop
+            | Request::ChangeLoop(_) => {}
             Request::Play(mut play) => {
                 shared.playing.store(true, Ordering::Relaxed);
                 shared.looping.store(play.looping, Ordering::Relaxed);
@@ -184,7 +188,6 @@ fn play_until_interrupted<O: EventOutput>(
     sounding: &mut SoundingNotes,
 ) -> Result<Option<Request>, String> {
     let start: ScorePosition = ScorePosition::from_ticks(play.start_ticks);
-    let end: Option<ScorePosition> = play.end_ticks.map(ScorePosition::from_ticks);
     let first_event: usize = play
         .events
         .partition_point(|event: &ScheduledEvent| event.position < start);
@@ -192,6 +195,7 @@ fn play_until_interrupted<O: EventOutput>(
         first_event,
         next: first_event,
         last_handed: None,
+        pass_end: None,
     };
     let first_instant: Instant = output
         .now()?
@@ -220,6 +224,11 @@ fn play_until_interrupted<O: EventOutput>(
         {
             return Ok(interrupted_by);
         }
+        // Read on each look: End Loop and Change Loop move the start and
+        // the end while playing.
+        shared.looping.store(play.looping, Ordering::Relaxed);
+        let start: ScorePosition = ScorePosition::from_ticks(play.start_ticks);
+        let end: Option<ScorePosition> = place.end(play);
         let now: Instant = output.now()?;
         if let Some(previous) = previous_look
             && let Ok(pause) = now.checked_sub(previous)
@@ -308,6 +317,10 @@ struct Place {
     next: usize,
     /// The position of the last event passed in this time round, if any.
     last_handed: Option<ScorePosition>,
+    /// Where this time round ends, when a loop changed while playing ends
+    /// before the play: the end of the entry playing. `None`: the loop's
+    /// own end.
+    pass_end: Option<ScorePosition>,
 }
 
 impl Place {
@@ -317,16 +330,24 @@ impl Place {
         self.next += 1;
     }
 
+    /// Where this time round ends, if it ends before the song does.
+    fn end(&self, play: &PlayRequest) -> Option<ScorePosition> {
+        self.pass_end
+            .or_else(|| play.end_ticks.map(ScorePosition::from_ticks))
+    }
+
     /// A loop comes round to the start of the stretch.
     fn round_again(&mut self) {
         self.next = self.first_event;
         self.last_handed = None;
+        self.pass_end = None;
     }
 }
 
 /// Takes a request waiting while playing, if any. A change of the muted
 /// tracks, or of the events after an edit, is carried out here and kept for
-/// the rest of the play, loops included; any other request ends the play.
+/// the rest of the play, loops included; End Loop lets the play run on past
+/// the loop's end; any other request ends the play.
 fn take_request<O: EventOutput>(
     output: &O,
     requests: &Receiver<Request>,
@@ -345,9 +366,78 @@ fn take_request<O: EventOutput>(
             replace_events(output, play, place, sounding, *changed)?;
             Ok(WhilePlaying::GoOn)
         }
+        Ok(Request::EndLoop) => {
+            // The events past the loop's end are already in the play, and
+            // their instants follow from the anchors as they stand, so the
+            // play goes on past the end without a break.
+            if play.looping {
+                play.looping = false;
+                play.end_ticks = None;
+                place.pass_end = None;
+            }
+            Ok(WhilePlaying::GoOn)
+        }
+        Ok(Request::ChangeLoop(change)) => {
+            if play.looping {
+                change_loop(play, place, &change);
+            }
+            Ok(WhilePlaying::GoOn)
+        }
         Ok(request) => Ok(WhilePlaying::End(Some(request))),
         Err(TryRecvError::Empty) => Ok(WhilePlaying::GoOn),
         Err(TryRecvError::Disconnected) => Ok(WhilePlaying::End(Some(Request::Quit))),
+    }
+}
+
+/// The loop goes on as `change` makes it, from where the play is: the
+/// events and their instants are untouched, so nothing breaks off. At the
+/// end of this time round the loop comes round to the new start. When the
+/// play has already passed the new end, this time round ends instead at
+/// the end of the entry playing, the first end the play has not passed.
+fn change_loop(play: &mut PlayRequest, place: &mut Place, change: &LoopChange) {
+    play.start_ticks = change.start_ticks;
+    play.end_ticks = Some(change.end_ticks);
+    let start: ScorePosition = ScorePosition::from_ticks(change.start_ticks);
+    place.first_event = play
+        .events
+        .partition_point(|event: &ScheduledEvent| event.position < start);
+    let new_end: ScorePosition = ScorePosition::from_ticks(change.end_ticks);
+    let handed: &[ScheduledEvent] = &play.events[..place.next];
+    let pass_end: Option<ScorePosition> = std::iter::once(new_end)
+        .chain(
+            change
+                .entry_ends_ticks
+                .iter()
+                .map(|end_ticks: &u64| ScorePosition::from_ticks(*end_ticks))
+                .filter(|end: &ScorePosition| *end > new_end),
+        )
+        .chain(
+            play.events
+                .last()
+                .map(|event: &ScheduledEvent| event.position),
+        )
+        .find(|end: &ScorePosition| can_end_at(*end, place.last_handed, handed));
+    // The loop's own end, when the play has not passed it.
+    place.pass_end = pass_end.filter(|end: &ScorePosition| *end != new_end);
+}
+
+/// Whether this time round can still end at `end`: nothing past it has
+/// been handed over. A Note Off at `end` belongs to the time round that
+/// ends there; any other event at `end` begins the next.
+fn can_end_at(
+    end: ScorePosition,
+    last_handed: Option<ScorePosition>,
+    handed: &[ScheduledEvent],
+) -> bool {
+    match last_handed {
+        None => true,
+        Some(last) if last < end => true,
+        Some(last) if last == end => handed
+            .iter()
+            .rev()
+            .take_while(|event: &&ScheduledEvent| event.position == end)
+            .all(|event: &ScheduledEvent| ends_a_note(event.action)),
+        Some(_) => false,
     }
 }
 

@@ -13,12 +13,12 @@ use composer::song_settings::{
     StudioChange, TrackType, all_type_options, apply, set_title, studio_after,
 };
 use composer::studio_settings::{StudioEdit, StudioNeeds, apply_studio_edit, needs_of};
-use composer::timeline::EntryView;
+use composer::timeline::{EntryView, Timeline};
 use player::schedule::{ScheduledEvent, schedule};
 use player::song_plan::{PlanError, SongPlan, TempoChange, plan_song};
 use player::studio_configuration::StudioConfiguration;
 use render::screen::PlayView;
-use sender::play_request::{ChangedEvents, PlayRequest};
+use sender::play_request::{ChangedEvents, LoopChange, PlayRequest};
 use sender::player::Player;
 use song_text::studio_file::parse_studio;
 use song_text::studio_writer::write_studio;
@@ -527,37 +527,107 @@ impl Workspace {
     }
 
     /// L: the selected entries added to the loop or removed from it. A loop
-    /// that plays starts again on the loop as changed; once the loop is
-    /// gone, it stops.
+    /// that plays goes on from where it is and comes round at the loop as
+    /// changed; once the loop is gone, the play goes on to the end of the
+    /// song.
     pub fn toggle_loop(&mut self) {
         let before: Option<std::ops::RangeInclusive<usize>> = self.session.loop_entries();
         self.session.handle(Command::ToggleLoopEntries);
         let after: Option<std::ops::RangeInclusive<usize>> = self.session.loop_entries();
-        let loop_playing: bool =
-            self.playing_loop && self.player.as_ref().is_some_and(Player::playing);
-        if after == before || !loop_playing {
+        if after == before || !self.loop_playing() {
             return;
         }
-        if after.is_some() {
-            // A new play request replaces the one going.
-            self.start_play(false);
-        } else if let Some(player) = &self.player
-            && let Err(problem) = player.stop()
-        {
-            self.session.say(MessageKind::Problem, problem);
+        match after {
+            Some(entries) => self.change_playing_loop(&entries),
+            None => self.end_playing_loop(),
         }
     }
 
-    /// Shift+L: the whole loop removed; a loop that plays stops.
-    pub fn clear_loop(&mut self) {
-        let loop_playing: bool =
-            self.playing_loop && self.player.as_ref().is_some_and(Player::playing);
-        self.session.handle(Command::ClearLoop);
-        if loop_playing
-            && let Some(player) = &self.player
-            && let Err(problem) = player.stop()
+    /// The loop that plays now loops `entries`: the play goes on, without
+    /// a break, and comes round to the first of them at the end of the
+    /// last. When the entry playing has been taken out of the loop, it
+    /// plays to its end first.
+    fn change_playing_loop(&mut self, entries: &std::ops::RangeInclusive<usize>) {
+        let timeline: &Timeline = self.session.composition();
+        let (Some(first), Some(last)) = (
+            timeline.entries.get(*entries.start()),
+            timeline.entries.get(*entries.end()),
+        ) else {
+            return;
+        };
+        // An entry that plays 0 times takes no time: a loop of such entries
+        // has no length to go round, so the song plays on instead.
+        if timeline.entries[entries.clone()]
+            .iter()
+            .all(|entry: &EntryView| entry.muted)
         {
-            self.session.say(MessageKind::Problem, problem);
+            self.end_playing_loop();
+            return;
+        }
+        let change: LoopChange = LoopChange {
+            start_ticks: first.start_ticks,
+            end_ticks: last.start_ticks + last.length_ticks(),
+            entry_ends_ticks: timeline
+                .entries
+                .iter()
+                .map(|entry: &EntryView| entry.start_ticks + entry.length_ticks())
+                .collect(),
+        };
+        let start_ticks: u64 = change.start_ticks;
+        let text: String = if entries.start() == entries.end() {
+            format!(
+                "Loop: entry {}. It plays on and comes round there; Space stops it.",
+                entries.start() + 1
+            )
+        } else {
+            format!(
+                "Loop: entries {} to {}. It plays on and comes round there; Space stops it.",
+                entries.start() + 1,
+                entries.end() + 1
+            )
+        };
+        let Some(player) = &self.player else {
+            return;
+        };
+        match player.change_loop(change) {
+            Ok(()) => {
+                self.play_start_ticks = Some(start_ticks);
+                self.session.say(MessageKind::Done, text);
+            }
+            Err(problem) => self.session.say(MessageKind::Problem, problem),
+        }
+    }
+
+    /// Shift+L: the whole loop removed; a loop that plays goes on to the
+    /// end of the song.
+    pub fn clear_loop(&mut self) {
+        let loop_playing: bool = self.loop_playing();
+        self.session.handle(Command::ClearLoop);
+        if loop_playing {
+            self.end_playing_loop();
+        }
+    }
+
+    /// Whether the play going on is a loop's.
+    fn loop_playing(&self) -> bool {
+        self.playing_loop && self.player.as_ref().is_some_and(Player::playing)
+    }
+
+    /// The loop that plays stops looping and plays on, without a break, to
+    /// the end of the song; Space stops it.
+    fn end_playing_loop(&mut self) {
+        let Some(player) = &self.player else {
+            return;
+        };
+        match player.end_loop() {
+            Ok(()) => {
+                self.playing_loop = false;
+                self.session.say(
+                    MessageKind::Done,
+                    String::from("Loop removed. The song plays on to its end; Space stops it."),
+                );
+            }
+            Err(problem) => self.session.say(MessageKind::Problem, problem),
         }
     }
 
